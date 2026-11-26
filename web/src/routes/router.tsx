@@ -1,13 +1,23 @@
 import { AppShell } from "@/components/layout/AppShell";
+import { Button } from "@/components/ui/button";
+import { StatusIndicator } from "@/components/ui/status-indicator";
+import { fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
+import { LoginPage } from "@/routes/LoginPage";
 import { OverviewPage } from "@/routes/OverviewPage";
+import { SettingsPage } from "@/routes/SettingsPage";
+import { SetupPage } from "@/routes/SetupPage";
 import { allNavItems } from "@/routes/nav";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Outlet,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
+  useNavigate,
+  useRouterState,
 } from "@tanstack/react-router";
+import { useEffect } from "react";
 
 function SectionPlaceholder({ title, description }: { title: string; description: string }) {
   return (
@@ -18,12 +28,120 @@ function SectionPlaceholder({ title, description }: { title: string; description
   );
 }
 
-const rootRoute = createRootRoute({
-  component: () => (
-    <AppShell>
+function RootLayout() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+
+  const {
+    data: status,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["auth", "status"],
+    queryFn: fetchAuthStatus,
+    retry: false,
+  });
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      queryClient.setQueryData(["auth", "status"], {
+        initialized: true,
+        authenticated: false,
+      });
+      void navigate({ to: "/login", replace: true });
+    });
+    return () => registerUnauthorizedHandler(null);
+  }, [navigate, queryClient]);
+
+  useEffect(() => {
+    if (!status) {
+      return;
+    }
+    if (!status.initialized) {
+      if (pathname !== "/setup") {
+        void navigate({ to: "/setup", replace: true });
+      }
+      return;
+    }
+    if (!status.authenticated) {
+      if (pathname !== "/login") {
+        void navigate({ to: "/login", replace: true });
+      }
+      return;
+    }
+    if (pathname === "/setup" || pathname === "/login") {
+      void navigate({ to: "/", replace: true });
+    }
+  }, [navigate, pathname, status]);
+
+  if (isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4 text-ink">
+        <section className="w-full max-w-md space-y-4 border-l-2 border-status-err bg-surface p-6">
+          <StatusIndicator tone="err" label="Authentication check failed" className="font-medium" />
+          <p className="text-[13px] text-ink-muted">
+            {error instanceof Error ? error.message : "Could not reach Homa backend."}
+          </p>
+          <div>
+            <Button variant="primary" size="sm" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (isLoading || !status) {
+    return (
+      <div
+        aria-label="Checking session"
+        className="flex min-h-screen items-center justify-center bg-canvas px-4"
+      >
+        <div className="w-full max-w-md space-y-3">
+          <div className="h-6 w-28 animate-pulse bg-surface" />
+          <div className="h-32 w-full animate-pulse bg-surface" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!status.initialized) {
+    return <SetupPage />;
+  }
+
+  if (!status.authenticated) {
+    return <LoginPage />;
+  }
+
+  if (pathname === "/setup" || pathname === "/login") {
+    return null;
+  }
+
+  return (
+    <AppShell user={status.user}>
       <Outlet />
     </AppShell>
-  ),
+  );
+}
+
+const rootRoute = createRootRoute({
+  component: RootLayout,
+});
+
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/setup",
+  component: SetupPage,
+});
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/login",
+  component: LoginPage,
 });
 
 const indexRoute = createRoute({
@@ -32,8 +150,14 @@ const indexRoute = createRoute({
   component: OverviewPage,
 });
 
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  component: SettingsPage,
+});
+
 const childPlaceholderRoutes = allNavItems
-  .filter((item) => item.to !== "/")
+  .filter((item) => item.to !== "/" && item.to !== "/settings")
   .map((item) =>
     createRoute({
       getParentRoute: () => rootRoute,
@@ -42,7 +166,13 @@ const childPlaceholderRoutes = allNavItems
     }),
   );
 
-const routeTree = rootRoute.addChildren([indexRoute, ...childPlaceholderRoutes]);
+const routeTree = rootRoute.addChildren([
+  setupRoute,
+  loginRoute,
+  indexRoute,
+  settingsRoute,
+  ...childPlaceholderRoutes,
+]);
 
 export function createAppRouter(initialPath?: string) {
   return createRouter({

@@ -1,22 +1,53 @@
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
+import { type AuthUser, logoutSession } from "@/lib/api/client";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { allNavItems, navGroups } from "@/routes/nav";
-import { Link, useRouterState } from "@tanstack/react-router";
-import { BookOpen, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  BookOpen,
+  LogOut,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Sun,
+  X,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 function resolvePageTitle(pathname: string): string {
   return allNavItems.find((item) => item.to === pathname)?.label ?? "Overview";
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+interface AppShellProps {
+  children: ReactNode;
+  user?: AuthUser;
+}
+
+export function AppShell({ children, user }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const pageTitle = resolvePageTitle(pathname);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  const logoutMutation = useMutation({
+    mutationFn: logoutSession,
+    onSuccess: async () => {
+      queryClient.setQueryData(["auth", "status"], {
+        initialized: true,
+        authenticated: false,
+      });
+      queryClient.removeQueries({ queryKey: ["auth", "tokens"] });
+      await navigate({ to: "/login", replace: true });
+    },
+  });
 
   const renderNavContent = (isCompact: boolean, onNavigate?: () => void) => (
     <div className="flex h-full flex-col bg-surface">
@@ -90,7 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         ))}
       </nav>
 
-      <div className="px-2 py-3">
+      <div className="space-y-1 px-2 py-3">
         <a
           href="/api/docs"
           target="_blank"
@@ -104,6 +135,33 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BookOpen size={16} strokeWidth={1.5} className="shrink-0" />
           {!isCompact && <span>API Docs</span>}
         </a>
+
+        {user && (
+          <div className="pt-2">
+            {!isCompact && (
+              <div className="px-2 pb-1.5">
+                <div className="truncate text-[12px] font-medium text-ink">{user.display_name}</div>
+                <div className="truncate font-mono text-[11px] text-ink-subtle">{user.email}</div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => logoutMutation.mutate()}
+              disabled={logoutMutation.isPending}
+              title={isCompact ? "Sign out" : undefined}
+              aria-label="Sign out"
+              className={cn(
+                "flex h-8 w-full cursor-pointer items-center gap-2.5 px-2 text-[12px] text-ink-muted transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50",
+                isCompact && "justify-center px-0",
+              )}
+            >
+              <LogOut size={16} strokeWidth={1.5} className="shrink-0" />
+              {!isCompact && (
+                <span>{logoutMutation.isPending ? "Signing out..." : "Sign out"}</span>
+              )}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

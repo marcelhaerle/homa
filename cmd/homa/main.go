@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"homa/internal/api"
+	"homa/internal/auth"
 	"homa/internal/db"
 	"homa/internal/system"
 	"homa/web"
@@ -33,7 +34,7 @@ func run() error {
 	flag.Parse()
 
 	if *exportOpenAPI != "" {
-		srv := api.NewServer(system.NewService(nil, version), nil)
+		srv := api.NewServer(system.NewService(nil, version), auth.NewService(nil), nil)
 		specBytes, err := srv.OpenAPIJSON()
 		if err != nil {
 			return fmt.Errorf("marshal openapi spec: %w", err)
@@ -67,7 +68,9 @@ func run() error {
 
 	repo := db.NewSQLiteSystemRepository(conn)
 	systemSvc := system.NewService(repo, version)
-	srv := api.NewServer(systemSvc, distFS)
+	authRepo := db.NewSQLiteAuthRepository(conn)
+	authSvc := auth.NewService(authRepo)
+	srv := api.NewServer(systemSvc, authSvc, distFS)
 
 	httpServer := &http.Server{
 		Addr:              addr,

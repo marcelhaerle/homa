@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"homa/internal/auth"
 	"homa/internal/system"
 )
 
@@ -27,15 +28,28 @@ type healthOutput struct {
 }
 
 // NewServer builds the Chi + Huma v2 HTTP server and mounts the embedded SPA.
-func NewServer(systemSvc *system.Service, staticFS fs.FS) *Server {
+func NewServer(systemSvc *system.Service, authSvc *auth.Service, staticFS fs.FS) *Server {
 	router := chi.NewRouter()
 	router.Use(middleware.Recoverer)
+	router.Use(withRequestMeta)
 
 	cfg := huma.DefaultConfig("Homa API", "0.1.0")
 	cfg.OpenAPIPath = "/api/openapi"
 	cfg.DocsPath = "/api/docs"
 	cfg.SchemasPath = "/api/schemas"
 	cfg.Info.Description = "Homelab inventory, discovery, and infrastructure automation API."
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"sessionCookie": {
+			Type: "apiKey",
+			In:   "cookie",
+			Name: auth.SessionCookieName,
+		},
+		"bearerAuth": {
+			Type:         "http",
+			Scheme:       "bearer",
+			BearerFormat: "API Token",
+		},
+	}
 
 	humaAPI := humachi.New(router, cfg)
 
@@ -53,6 +67,8 @@ func NewServer(systemSvc *system.Service, staticFS fs.FS) *Server {
 		}
 		return &healthOutput{Body: health}, nil
 	})
+
+	registerAuthRoutes(humaAPI, authSvc)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

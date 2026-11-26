@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] On a fresh SQLite database with zero users, the UI redirects to a first-launch setup flow allowing creation of the initial administrator account, and the setup endpoint locks itself permanently once an admin exists.
-- [ ] Passwords are hashed using Argon2id; signing in establishes an HTTP-only session cookie, signing out invalidates the session, and unauthenticated requests to protected API routes return `401 Unauthorized` while the UI redirects to the login screen.
-- [ ] Authenticated users can create named, scoped API bearer tokens in Settings; the raw token secret is displayed exactly once at creation and stored hashed in SQLite.
-- [ ] Requests presenting a valid `Authorization: Bearer <token>` header authenticate against protected API endpoints and record last-used metadata, while revoked or invalid tokens are rejected with `401 Unauthorized`.
-- [ ] HTTP-boundary Go tests verify first-run bootstrap locking, login/logout session lifecycle, protected-route enforcement, and API token creation, usage, and revocation against real SQLite.
-- [ ] Frontend Vitest + MSW tests verify the first-run bootstrap flow, login screen error/success states, and API token creation/revocation UI.
+- [x] On a fresh SQLite database with zero users, the UI redirects to a first-launch setup flow allowing creation of the initial administrator account, and the setup endpoint locks itself permanently once an admin exists.
+- [x] Passwords are hashed using Argon2id; signing in establishes an HTTP-only session cookie, signing out invalidates the session, and unauthenticated requests to protected API routes return `401 Unauthorized` while the UI redirects to the login screen.
+- [x] Authenticated users can create named, scoped API bearer tokens in Settings; the raw token secret is displayed exactly once at creation and stored hashed in SQLite.
+- [x] Requests presenting a valid `Authorization: Bearer <token>` header authenticate against protected API endpoints and record last-used metadata, while revoked or invalid tokens are rejected with `401 Unauthorized`.
+- [x] HTTP-boundary Go tests verify first-run bootstrap locking, login/logout session lifecycle, protected-route enforcement, and API token creation, usage, and revocation against real SQLite.
+- [x] Frontend Vitest + MSW tests verify the first-run bootstrap flow, login screen error/success states, and API token creation/revocation UI.

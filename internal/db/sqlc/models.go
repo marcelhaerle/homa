@@ -4,8 +4,49 @@
 
 package sqlc
 
+import (
+	"database/sql"
+)
+
+type ApiToken struct {
+	ID          string         `json:"id"`
+	UserID      string         `json:"user_id"`
+	Name        string         `json:"name"`
+	TokenPrefix string         `json:"token_prefix"`
+	TokenHash   string         `json:"token_hash"`
+	Scopes      string         `json:"scopes"`
+	LastUsedAt  sql.NullString `json:"last_used_at"`
+	LastUsedIp  sql.NullString `json:"last_used_ip"`
+	ExpiresAt   sql.NullString `json:"expires_at"`
+	RevokedAt   sql.NullString `json:"revoked_at"`
+	CreatedAt   string         `json:"created_at"`
+}
+
+type Session struct {
+	ID         string `json:"id"`
+	UserID     string `json:"user_id"`
+	TokenHash  string `json:"token_hash"`
+	IpAddress  string `json:"ip_address"`
+	UserAgent  string `json:"user_agent"`
+	ExpiresAt  string `json:"expires_at"`
+	LastSeenAt string `json:"last_seen_at"`
+	CreatedAt  string `json:"created_at"`
+}
+
 type SystemMetum struct {
 	Key       string `json:"key"`
 	Value     string `json:"value"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+type User struct {
+	ID              string         `json:"id"`
+	Email           string         `json:"email"`
+	DisplayName     string         `json:"display_name"`
+	PasswordHash    sql.NullString `json:"password_hash"`
+	Role            string         `json:"role"`
+	AuthSource      string         `json:"auth_source"`
+	ExternalSubject sql.NullString `json:"external_subject"`
+	CreatedAt       string         `json:"created_at"`
+	UpdatedAt       string         `json:"updated_at"`
 }
