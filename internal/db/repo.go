@@ -4,9 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"io/fs"
-
-	"github.com/pressly/goose/v3"
 
 	"homa/internal/db/sqlc"
 )
@@ -53,13 +50,9 @@ func (r *SQLiteSystemRepository) Check(ctx context.Context) (DatabaseHealth, err
 		return DatabaseHealth{}, fmt.Errorf("query journal_mode: %w", err)
 	}
 
-	subFS, err := fs.Sub(migrationsFS, "migrations")
+	provider, err := newMigrationProvider(r.conn)
 	if err != nil {
-		return DatabaseHealth{}, fmt.Errorf("load migrations fs: %w", err)
-	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, r.conn, subFS)
-	if err != nil {
-		return DatabaseHealth{}, fmt.Errorf("init migration provider: %w", err)
+		return DatabaseHealth{}, err
 	}
 	version, err := provider.GetDBVersion(ctx)
 	if err != nil {

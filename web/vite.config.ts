@@ -1,10 +1,22 @@
+import fs from "node:fs";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { type Plugin, defineConfig } from "vite";
+
+function preserveDistGitkeep(): Plugin {
+  return {
+    name: "preserve-dist-gitkeep",
+    closeBundle() {
+      const distDir = path.resolve(__dirname, "dist");
+      fs.mkdirSync(distDir, { recursive: true });
+      fs.writeFileSync(path.join(distDir, ".gitkeep"), "");
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), preserveDistGitkeep()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

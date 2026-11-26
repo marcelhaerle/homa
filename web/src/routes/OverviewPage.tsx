@@ -22,7 +22,7 @@ export function OverviewPage() {
         </div>
 
         <Button variant="secondary" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-          <RefreshCw size={15} strokeWidth={1.5} className={isFetching ? "animate-spin" : ""} />
+          <RefreshCw size={16} strokeWidth={1.5} className={isFetching ? "animate-spin" : ""} />
           <span>Refresh</span>
         </Button>
       </section>
@@ -96,7 +96,7 @@ export function OverviewPage() {
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-[13px]">
-                <thead>
+                <thead className="sticky top-0 z-10">
                   <tr className="border-b border-hairline bg-surface text-[11px] uppercase tracking-wider text-ink-subtle">
                     <th className="h-9 px-3 font-medium">Component</th>
                     <th className="h-9 px-3 font-medium">State</th>

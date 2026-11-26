@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,8 @@ import (
 var migrationsFS embed.FS
 
 // Open opens a SQLite database at dsn (file path or ":memory:"), applies
-// Homa's required PRAGMAs, and runs embedded goose migrations.
+// Homa's required PRAGMAs on every connection via DSN parameters, and runs
+// embedded goose migrations.
 func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 	inMemory := isMemoryDSN(dsn)
 	if !inMemory {
@@ -30,7 +32,7 @@ func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 		}
 	}
 
-	conn, err := sql.Open("sqlite", dsn)
+	conn, err := sql.Open("sqlite", buildSQLiteDSN(dsn, inMemory))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
 	}
@@ -38,9 +40,9 @@ func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 	// Single connection guarantees consistent PRAGMA state and serializes SQLite writes.
 	conn.SetMaxOpenConns(1)
 
-	if err := configurePragmas(ctx, conn, inMemory); err != nil {
+	if err := conn.PingContext(ctx); err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, fmt.Errorf("connect sqlite database: %w", err)
 	}
 
 	if err := migrate(ctx, conn); err != nil {
@@ -51,37 +53,52 @@ func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 	return conn, nil
 }
 
-func configurePragmas(ctx context.Context, conn *sql.DB, inMemory bool) error {
+func buildSQLiteDSN(raw string, inMemory bool) string {
 	pragmas := []string{
-		"PRAGMA foreign_keys = ON;",
-		"PRAGMA busy_timeout = 5000;",
+		"foreign_keys(1)",
+		"busy_timeout(5000)",
 	}
 	if !inMemory {
 		pragmas = append(pragmas,
-			"PRAGMA journal_mode = WAL;",
-			"PRAGMA synchronous = NORMAL;",
+			"journal_mode(WAL)",
+			"synchronous(NORMAL)",
 		)
 	}
 
-	for _, pragma := range pragmas {
-		if _, err := conn.ExecContext(ctx, pragma); err != nil {
-			return fmt.Errorf("apply %s: %w", pragma, err)
-		}
+	params := url.Values{}
+	for _, p := range pragmas {
+		params.Add("_pragma", p)
 	}
-	return nil
+
+	base := raw
+	if !inMemory && !strings.HasPrefix(base, "file:") {
+		base = "file:" + base
+	}
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return base + sep + params.Encode()
 }
 
-func migrate(ctx context.Context, conn *sql.DB) error {
+func newMigrationProvider(conn *sql.DB) (*goose.Provider, error) {
 	subFS, err := fs.Sub(migrationsFS, "migrations")
 	if err != nil {
-		return fmt.Errorf("load embedded migrations: %w", err)
+		return nil, fmt.Errorf("load embedded migrations: %w", err)
 	}
 
 	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, subFS)
 	if err != nil {
-		return fmt.Errorf("initialize migration provider: %w", err)
+		return nil, fmt.Errorf("initialize migration provider: %w", err)
 	}
+	return provider, nil
+}
 
+func migrate(ctx context.Context, conn *sql.DB) error {
+	provider, err := newMigrationProvider(conn)
+	if err != nil {
+		return err
+	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply database migrations: %w", err)
 	}

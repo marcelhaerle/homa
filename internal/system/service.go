@@ -19,7 +19,7 @@ type DatabaseStatus struct {
 type Health struct {
 	Status    string         `json:"status" doc:"Overall service status"`
 	Version   string         `json:"version" doc:"Running Homa build version"`
-	Timestamp string         `json:"timestamp" doc:"UTC server timestamp in RFC3339 format"`
+	Timestamp time.Time      `json:"timestamp" doc:"UTC server timestamp in RFC3339 format"`
 	Database  DatabaseStatus `json:"database" doc:"Embedded database health details"`
 }
 
@@ -50,7 +50,7 @@ func (s *Service) Health(ctx context.Context) (Health, error) {
 	return Health{
 		Status:    "ok",
 		Version:   s.version,
-		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		Timestamp: time.Now().UTC(),
 		Database: DatabaseStatus{
 			Status:        "ok",
 			Driver:        dbHealth.Driver,

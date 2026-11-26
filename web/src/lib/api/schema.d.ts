@@ -99,7 +99,10 @@ export interface components {
             database: components["schemas"]["DatabaseStatus"];
             /** @description Overall service status */
             status: string;
-            /** @description UTC server timestamp in RFC3339 format */
+            /**
+             * Format: date-time
+             * @description UTC server timestamp in RFC3339 format
+             */
             timestamp: string;
             /** @description Running Homa build version */
             version: string;

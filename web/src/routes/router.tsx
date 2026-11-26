@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/layout/AppShell";
 import { OverviewPage } from "@/routes/OverviewPage";
+import { allNavItems } from "@/routes/nav";
 import {
   Outlet,
   createMemoryHistory,
@@ -31,30 +32,15 @@ const indexRoute = createRoute({
   component: OverviewPage,
 });
 
-const placeholderRoutes = [
-  ["/nodes", "Nodes", "Hierarchical bare-metal hosts, VMs, LXCs, and network devices."],
-  ["/networks", "Networks & IPAM", "VLANs, CIDR subnets, and IPv4/IPv6 allocations."],
-  ["/services", "Services", "Applications and endpoints running across homelab nodes."],
-  ["/dns", "DNS", "Managed DNS zones and records synchronized with Technitium DNS."],
-  ["/proxy-routes", "Proxy Routes", "Reverse proxy hostnames and upstreams deployed to Caddy."],
-  ["/scans", "Scans", "Scheduled and on-demand pure-Go network and service scans."],
-  ["/inbox", "Discovery Inbox", "Review queue for newly discovered devices and applications."],
-  [
-    "/targets",
-    "Automation Targets",
-    "Technitium DNS and Caddy target instances with Plan & Apply.",
-  ],
-  ["/jobs", "Job History", "Persistent audit log and live SSE console for scans and runs."],
-  ["/settings", "Settings", "Authentication, OIDC, API tokens, and outgoing webhooks."],
-] as const;
-
-const childPlaceholderRoutes = placeholderRoutes.map(([path, title, description]) =>
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path,
-    component: () => <SectionPlaceholder title={title} description={description} />,
-  }),
-);
+const childPlaceholderRoutes = allNavItems
+  .filter((item) => item.to !== "/")
+  .map((item) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: item.to,
+      component: () => <SectionPlaceholder title={item.label} description={item.description} />,
+    }),
+  );
 
 const routeTree = rootRoute.addChildren([indexRoute, ...childPlaceholderRoutes]);
 
