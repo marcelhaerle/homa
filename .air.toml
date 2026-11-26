@@ -1,0 +1,12 @@
+root = "."
+tmp_dir = "bin/tmp"
+
+[build]
+  cmd = "CGO_ENABLED=0 go build -o ./bin/tmp/homa ./cmd/homa"
+  bin = "./bin/tmp/homa"
+  include_ext = ["go", "sql"]
+  exclude_dir = ["web", "bin", "data", ".git", ".scratch", "docs"]
+  delay = 300
+
+[misc]
+  clean_on_exit = true

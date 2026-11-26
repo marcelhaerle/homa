@@ -1,0 +1,26 @@
+# Binaries & build artifacts
+/bin/
+/homa
+*.exe
+*.test
+*.out
+coverage.out
+
+# Local database files
+*.db
+*.db-shm
+*.db-wal
+/data/
+
+# Generated OpenAPI export (committed or regenerated via make)
+/openapi.json
+
+# Frontend
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep
+
+# Misc
+.DS_Store
+.env
+.env.local

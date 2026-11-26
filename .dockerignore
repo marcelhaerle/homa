@@ -1,0 +1,10 @@
+.git
+.scratch
+bin
+data
+*.db
+*.db-shm
+*.db-wal
+openapi.json
+web/node_modules
+web/dist

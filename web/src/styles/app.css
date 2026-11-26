@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-full: 0px;
+
+  --color-canvas: var(--homa-canvas);
+  --color-surface: var(--homa-surface);
+  --color-elevated: var(--homa-elevated);
+  --color-hairline: var(--homa-hairline);
+  --color-ink: var(--homa-ink);
+  --color-ink-muted: var(--homa-ink-muted);
+  --color-ink-subtle: var(--homa-ink-subtle);
+  --color-accent: var(--homa-accent);
+  --color-accent-hover: var(--homa-accent-hover);
+  --color-accent-fg: var(--homa-accent-fg);
+  --color-status-ok: var(--homa-status-ok);
+  --color-status-warn: var(--homa-status-warn);
+  --color-status-err: var(--homa-status-err);
+}
+
+:root {
+  --radius: 0px;
+  --homa-canvas: #fafafa;
+  --homa-surface: #f2f4f7;
+  --homa-elevated: #e7ebf0;
+  --homa-hairline: #dde2e9;
+  --homa-ink: #11151c;
+  --homa-ink-muted: #525d6e;
+  --homa-ink-subtle: #7c8799;
+  --homa-accent: #2563a8;
+  --homa-accent-hover: #1d528f;
+  --homa-accent-fg: #ffffff;
+  --homa-status-ok: #1f8555;
+  --homa-status-warn: #b57a17;
+  --homa-status-err: #c24141;
+}
+
+.dark {
+  --homa-canvas: #0b0d10;
+  --homa-surface: #12151a;
+  --homa-elevated: #1a1f27;
+  --homa-hairline: #232933;
+  --homa-ink: #e8ecf1;
+  --homa-ink-muted: #8b95a5;
+  --homa-ink-subtle: #5c6575;
+  --homa-accent: #4c8fd6;
+  --homa-accent-hover: #5ea0e6;
+  --homa-accent-fg: #ffffff;
+  --homa-status-ok: #3ea875;
+  --homa-status-warn: #d49a3a;
+  --homa-status-err: #d45d5d;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--homa-canvas);
+    color: var(--homa-ink);
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

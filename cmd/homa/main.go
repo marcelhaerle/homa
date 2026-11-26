@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"homa/internal/api"
+	"homa/internal/db"
+	"homa/internal/system"
+	"homa/web"
+)
+
+// version can be overridden at build time via -ldflags "-X main.version=...".
+var version = "0.1.0-dev"
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("fatal error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	exportOpenAPI := flag.String("export-openapi", "", "write OpenAPI 3.1 JSON spec to path and exit")
+	flag.Parse()
+
+	if *exportOpenAPI != "" {
+		srv := api.NewServer(system.NewService(nil, version), nil)
+		specBytes, err := srv.OpenAPIJSON()
+		if err != nil {
+			return fmt.Errorf("marshal openapi spec: %w", err)
+		}
+		if err := os.WriteFile(*exportOpenAPI, append(specBytes, '\n'), 0o600); err != nil {
+			return fmt.Errorf("write openapi spec: %w", err)
+		}
+		return nil
+	}
+
+	addr := envOrDefault("HOMA_ADDR", ":8080")
+	dbPath := envOrDefault("HOMA_DB_PATH", "./data/homa.db")
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	conn, err := db.Open(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("initialize database: %w", err)
+	}
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil {
+			slog.Warn("failed to close database cleanly", "error", closeErr)
+		}
+	}()
+
+	distFS, err := web.DistFS()
+	if err != nil {
+		return fmt.Errorf("load embedded frontend assets: %w", err)
+	}
+
+	repo := db.NewSQLiteSystemRepository(conn)
+	systemSvc := system.NewService(repo, version)
+	srv := api.NewServer(systemSvc, distFS)
+
+	httpServer := &http.Server{
+		Addr:              addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("homa listening", "addr", addr, "db", dbPath, "version", version)
+		if listenErr := httpServer.ListenAndServe(); listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
+			errCh <- listenErr
+		}
+		close(errCh)
+	}()
+
+	select {
+	case listenErr := <-errCh:
+		return listenErr
+	case <-ctx.Done():
+		slog.Info("shutting down homa")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return httpServer.Shutdown(shutdownCtx)
+	}
+}
+
+func envOrDefault(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
