@@ -148,6 +148,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List nodes
+         * @description Returns a filtered, sorted, server-paginated list of inventory nodes.
+         */
+        get: operations["list-nodes"];
+        put?: never;
+        /**
+         * Create node
+         * @description Creates a new hierarchical inventory node with optional parent, tags, and Markdown notes.
+         */
+        post: operations["create-node"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get hierarchical node tree
+         * @description Returns top-level nodes with recursively nested child nodes.
+         */
+        get: operations["get-nodes-tree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get node detail
+         * @description Returns node metadata, ancestor lineage, direct children, tags, and Markdown notes.
+         */
+        get: operations["get-node"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete node
+         * @description Deletes a node and detaches any direct child nodes to top-level.
+         */
+        delete: operations["delete-node"];
+        options?: never;
+        head?: never;
+        /**
+         * Update node
+         * @description Updates node fields, parent linkage (rejecting cycles), assigned tags, or Markdown notes.
+         */
+        patch: operations["update-node"];
+        trace?: never;
+    };
     "/api/v1/system/health": {
         parameters: {
             query?: never;
@@ -166,6 +238,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List shared tags
+         * @description Returns all shared tags usable across inventory entities.
+         */
+        get: operations["list-tags"];
+        put?: never;
+        /**
+         * Create shared tag
+         * @description Creates a new shared colored tag for organizing inventory entities.
+         */
+        post: operations["create-tag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete shared tag
+         * @description Deletes a shared tag and removes it from all tagged entities.
+         */
+        delete: operations["delete-tag"];
+        options?: never;
+        head?: never;
+        /**
+         * Update shared tag
+         * @description Updates an existing shared tag's name or hex color.
+         */
+        patch: operations["update-tag"];
         trace?: never;
     };
 }
@@ -261,6 +381,44 @@ export interface components {
             name: string;
             /** @description Permission scopes (read, write, automation, admin) */
             scopes: string[] | null;
+        };
+        CreateNodeBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateNodeBody.json
+             */
+            readonly $schema?: string;
+            /** @description Node hostname or display name */
+            name: string;
+            /**
+             * @description Infrastructure category
+             * @enum {string}
+             */
+            node_type: "bare_metal" | "vm" | "lxc" | "network_device" | "appliance" | "other";
+            /** @description Markdown documentation notes */
+            notes?: string;
+            /** @description Optional parent node ID */
+            parent_node_id?: string;
+            /**
+             * @description Operational status (defaults to active)
+             * @enum {string}
+             */
+            status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
+            /** @description Shared tag IDs to assign */
+            tag_ids?: string[] | null;
+        };
+        CreateTagBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateTagBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional 6-digit hex color (#RRGGBB) */
+            color?: string;
+            /** @description Tag label */
+            name: string;
         };
         CreatedAPIToken: {
             /**
@@ -363,6 +521,16 @@ export interface components {
             /** @description API tokens belonging to the authenticated user */
             tokens: components["schemas"]["APIToken"][] | null;
         };
+        ListTagsResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ListTagsResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Shared inventory tags */
+            tags: components["schemas"]["Tag"][] | null;
+        };
         LoginBody: {
             /**
              * Format: uri
@@ -377,6 +545,148 @@ export interface components {
             email: string;
             /** @description Account password */
             password: string;
+        };
+        Node: {
+            /**
+             * Format: int64
+             * @description Number of direct child nodes
+             */
+            child_count: number;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Unique node identifier */
+            id: string;
+            /** @description Node hostname or display name */
+            name: string;
+            /** @description Node category (bare_metal, vm, lxc, network_device, appliance, other) */
+            node_type: string;
+            /** @description Markdown documentation notes */
+            notes: string;
+            /** @description Display name of parent node, if any */
+            parent_name?: string;
+            /** @description Optional parent node ID */
+            parent_node_id?: string;
+            /** @description Operational status (active, planned, maintenance, offline, decommissioned) */
+            status: string;
+            /** @description Shared tags assigned to this node */
+            tags: components["schemas"]["Tag"][] | null;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        NodeDetail: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/NodeDetail.json
+             */
+            readonly $schema?: string;
+            /** @description Ordered ancestor chain from root down to immediate parent */
+            ancestors: components["schemas"]["NodeRef"][] | null;
+            /**
+             * Format: int64
+             * @description Number of direct child nodes
+             */
+            child_count: number;
+            /** @description Direct child nodes hosted by or beneath this node */
+            children: components["schemas"]["NodeRef"][] | null;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Unique node identifier */
+            id: string;
+            /** @description Node hostname or display name */
+            name: string;
+            /** @description Node category (bare_metal, vm, lxc, network_device, appliance, other) */
+            node_type: string;
+            /** @description Markdown documentation notes */
+            notes: string;
+            /** @description Display name of parent node, if any */
+            parent_name?: string;
+            /** @description Optional parent node ID */
+            parent_node_id?: string;
+            /** @description Operational status (active, planned, maintenance, offline, decommissioned) */
+            status: string;
+            /** @description Shared tags assigned to this node */
+            tags: components["schemas"]["Tag"][] | null;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        NodeListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/NodeListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Nodes matching the active filters for the requested page */
+            items: components["schemas"]["Node"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Maximum items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of matching nodes across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
+        };
+        NodeRef: {
+            /** @description Unique node identifier */
+            id: string;
+            /** @description Node hostname or display name */
+            name: string;
+            /** @description Node infrastructure category */
+            node_type: string;
+            /** @description Operational status */
+            status: string;
+        };
+        NodeTreeItem: {
+            /** @description Direct child nodes in the hierarchy */
+            children: components["schemas"]["NodeTreeItem"][] | null;
+            /** @description Unique node identifier */
+            id: string;
+            /** @description Node name */
+            name: string;
+            /** @description Node category */
+            node_type: string;
+            /** @description Parent node ID, if any */
+            parent_node_id?: string;
+            /** @description Operational status */
+            status: string;
+            /** @description Assigned shared tags */
+            tags: components["schemas"]["Tag"][] | null;
+        };
+        NodeTreeResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/NodeTreeResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Top-level nodes with recursively nested children */
+            roots: components["schemas"]["NodeTreeItem"][] | null;
         };
         Principal: {
             /**
@@ -405,6 +715,70 @@ export interface components {
             initialized: boolean;
             /** @description Currently authenticated user, if signed in */
             user?: components["schemas"]["User"];
+        };
+        Tag: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Tag.json
+             */
+            readonly $schema?: string;
+            /** @description Hex color (#RRGGBB) for visual grouping */
+            color: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Unique tag identifier */
+            id: string;
+            /** @description Human-readable tag label */
+            name: string;
+            /** @description Normalized unique tag slug */
+            slug: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        UpdateNodeBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateNodeBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated node name */
+            name?: string;
+            /**
+             * @description Updated node category
+             * @enum {string}
+             */
+            node_type?: "bare_metal" | "vm" | "lxc" | "network_device" | "appliance" | "other";
+            /** @description Updated Markdown documentation notes */
+            notes?: string;
+            /** @description Parent node ID, or empty string to detach to top-level */
+            parent_node_id?: string;
+            /**
+             * @description Updated operational status
+             * @enum {string}
+             */
+            status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
+            /** @description Complete replacement list of assigned tag IDs */
+            tag_ids?: string[];
+        };
+        UpdateTagBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateTagBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated 6-digit hex color (#RRGGBB) */
+            color?: string;
+            /** @description Updated tag label */
+            name?: string;
         };
         User: {
             /** @description Authentication provider (local, oidc, forward_auth) */
@@ -686,6 +1060,214 @@ export interface operations {
             };
         };
     };
+    "list-nodes": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring match against node name or notes */
+                search?: string;
+                /** @description Filter by node type */
+                node_type?: "" | "bare_metal" | "vm" | "lxc" | "network_device" | "appliance" | "other";
+                /** @description Filter by operational status */
+                status?: "" | "active" | "planned" | "maintenance" | "offline" | "decommissioned";
+                /** @description Filter nodes assigned a specific tag ID */
+                tag_id?: string;
+                /** @description Filter by parent node ID, or 'root' for top-level nodes only */
+                parent_id?: string;
+                /** @description Column to sort by */
+                sort_by?: "name" | "node_type" | "status" | "created_at" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNodeBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-nodes-tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTreeResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Node ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Node ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Node ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNodeBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-system-health": {
         parameters: {
             query?: never;
@@ -702,6 +1284,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTagsResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTagBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tag ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tag ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTagBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
                 };
             };
             /** @description Error */

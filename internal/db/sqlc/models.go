@@ -22,6 +22,23 @@ type ApiToken struct {
 	CreatedAt   string         `json:"created_at"`
 }
 
+type EntityTag struct {
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+	TagID      string `json:"tag_id"`
+}
+
+type Node struct {
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	NodeType     string         `json:"node_type"`
+	Status       string         `json:"status"`
+	ParentNodeID sql.NullString `json:"parent_node_id"`
+	Notes        string         `json:"notes"`
+	CreatedAt    string         `json:"created_at"`
+	UpdatedAt    string         `json:"updated_at"`
+}
+
 type Session struct {
 	ID         string `json:"id"`
 	UserID     string `json:"user_id"`
@@ -36,6 +53,15 @@ type Session struct {
 type SystemMetum struct {
 	Key       string `json:"key"`
 	Value     string `json:"value"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+type Tag struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Slug      string `json:"slug"`
+	Color     string `json:"color"`
+	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
 

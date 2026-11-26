@@ -13,6 +13,7 @@ import (
 	"homa/internal/api"
 	"homa/internal/auth"
 	"homa/internal/db"
+	"homa/internal/inventory"
 	"homa/internal/system"
 )
 
@@ -34,13 +35,20 @@ func newTestHandler(t *testing.T) http.Handler {
 	svc := system.NewService(repo, "0.1.0-test")
 	authRepo := db.NewSQLiteAuthRepository(conn)
 	authSvc := auth.NewService(authRepo)
+	invRepo := db.NewSQLiteInventoryRepository(conn)
+	invSvc := inventory.NewService(invRepo)
 
 	staticFS := fstest.MapFS{
 		"index.html":    &fstest.MapFile{Data: []byte("<!doctype html><html><body>Homa App</body></html>")},
 		"assets/app.js": &fstest.MapFile{Data: []byte("console.log('homa');")},
 	}
 
-	return api.NewServer(svc, authSvc, staticFS).Handler()
+	return api.NewServer(api.Dependencies{
+		System:    svc,
+		Auth:      authSvc,
+		Inventory: invSvc,
+		StaticFS:  staticFS,
+	}).Handler()
 }
 
 func TestSystemHealthEndpointReturnsHealthySQLiteStatus(t *testing.T) {

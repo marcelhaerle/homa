@@ -6,6 +6,10 @@ export type HealthResponse = components["schemas"]["Health"];
 export type AuthStatusResponse = components["schemas"]["Status"];
 export type AuthUser = components["schemas"]["User"];
 export type APIToken = components["schemas"]["APIToken"];
+export type InventoryTag = components["schemas"]["Tag"];
+export type InventoryNode = components["schemas"]["Node"];
+export type InventoryNodeDetail = components["schemas"]["NodeDetail"];
+export type InventoryNodeTreeItem = components["schemas"]["NodeTreeItem"];
 
 export const defaultUser: AuthUser = {
   id: "user-1",
@@ -43,6 +47,21 @@ export const handlers = [
   }),
   http.get("/api/v1/auth/tokens", () => {
     return HttpResponse.json({ tokens: [] });
+  }),
+  http.get("/api/v1/tags", () => {
+    return HttpResponse.json({ tags: [] });
+  }),
+  http.get("/api/v1/nodes", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
+  }),
+  http.get("/api/v1/nodes/tree", () => {
+    return HttpResponse.json({ roots: [] });
   }),
 ];
 

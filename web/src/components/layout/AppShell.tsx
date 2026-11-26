@@ -20,6 +20,9 @@ import {
 import { type ReactNode, useState } from "react";
 
 function resolvePageTitle(pathname: string): string {
+  if (pathname.startsWith("/nodes/")) {
+    return "Node Detail";
+  }
   return allNavItems.find((item) => item.to === pathname)?.label ?? "Overview";
 }
 
@@ -95,7 +98,10 @@ export function AppShell({ children, user }: AppShellProps) {
             <ul className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const isActive = pathname === item.to;
+                const isActive =
+                  item.to === "/"
+                    ? pathname === "/"
+                    : pathname === item.to || pathname.startsWith(`${item.to}/`);
                 return (
                   <li key={item.to}>
                     <Link

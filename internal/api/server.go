@@ -14,8 +14,17 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"homa/internal/auth"
+	"homa/internal/inventory"
 	"homa/internal/system"
 )
+
+// Dependencies bundles domain services and static assets required by Server.
+type Dependencies struct {
+	System    *system.Service
+	Auth      *auth.Service
+	Inventory *inventory.Service
+	StaticFS  fs.FS
+}
 
 // Server bundles the HTTP router, Huma OpenAPI instance, and embedded SPA handler.
 type Server struct {
@@ -28,7 +37,7 @@ type healthOutput struct {
 }
 
 // NewServer builds the Chi + Huma v2 HTTP server and mounts the embedded SPA.
-func NewServer(systemSvc *system.Service, authSvc *auth.Service, staticFS fs.FS) *Server {
+func NewServer(deps Dependencies) *Server {
 	router := chi.NewRouter()
 	router.Use(middleware.Recoverer)
 	router.Use(withRequestMeta)
@@ -61,14 +70,15 @@ func NewServer(systemSvc *system.Service, authSvc *auth.Service, staticFS fs.FS)
 		Description: "Returns server status, version, and embedded SQLite readiness details.",
 		Tags:        []string{"System"},
 	}, func(ctx context.Context, _ *struct{}) (*healthOutput, error) {
-		health, err := systemSvc.Health(ctx)
+		health, err := deps.System.Health(ctx)
 		if err != nil {
 			return nil, huma.Error503ServiceUnavailable("database health check failed", err)
 		}
 		return &healthOutput{Body: health}, nil
 	})
 
-	registerAuthRoutes(humaAPI, authSvc)
+	registerAuthRoutes(humaAPI, deps.Auth)
+	registerInventoryRoutes(humaAPI, deps.Auth, deps.Inventory)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +92,7 @@ func NewServer(systemSvc *system.Service, authSvc *auth.Service, staticFS fs.FS)
 			})
 			return
 		}
-		serveSPA(staticFS, w, r)
+		serveSPA(deps.StaticFS, w, r)
 	})
 
 	return &Server{

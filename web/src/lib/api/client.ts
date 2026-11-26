@@ -9,6 +9,17 @@ export type LoginPayload = Omit<components["schemas"]["LoginBody"], "$schema">;
 export type APIToken = components["schemas"]["APIToken"];
 export type CreatedAPIToken = components["schemas"]["CreatedAPIToken"];
 export type CreateAPITokenPayload = Omit<components["schemas"]["CreateAPITokenBody"], "$schema">;
+export type InventoryTag = components["schemas"]["Tag"];
+export type CreateTagPayload = Omit<components["schemas"]["CreateTagBody"], "$schema">;
+export type UpdateTagPayload = Omit<components["schemas"]["UpdateTagBody"], "$schema">;
+export type InventoryNode = components["schemas"]["Node"];
+export type InventoryNodeRef = components["schemas"]["NodeRef"];
+export type InventoryNodeDetail = components["schemas"]["NodeDetail"];
+export type InventoryNodeTreeItem = components["schemas"]["NodeTreeItem"];
+export type NodeListResult = components["schemas"]["NodeListResult"];
+export type CreateNodePayload = Omit<components["schemas"]["CreateNodeBody"], "$schema">;
+export type UpdateNodePayload = Omit<components["schemas"]["UpdateNodeBody"], "$schema">;
+export type ListNodesQuery = NonNullable<paths["/api/v1/nodes"]["get"]["parameters"]["query"]>;
 
 export const apiClient = createClient<paths>({
   baseUrl:
@@ -126,5 +137,100 @@ export async function revokeAPIToken(id: string): Promise<void> {
   });
   if (error) {
     throw new Error(extractErrorMessage(error, "Failed to revoke API token"));
+  }
+}
+
+export async function listTags(): Promise<InventoryTag[]> {
+  const { data, error } = await apiClient.GET("/api/v1/tags");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load tags"));
+  }
+  return data.tags ?? [];
+}
+
+export async function createTag(payload: CreateTagPayload): Promise<InventoryTag> {
+  const { data, error } = await apiClient.POST("/api/v1/tags", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create tag"));
+  }
+  return data;
+}
+
+export async function updateTag(id: string, payload: UpdateTagPayload): Promise<InventoryTag> {
+  const { data, error } = await apiClient.PATCH("/api/v1/tags/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update tag"));
+  }
+  return data;
+}
+
+export async function deleteTag(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/tags/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete tag"));
+  }
+}
+
+export async function listNodes(query: ListNodesQuery = {}): Promise<NodeListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/nodes", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load nodes"));
+  }
+  return data;
+}
+
+export async function getNodesTree(): Promise<InventoryNodeTreeItem[]> {
+  const { data, error } = await apiClient.GET("/api/v1/nodes/tree");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load node hierarchy"));
+  }
+  return data.roots ?? [];
+}
+
+export async function getNodeDetail(id: string): Promise<InventoryNodeDetail> {
+  const { data, error } = await apiClient.GET("/api/v1/nodes/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load node details"));
+  }
+  return data;
+}
+
+export async function createNode(payload: CreateNodePayload): Promise<InventoryNodeDetail> {
+  const { data, error } = await apiClient.POST("/api/v1/nodes", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create node"));
+  }
+  return data;
+}
+
+export async function updateNode(
+  id: string,
+  payload: UpdateNodePayload,
+): Promise<InventoryNodeDetail> {
+  const { data, error } = await apiClient.PATCH("/api/v1/nodes/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update node"));
+  }
+  return data;
+}
+
+export async function deleteNode(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/nodes/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete node"));
   }
 }
