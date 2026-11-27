@@ -170,14 +170,29 @@ export function IPAllocationsTable({
           const item = row.original;
           return (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[13px] font-medium tabular-nums text-ink">
+              <Link
+                to="/ip-allocations/$allocationId"
+                params={{ allocationId: item.id }}
+                className="font-mono text-[13px] font-medium tabular-nums text-ink transition-colors duration-150 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
                 {item.address}
-              </span>
+              </Link>
               {item.in_dhcp_range && (
                 <span className="bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
                   DHCP Pool
                 </span>
               )}
+              {(item.impacted_dns_count ?? 0) > 0 ? (
+                <StatusIndicator
+                  tone="warn"
+                  label={`${item.impacted_dns_count} DNS impacted`}
+                  className="text-[11px]"
+                />
+              ) : (item.dns_record_count ?? 0) > 0 ? (
+                <span className="bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
+                  {item.dns_record_count} DNS
+                </span>
+              ) : null}
             </div>
           );
         },

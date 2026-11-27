@@ -132,23 +132,39 @@ type NextAvailableIP struct {
 	InDHCPRange bool   `json:"in_dhcp_range" doc:"Whether the suggested address falls inside the subnet's configured DHCP range"`
 }
 
+// IPAllocationService is a lightweight summary of a Service linked to an IP allocation.
+type IPAllocationService struct {
+	ID       string          `json:"id" doc:"Unique service identifier"`
+	Name     string          `json:"name" doc:"Service name"`
+	NodeID   string          `json:"node_id" doc:"Hosting node identifier"`
+	NodeName string          `json:"node_name" doc:"Hosting node name"`
+	Port     *int            `json:"port,omitempty" doc:"Listening port, if configured"`
+	Protocol ServiceProtocol `json:"protocol" doc:"Transport or application protocol"`
+	Status   ServiceStatus   `json:"status" doc:"Operational status"`
+}
+
 // IPAllocation represents an IPv4 or IPv6 address allocated within a subnet.
 type IPAllocation struct {
-	ID             string           `json:"id" doc:"Unique IP allocation identifier"`
-	SubnetID       string           `json:"subnet_id" doc:"Parent subnet identifier"`
-	SubnetName     string           `json:"subnet_name" doc:"Display name of the parent subnet"`
-	SubnetCIDR     string           `json:"subnet_cidr" doc:"CIDR prefix of the parent subnet"`
-	SubnetVLANID   *int             `json:"subnet_vlan_id,omitempty" doc:"VLAN ID of the parent subnet, if set"`
-	Address        string           `json:"address" doc:"Canonical allocated IPv4 or IPv6 address"`
-	MACAddress     string           `json:"mac_address,omitempty" doc:"Normalized colon-separated MAC address, if recorded"`
-	AllocationType AllocationType   `json:"allocation_type" doc:"Allocation kind (static, dhcp, reserved, vip)"`
-	Status         AllocationStatus `json:"status" doc:"Operational status (active, reserved, deprecated, offline)"`
-	NodeID         *string          `json:"node_id,omitempty" doc:"Optional linked inventory Node ID"`
-	NodeName       string           `json:"node_name,omitempty" doc:"Display name of linked Node, if any"`
-	InDHCPRange    bool             `json:"in_dhcp_range" doc:"Whether this IP falls within the parent subnet's DHCP pool"`
-	Notes          string           `json:"notes" doc:"Optional notes about this allocation"`
-	CreatedAt      time.Time        `json:"created_at" doc:"UTC creation timestamp"`
-	UpdatedAt      time.Time        `json:"updated_at" doc:"UTC last-updated timestamp"`
+	ID               string                `json:"id" doc:"Unique IP allocation identifier"`
+	SubnetID         string                `json:"subnet_id" doc:"Parent subnet identifier"`
+	SubnetName       string                `json:"subnet_name" doc:"Display name of the parent subnet"`
+	SubnetCIDR       string                `json:"subnet_cidr" doc:"CIDR prefix of the parent subnet"`
+	SubnetVLANID     *int                  `json:"subnet_vlan_id,omitempty" doc:"VLAN ID of the parent subnet, if set"`
+	Address          string                `json:"address" doc:"Canonical allocated IPv4 or IPv6 address"`
+	MACAddress       string                `json:"mac_address,omitempty" doc:"Normalized colon-separated MAC address, if recorded"`
+	AllocationType   AllocationType        `json:"allocation_type" doc:"Allocation kind (static, dhcp, reserved, vip)"`
+	Status           AllocationStatus      `json:"status" doc:"Operational status (active, reserved, deprecated, offline)"`
+	NodeID           *string               `json:"node_id,omitempty" doc:"Optional linked inventory Node ID"`
+	NodeName         string                `json:"node_name,omitempty" doc:"Display name of linked Node, if any"`
+	InDHCPRange      bool                  `json:"in_dhcp_range" doc:"Whether this IP falls within the parent subnet's DHCP pool"`
+	Notes            string                `json:"notes" doc:"Optional notes about this allocation"`
+	DNSRecordCount   int                   `json:"dns_record_count,omitempty" doc:"Number of DNS records linked directly or via services to this IP"`
+	ImpactedDNSCount int                   `json:"impacted_dns_count,omitempty" doc:"Number of linked DNS records impacted by an IP change"`
+	Services         []IPAllocationService `json:"services,omitempty" doc:"Services bound to this IP allocation (populated on detail responses)"`
+	DNSRecords       []LinkedDNSRecord     `json:"dns_records,omitempty" doc:"DNS records dynamically linked to this IP allocation or its services (populated on detail responses)"`
+	ProxyRoutes      []LinkedProxyRoute    `json:"proxy_routes,omitempty" doc:"Reverse proxy routes targeting services bound to this IP allocation (populated on detail responses)"`
+	CreatedAt        time.Time             `json:"created_at" doc:"UTC creation timestamp"`
+	UpdatedAt        time.Time             `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
 
 // NodeIPAllocation is the embedded summary of an IP allocation returned on Node detail views.
@@ -579,7 +595,7 @@ func (s *Service) CreateIPAllocation(ctx context.Context, input CreateIPAllocati
 	return s.GetIPAllocation(ctx, created.ID)
 }
 
-// GetIPAllocation loads an IP allocation enriched with subnet and node metadata.
+// GetIPAllocation loads an IP allocation enriched with subnet, node, linked services, and DNS records.
 func (s *Service) GetIPAllocation(ctx context.Context, id string) (IPAllocation, error) {
 	rec, err := s.repo.GetIPAllocationByID(ctx, id)
 	if err != nil {
@@ -601,7 +617,56 @@ func (s *Service) GetIPAllocation(ctx context.Context, id string) (IPAllocation,
 		}
 	}
 
-	return buildIPAllocation(rec, subnet, nodeName), nil
+	linkedDNS, err := s.listLinkedDNSRecordsForIP(ctx, rec.ID)
+	if err != nil {
+		return IPAllocation{}, err
+	}
+	impactedCount := 0
+	for _, d := range linkedDNS {
+		if d.IPChanged {
+			impactedCount++
+		}
+	}
+
+	svcRecords, err := s.repo.ListServicesByIPAllocation(ctx, rec.ID)
+	if err != nil {
+		return IPAllocation{}, err
+	}
+	linkedServices := make([]IPAllocationService, 0, len(svcRecords))
+	if len(svcRecords) > 0 {
+		allNodes, nodesErr := s.repo.ListAllNodes(ctx)
+		if nodesErr != nil {
+			return IPAllocation{}, nodesErr
+		}
+		nodeNameByID := make(map[string]string, len(allNodes))
+		for _, n := range allNodes {
+			nodeNameByID[n.ID] = n.Name
+		}
+		for _, svc := range svcRecords {
+			linkedServices = append(linkedServices, IPAllocationService{
+				ID:       svc.ID,
+				Name:     svc.Name,
+				NodeID:   svc.NodeID,
+				NodeName: nodeNameByID[svc.NodeID],
+				Port:     svc.Port,
+				Protocol: ServiceProtocol(svc.Protocol),
+				Status:   ServiceStatus(svc.Status),
+			})
+		}
+	}
+
+	linkedRoutes, err := s.listLinkedProxyRoutesForIP(ctx, rec.ID)
+	if err != nil {
+		return IPAllocation{}, err
+	}
+
+	out := buildIPAllocation(rec, subnet, nodeName)
+	out.DNSRecordCount = len(linkedDNS)
+	out.ImpactedDNSCount = impactedCount
+	out.Services = linkedServices
+	out.DNSRecords = linkedDNS
+	out.ProxyRoutes = linkedRoutes
+	return out, nil
 }
 
 // ListIPAllocations queries filtered, sorted, paginated IP allocations across subnets.
@@ -664,6 +729,42 @@ func (s *Service) ListIPAllocations(ctx context.Context, input ListIPAllocations
 		nodeNameByID[node.ID] = node.Name
 	}
 
+	allZones, err := s.repo.ListAllDNSZones(ctx)
+	if err != nil {
+		return IPAllocationListResult{}, err
+	}
+	zoneByID := make(map[string]db.DNSZoneRecord, len(allZones))
+	for _, z := range allZones {
+		zoneByID[z.ID] = z
+	}
+	allDNSRecords, err := s.repo.ListAllDNSRecords(ctx)
+	if err != nil {
+		return IPAllocationListResult{}, err
+	}
+	resolveCtx, err := s.loadDNSResolutionContext(ctx)
+	if err != nil {
+		return IPAllocationListResult{}, err
+	}
+	dnsCountByIP := make(map[string]int)
+	impactedCountByIP := make(map[string]int)
+	for _, dnsRec := range allDNSRecords {
+		targetIPID := ""
+		if dnsRec.IPAllocationID != nil {
+			targetIPID = *dnsRec.IPAllocationID
+		} else if dnsRec.ServiceID != nil {
+			if svc, ok := resolveCtx.serviceByID[*dnsRec.ServiceID]; ok && svc.IPAllocationID != nil {
+				targetIPID = *svc.IPAllocationID
+			}
+		}
+		if targetIPID == "" {
+			continue
+		}
+		dnsCountByIP[targetIPID]++
+		if resolveDNSRecord(dnsRec, zoneByID[dnsRec.ZoneID], resolveCtx).IPChanged {
+			impactedCountByIP[targetIPID]++
+		}
+	}
+
 	items := make([]IPAllocation, 0, len(pageRes.Items))
 	for _, rec := range pageRes.Items {
 		sub := subnetByID[rec.SubnetID]
@@ -671,7 +772,10 @@ func (s *Service) ListIPAllocations(ctx context.Context, input ListIPAllocations
 		if rec.NodeID != nil {
 			nodeName = nodeNameByID[*rec.NodeID]
 		}
-		items = append(items, buildIPAllocation(rec, sub, nodeName))
+		item := buildIPAllocation(rec, sub, nodeName)
+		item.DNSRecordCount = dnsCountByIP[rec.ID]
+		item.ImpactedDNSCount = impactedCountByIP[rec.ID]
+		items = append(items, item)
 	}
 
 	return IPAllocationListResult{

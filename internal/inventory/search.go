@@ -60,26 +60,66 @@ type SearchServiceHit struct {
 	Status    ServiceStatus   `json:"status" doc:"Operational status"`
 }
 
+// SearchDNSZoneHit is a lightweight DNS Zone result returned by global search.
+type SearchDNSZoneHit struct {
+	ID                  string  `json:"id" doc:"Unique DNS zone identifier"`
+	Name                string  `json:"name" doc:"DNS zone name"`
+	DefaultTTL          int     `json:"default_ttl" doc:"Default TTL in seconds"`
+	TargetID            *string `json:"target_id,omitempty" doc:"Assigned target identifier, if any"`
+	RecordCount         int     `json:"record_count" doc:"Number of DNS records in this zone"`
+	ImpactedRecordCount int     `json:"impacted_record_count" doc:"Number of impacted records in this zone"`
+}
+
+// SearchDNSRecordHit is a lightweight DNS Record result returned by global search.
+type SearchDNSRecordHit struct {
+	ID            string        `json:"id" doc:"Unique DNS record identifier"`
+	ZoneID        string        `json:"zone_id" doc:"Parent DNS zone ID"`
+	ZoneName      string        `json:"zone_name" doc:"Parent DNS zone name"`
+	RecordType    DNSRecordType `json:"record_type" doc:"DNS record type"`
+	Name          string        `json:"name" doc:"Relative record name"`
+	FQDN          string        `json:"fqdn" doc:"Fully qualified domain name"`
+	ResolvedValue string        `json:"resolved_value" doc:"Current resolved record value"`
+	IPChanged     bool          `json:"ip_changed" doc:"Whether the linked IP changed"`
+	Managed       bool          `json:"managed" doc:"Managed ownership flag"`
+}
+
+// SearchReverseProxyRouteHit is a lightweight Reverse Proxy Route result returned by global search.
+type SearchReverseProxyRouteHit struct {
+	ID               string       `json:"id" doc:"Unique reverse proxy route identifier"`
+	Hostname         string       `json:"hostname" doc:"Routed hostname or domain"`
+	ResolvedUpstream string       `json:"resolved_upstream" doc:"Effective upstream URL"`
+	ServiceID        *string      `json:"service_id,omitempty" doc:"Linked upstream Service ID, if any"`
+	ServiceName      string       `json:"service_name,omitempty" doc:"Linked upstream Service name, if any"`
+	TargetID         *string      `json:"target_id,omitempty" doc:"Assigned target identifier, if any"`
+	TLSMode          ProxyTLSMode `json:"tls_mode" doc:"TLS termination mode"`
+	Enabled          bool         `json:"enabled" doc:"Whether the route is enabled"`
+}
+
 // SearchTagHit is a lightweight Tag result returned by global search.
 type SearchTagHit struct {
-	ID           string `json:"id" doc:"Unique tag identifier"`
-	Name         string `json:"name" doc:"Tag label"`
-	Slug         string `json:"slug" doc:"Normalized unique tag slug"`
-	Color        string `json:"color" doc:"Hex color (#RRGGBB)"`
-	NodeCount    int    `json:"node_count" doc:"Number of nodes assigned this tag"`
-	SubnetCount  int    `json:"subnet_count" doc:"Number of subnets assigned this tag"`
-	ServiceCount int    `json:"service_count" doc:"Number of services assigned this tag"`
+	ID              string `json:"id" doc:"Unique tag identifier"`
+	Name            string `json:"name" doc:"Tag label"`
+	Slug            string `json:"slug" doc:"Normalized unique tag slug"`
+	Color           string `json:"color" doc:"Hex color (#RRGGBB)"`
+	NodeCount       int    `json:"node_count" doc:"Number of nodes assigned this tag"`
+	SubnetCount     int    `json:"subnet_count" doc:"Number of subnets assigned this tag"`
+	ServiceCount    int    `json:"service_count" doc:"Number of services assigned this tag"`
+	DNSZoneCount    int    `json:"dns_zone_count,omitempty" doc:"Number of DNS zones assigned this tag"`
+	ProxyRouteCount int    `json:"proxy_route_count,omitempty" doc:"Number of reverse proxy routes assigned this tag"`
 }
 
 // GlobalSearchResult groups ranked search matches across all core inventory entities.
 type GlobalSearchResult struct {
-	Query         string                  `json:"query" doc:"Normalized search query string"`
-	Total         int                     `json:"total" doc:"Total number of returned hits across all groups"`
-	Nodes         []SearchNodeHit         `json:"nodes" doc:"Matching inventory nodes"`
-	Subnets       []SearchSubnetHit       `json:"subnets" doc:"Matching networks/subnets"`
-	IPAllocations []SearchIPAllocationHit `json:"ip_allocations" doc:"Matching IP allocations (by IP, MAC, node, or notes)"`
-	Services      []SearchServiceHit      `json:"services" doc:"Matching services (by name, port, URL, app type, or host)"`
-	Tags          []SearchTagHit          `json:"tags" doc:"Matching shared tags"`
+	Query         string                       `json:"query" doc:"Normalized search query string"`
+	Total         int                          `json:"total" doc:"Total number of returned hits across all groups"`
+	Nodes         []SearchNodeHit              `json:"nodes" doc:"Matching inventory nodes"`
+	Subnets       []SearchSubnetHit            `json:"subnets" doc:"Matching networks/subnets"`
+	IPAllocations []SearchIPAllocationHit      `json:"ip_allocations" doc:"Matching IP allocations (by IP, MAC, node, or notes)"`
+	Services      []SearchServiceHit           `json:"services" doc:"Matching services (by name, port, URL, app type, or host)"`
+	DNSZones      []SearchDNSZoneHit           `json:"dns_zones,omitempty" doc:"Matching DNS zones (by zone name, target, notes, or tags)"`
+	DNSRecords    []SearchDNSRecordHit         `json:"dns_records,omitempty" doc:"Matching DNS records (by FQDN, record name, type, resolved value, service, or notes)"`
+	ProxyRoutes   []SearchReverseProxyRouteHit `json:"proxy_routes,omitempty" doc:"Matching reverse proxy routes (by hostname, upstream, service, target, or tags)"`
+	Tags          []SearchTagHit               `json:"tags" doc:"Matching shared tags"`
 }
 
 // GlobalSearch searches across Nodes, Subnets, IP Allocations, Services, and Tags,
@@ -100,6 +140,9 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 		Subnets:       []SearchSubnetHit{},
 		IPAllocations: []SearchIPAllocationHit{},
 		Services:      []SearchServiceHit{},
+		DNSZones:      []SearchDNSZoneHit{},
+		DNSRecords:    []SearchDNSRecordHit{},
+		ProxyRoutes:   []SearchReverseProxyRouteHit{},
 		Tags:          []SearchTagHit{},
 	}
 	if query == "" {
@@ -126,6 +169,18 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 	if err != nil {
 		return GlobalSearchResult{}, err
 	}
+	allDNSZones, err := s.repo.ListAllDNSZones(ctx)
+	if err != nil {
+		return GlobalSearchResult{}, err
+	}
+	allDNSRecords, err := s.repo.ListAllDNSRecords(ctx)
+	if err != nil {
+		return GlobalSearchResult{}, err
+	}
+	allProxyRoutes, err := s.repo.ListAllReverseProxyRoutes(ctx)
+	if err != nil {
+		return GlobalSearchResult{}, err
+	}
 	allTags, err := s.repo.ListTags(ctx)
 	if err != nil {
 		return GlobalSearchResult{}, err
@@ -143,6 +198,14 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 	if err != nil {
 		return GlobalSearchResult{}, err
 	}
+	dnsZoneTagsByID, err := s.repo.ListEntityTagsByType(ctx, entityTypeDNSZone)
+	if err != nil {
+		return GlobalSearchResult{}, err
+	}
+	proxyRouteTagsByID, err := s.repo.ListEntityTagsByType(ctx, entityTypeProxyRoute)
+	if err != nil {
+		return GlobalSearchResult{}, err
+	}
 
 	nodeNameByID := make(map[string]string, len(allNodes))
 	for _, n := range allNodes {
@@ -156,14 +219,35 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 	for _, a := range allAllocs {
 		allocByID[a.ID] = a
 	}
+	serviceByID := make(map[string]db.ServiceRecord, len(allServices))
+	for _, svc := range allServices {
+		serviceByID[svc.ID] = svc
+	}
+	zoneByID := make(map[string]db.DNSZoneRecord, len(allDNSZones))
+	for _, z := range allDNSZones {
+		zoneByID[z.ID] = z
+	}
+
+	dnsCtx := dnsResolutionContext{
+		allocByID:   allocByID,
+		subnetByID:  subnetByID,
+		serviceByID: serviceByID,
+	}
+	proxyCtx := proxyResolutionContext{
+		serviceByID:  serviceByID,
+		nodeNameByID: nodeNameByID,
+		allocByID:    allocByID,
+	}
 
 	nodes := rankNodeHits(allNodes, nodeNameByID, nodeTagsByID, q, limit)
 	subnets := rankSubnetHits(allSubnets, subnetTagsByID, q, limit)
 	allocs := rankIPAllocationHits(allAllocs, subnetByID, nodeNameByID, q, qMACCompact, limit)
 	services := rankServiceHits(allServices, nodeNameByID, allocByID, serviceTagsByID, q, qPort, limit)
-	tags := rankTagHits(allTags, nodeTagsByID, subnetTagsByID, serviceTagsByID, q, limit)
+	dnsZones, dnsRecords := rankDNSHits(allDNSZones, allDNSRecords, zoneByID, dnsCtx, dnsZoneTagsByID, q, limit)
+	proxyRoutes := rankProxyRouteHits(allProxyRoutes, proxyCtx, proxyRouteTagsByID, q, limit)
+	tags := rankTagHits(allTags, nodeTagsByID, subnetTagsByID, serviceTagsByID, dnsZoneTagsByID, proxyRouteTagsByID, q, limit)
 
-	total := len(nodes) + len(subnets) + len(allocs) + len(services) + len(tags)
+	total := len(nodes) + len(subnets) + len(allocs) + len(services) + len(dnsZones) + len(dnsRecords) + len(proxyRoutes) + len(tags)
 	return GlobalSearchResult{
 		Query:         query,
 		Total:         total,
@@ -171,6 +255,9 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 		Subnets:       subnets,
 		IPAllocations: allocs,
 		Services:      services,
+		DNSZones:      dnsZones,
+		DNSRecords:    dnsRecords,
+		ProxyRoutes:   proxyRoutes,
 		Tags:          tags,
 	}, nil
 }
@@ -466,17 +553,151 @@ func countTagUsage(tagsByEntity map[string][]db.TagRecord) map[string]int {
 	return counts
 }
 
+func rankDNSHits(
+	allZones []db.DNSZoneRecord,
+	allRecords []db.DNSRecordRow,
+	zoneByID map[string]db.DNSZoneRecord,
+	dnsCtx dnsResolutionContext,
+	tagsByZone map[string][]db.TagRecord,
+	q string,
+	limit int,
+) ([]SearchDNSZoneHit, []SearchDNSRecordHit) {
+	recordCounts := make(map[string]int, len(allZones))
+	impactedCounts := make(map[string]int, len(allZones))
+	scoredRecords := make([]scoredItem[SearchDNSRecordHit], 0)
+
+	for _, rec := range allRecords {
+		zone := zoneByID[rec.ZoneID]
+		resolved := resolveDNSRecord(rec, zone, dnsCtx)
+		recordCounts[rec.ZoneID]++
+		if resolved.IPChanged {
+			impactedCounts[rec.ZoneID]++
+		}
+
+		score := minScore(
+			primaryMatchScore(resolved.FQDN, q),
+			primaryMatchScore(resolved.Name, q),
+			primaryMatchScore(resolved.ResolvedValue, q),
+			secondaryMatchScore(string(resolved.RecordType), q),
+			secondaryMatchScore(resolved.ZoneName, q),
+			secondaryMatchScore(resolved.ServiceName, q),
+			secondaryMatchScore(resolved.Notes, q),
+		)
+		if score == scoreNoMatch {
+			continue
+		}
+		scoredRecords = append(scoredRecords, scoredItem[SearchDNSRecordHit]{
+			item: SearchDNSRecordHit{
+				ID:            resolved.ID,
+				ZoneID:        resolved.ZoneID,
+				ZoneName:      resolved.ZoneName,
+				RecordType:    resolved.RecordType,
+				Name:          resolved.Name,
+				FQDN:          resolved.FQDN,
+				ResolvedValue: resolved.ResolvedValue,
+				IPChanged:     resolved.IPChanged,
+				Managed:       resolved.Managed,
+			},
+			score:   score,
+			sortKey: strings.ToLower(resolved.FQDN),
+			id:      resolved.ID,
+		})
+	}
+
+	scoredZones := make([]scoredItem[SearchDNSZoneHit], 0)
+	for _, z := range allZones {
+		targetStr := ""
+		if z.TargetID != nil {
+			targetStr = *z.TargetID
+		}
+		score := minScore(
+			primaryMatchScore(z.Name, q),
+			secondaryMatchScore(targetStr, q),
+			secondaryMatchScore(z.Notes, q),
+			tagsMatchScore(tagsByZone[z.ID], q),
+		)
+		if score == scoreNoMatch {
+			continue
+		}
+		scoredZones = append(scoredZones, scoredItem[SearchDNSZoneHit]{
+			item: SearchDNSZoneHit{
+				ID:                  z.ID,
+				Name:                z.Name,
+				DefaultTTL:          z.DefaultTTL,
+				TargetID:            z.TargetID,
+				RecordCount:         recordCounts[z.ID],
+				ImpactedRecordCount: impactedCounts[z.ID],
+			},
+			score:   score,
+			sortKey: strings.ToLower(z.Name),
+			id:      z.ID,
+		})
+	}
+
+	return sortAndCap(scoredZones, limit), sortAndCap(scoredRecords, limit)
+}
+
+func rankProxyRouteHits(
+	allRoutes []db.ReverseProxyRouteRecord,
+	proxyCtx proxyResolutionContext,
+	tagsByRoute map[string][]db.TagRecord,
+	q string,
+	limit int,
+) []SearchReverseProxyRouteHit {
+	scored := make([]scoredItem[SearchReverseProxyRouteHit], 0)
+	for _, r := range allRoutes {
+		resolved := resolveReverseProxyRoute(r, proxyCtx, nil)
+		targetStr := ""
+		if resolved.TargetID != nil {
+			targetStr = *resolved.TargetID
+		}
+		score := minScore(
+			primaryMatchScore(resolved.Hostname, q),
+			primaryMatchScore(resolved.ResolvedUpstream, q),
+			secondaryMatchScore(resolved.ServiceName, q),
+			secondaryMatchScore(targetStr, q),
+			secondaryMatchScore(string(resolved.TLSMode), q),
+			secondaryMatchScore(resolved.CustomDirectives, q),
+			secondaryMatchScore(resolved.Notes, q),
+			tagsMatchScore(tagsByRoute[r.ID], q),
+		)
+		if score == scoreNoMatch {
+			continue
+		}
+		scored = append(scored, scoredItem[SearchReverseProxyRouteHit]{
+			item: SearchReverseProxyRouteHit{
+				ID:               resolved.ID,
+				Hostname:         resolved.Hostname,
+				ResolvedUpstream: resolved.ResolvedUpstream,
+				ServiceID:        resolved.ServiceID,
+				ServiceName:      resolved.ServiceName,
+				TargetID:         resolved.TargetID,
+				TLSMode:          resolved.TLSMode,
+				Enabled:          resolved.Enabled,
+			},
+			score:   score,
+			sortKey: strings.ToLower(resolved.Hostname),
+			id:      resolved.ID,
+		})
+	}
+	return sortAndCap(scored, limit)
+}
+
 func rankTagHits(
 	allTags []db.TagRecord,
 	nodeTagsByID map[string][]db.TagRecord,
 	subnetTagsByID map[string][]db.TagRecord,
 	serviceTagsByID map[string][]db.TagRecord,
+	dnsZoneTagsByID map[string][]db.TagRecord,
+	proxyRouteTagsByID map[string][]db.TagRecord,
 	q string,
 	limit int,
 ) []SearchTagHit {
 	nodeCounts := countTagUsage(nodeTagsByID)
 	subnetCounts := countTagUsage(subnetTagsByID)
 	serviceCounts := countTagUsage(serviceTagsByID)
+	dnsZoneCounts := countTagUsage(dnsZoneTagsByID)
+	proxyRouteCounts := countTagUsage(proxyRouteTagsByID)
 
 	scored := make([]scoredItem[SearchTagHit], 0)
 	for _, t := range allTags {
@@ -489,13 +710,15 @@ func rankTagHits(
 		}
 		scored = append(scored, scoredItem[SearchTagHit]{
 			item: SearchTagHit{
-				ID:           t.ID,
-				Name:         t.Name,
-				Slug:         t.Slug,
-				Color:        t.Color,
-				NodeCount:    nodeCounts[t.ID],
-				SubnetCount:  subnetCounts[t.ID],
-				ServiceCount: serviceCounts[t.ID],
+				ID:              t.ID,
+				Name:            t.Name,
+				Slug:            t.Slug,
+				Color:           t.Color,
+				NodeCount:       nodeCounts[t.ID],
+				SubnetCount:     subnetCounts[t.ID],
+				ServiceCount:    serviceCounts[t.ID],
+				DNSZoneCount:    dnsZoneCounts[t.ID],
+				ProxyRouteCount: proxyRouteCounts[t.ID],
 			},
 			score:   score,
 			sortKey: strings.ToLower(t.Name),

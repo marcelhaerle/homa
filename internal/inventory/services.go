@@ -55,23 +55,25 @@ var validServiceStatuses = map[ServiceStatus]struct{}{
 
 // HostedService represents a homelab application or service running on a Node.
 type HostedService struct {
-	ID             string          `json:"id" doc:"Unique service identifier"`
-	Name           string          `json:"name" doc:"Human-readable service or application name"`
-	NodeID         string          `json:"node_id" doc:"Hosting inventory Node ID"`
-	NodeName       string          `json:"node_name" doc:"Display name of the hosting Node"`
-	IPAllocationID *string         `json:"ip_allocation_id,omitempty" doc:"Optional linked IP Allocation ID"`
-	IPAddress      string          `json:"ip_address,omitempty" doc:"Canonical IP address of linked IP Allocation, if any"`
-	SubnetID       string          `json:"subnet_id,omitempty" doc:"Subnet ID of linked IP Allocation, if any"`
-	SubnetName     string          `json:"subnet_name,omitempty" doc:"Subnet name of linked IP Allocation, if any"`
-	Port           *int            `json:"port,omitempty" doc:"Optional listening network port (1-65535)"`
-	Protocol       ServiceProtocol `json:"protocol" doc:"Transport or application protocol (tcp, udp, http, https)"`
-	URL            string          `json:"url,omitempty" doc:"Optional external URL (http/https) or relative path (/...)"`
-	AppType        string          `json:"app_type,omitempty" doc:"Optional application type or fingerprint signature"`
-	Status         ServiceStatus   `json:"status" doc:"Operational status (active, planned, degraded, maintenance, offline, deprecated)"`
-	Tags           []Tag           `json:"tags" doc:"Shared tags assigned to this service"`
-	Notes          string          `json:"notes" doc:"Markdown documentation notes"`
-	CreatedAt      time.Time       `json:"created_at" doc:"UTC creation timestamp"`
-	UpdatedAt      time.Time       `json:"updated_at" doc:"UTC last-updated timestamp"`
+	ID             string             `json:"id" doc:"Unique service identifier"`
+	Name           string             `json:"name" doc:"Human-readable service or application name"`
+	NodeID         string             `json:"node_id" doc:"Hosting inventory Node ID"`
+	NodeName       string             `json:"node_name" doc:"Display name of the hosting Node"`
+	IPAllocationID *string            `json:"ip_allocation_id,omitempty" doc:"Optional linked IP Allocation ID"`
+	IPAddress      string             `json:"ip_address,omitempty" doc:"Canonical IP address of linked IP Allocation, if any"`
+	SubnetID       string             `json:"subnet_id,omitempty" doc:"Subnet ID of linked IP Allocation, if any"`
+	SubnetName     string             `json:"subnet_name,omitempty" doc:"Subnet name of linked IP Allocation, if any"`
+	Port           *int               `json:"port,omitempty" doc:"Optional listening network port (1-65535)"`
+	Protocol       ServiceProtocol    `json:"protocol" doc:"Transport or application protocol (tcp, udp, http, https)"`
+	URL            string             `json:"url,omitempty" doc:"Optional external URL (http/https) or relative path (/...)"`
+	AppType        string             `json:"app_type,omitempty" doc:"Optional application type or fingerprint signature"`
+	Status         ServiceStatus      `json:"status" doc:"Operational status (active, planned, degraded, maintenance, offline, deprecated)"`
+	Tags           []Tag              `json:"tags" doc:"Shared tags assigned to this service"`
+	Notes          string             `json:"notes" doc:"Markdown documentation notes"`
+	DNSRecords     []LinkedDNSRecord  `json:"dns_records,omitempty" doc:"DNS records linked to this service or its IP allocation (populated on detail responses)"`
+	ProxyRoutes    []LinkedProxyRoute `json:"proxy_routes,omitempty" doc:"Reverse proxy routes targeting this service (populated on detail responses)"`
+	CreatedAt      time.Time          `json:"created_at" doc:"UTC creation timestamp"`
+	UpdatedAt      time.Time          `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
 
 // NodeService is the embedded summary of a Service returned on Node detail views.
@@ -250,12 +252,25 @@ func (s *Service) GetService(ctx context.Context, id string) (HostedService, err
 		return HostedService{}, err
 	}
 
-	return buildHostedService(rec, serviceEnrichment{
+	linkedDNS, err := s.listLinkedDNSRecordsForService(ctx, rec.ID, rec.IPAllocationID)
+	if err != nil {
+		return HostedService{}, err
+	}
+
+	linkedRoutes, err := s.listLinkedProxyRoutesForService(ctx, rec.ID)
+	if err != nil {
+		return HostedService{}, err
+	}
+
+	out := buildHostedService(rec, serviceEnrichment{
 		nodeName:   node.Name,
 		ipAddress:  ipAddress,
 		subnetID:   subnetID,
 		subnetName: subnetName,
-	}, toTags(tags)), nil
+	}, toTags(tags))
+	out.DNSRecords = linkedDNS
+	out.ProxyRoutes = linkedRoutes
+	return out, nil
 }
 
 // ListServices queries filtered, sorted, paginated Services enriched with node/IP metadata and distinct app types.

@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Operators can create, view, update, and delete DNS Zones (zone name, default TTL, optional target assignment, tags, notes) and DNS Records (type, name, value or dynamic link to an IP Allocation/Service, TTL, managed ownership flag, notes).
-- [ ] When a DNS Record is linked to an IP Allocation or Service, Homa resolves its desired value dynamically from the linked asset and highlights impacted DNS records whenever the underlying IP address changes.
-- [ ] Operators can create, view, update, and delete Reverse Proxy Routes specifying hostname/domain, either a linked upstream Service or an explicit upstream URL, target assignment, TLS mode (auto, internal, off, custom), optional custom Caddy directive snippet, enabled toggle, tags, and notes.
-- [ ] Validation prevents conflicting duplicate hostnames on the same reverse proxy target and rejects malformed record values (e.g., invalid IPv4 for an A record or invalid IPv6 for an AAAA record).
-- [ ] DNS Zones/Records and Reverse Proxy Routes are searchable via global search, linked visibly from Service and IP detail pages, and manageable through filterable/sortable TanStack Tables.
-- [ ] HTTP-boundary Go tests verify DNS and Reverse Proxy Route CRUD, validation rules, dynamic IP-link resolution, and global search inclusion; frontend Vitest + MSW tests verify DNS record linking and Reverse Proxy Route management flows.
+- [x] Operators can create, view, update, and delete DNS Zones (zone name, default TTL, optional target assignment, tags, notes) and DNS Records (type, name, value or dynamic link to an IP Allocation/Service, TTL, managed ownership flag, notes).
+- [x] When a DNS Record is linked to an IP Allocation or Service, Homa resolves its desired value dynamically from the linked asset and highlights impacted DNS records whenever the underlying IP address changes.
+- [x] Operators can create, view, update, and delete Reverse Proxy Routes specifying hostname/domain, either a linked upstream Service or an explicit upstream URL, target assignment, TLS mode (auto, internal, off, custom), optional custom Caddy directive snippet, enabled toggle, tags, and notes.
+- [x] Validation prevents conflicting duplicate hostnames on the same reverse proxy target and rejects malformed record values (e.g., invalid IPv4 for an A record or invalid IPv6 for an AAAA record).
+- [x] DNS Zones/Records and Reverse Proxy Routes are searchable via global search, linked visibly from Service and IP detail pages, and manageable through filterable/sortable TanStack Tables.
+- [x] HTTP-boundary Go tests verify DNS and Reverse Proxy Route CRUD, validation rules, dynamic IP-link resolution, and global search inclusion; frontend Vitest + MSW tests verify DNS record linking and Reverse Proxy Route management flows.

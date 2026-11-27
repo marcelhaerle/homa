@@ -2,11 +2,24 @@ import { StatusIndicator } from "@/components/ui/status-indicator";
 import { globalSearch } from "@/lib/api/client";
 import { formatNodeType, resolveNodeStatus } from "@/lib/inventory";
 import { resolveAllocationStatus } from "@/lib/ipam";
+import { formatTLSMode } from "@/lib/proxy-routes";
 import { formatServiceEndpoint, formatServiceProtocol, resolveServiceStatus } from "@/lib/services";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { AppWindow, CornerDownLeft, Hash, Network, Search, Server, Tag, X } from "lucide-react";
+import {
+  AppWindow,
+  ArrowLeftRight,
+  CornerDownLeft,
+  Globe,
+  Hash,
+  ListTree,
+  Network,
+  Search,
+  Server,
+  Tag,
+  X,
+} from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 interface GlobalSearchPaletteProps {
@@ -16,7 +29,15 @@ interface GlobalSearchPaletteProps {
 
 interface PaletteItem {
   key: string;
-  group: "Nodes" | "Services" | "Subnets" | "IP Allocations" | "Tags";
+  group:
+    | "Nodes"
+    | "Services"
+    | "DNS Zones"
+    | "DNS Records"
+    | "Proxy Routes"
+    | "Subnets"
+    | "IP Allocations"
+    | "Tags";
   title: string;
   subtitle?: string;
   monoBadge?: string;
@@ -152,6 +173,60 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
       };
     });
 
+    const dnsZoneItems: PaletteItem[] = (data.dns_zones ?? []).map((zone) => ({
+      key: `dns-zone:${zone.id}`,
+      group: "DNS Zones",
+      title: zone.name,
+      subtitle: zone.target_id
+        ? `${zone.record_count} records · target: ${zone.target_id}`
+        : `${zone.record_count} records`,
+      monoBadge: `TTL ${zone.default_ttl}s`,
+      statusTone: zone.impacted_record_count > 0 ? "warn" : undefined,
+      statusLabel:
+        zone.impacted_record_count > 0 ? `${zone.impacted_record_count} IP changed` : undefined,
+      onSelect: () => go(() => navigate({ to: "/dns/$zoneId", params: { zoneId: zone.id } })),
+    }));
+
+    const dnsRecordItems: PaletteItem[] = (data.dns_records ?? []).map((rec) => ({
+      key: `dns-record:${rec.id}`,
+      group: "DNS Records",
+      title: rec.fqdn,
+      subtitle: `${rec.zone_name}${rec.managed ? " · Managed" : " · Unmanaged"}`,
+      monoBadge: `${rec.record_type} ${rec.resolved_value || "unresolved"}`,
+      statusTone: rec.ip_changed ? "warn" : undefined,
+      statusLabel: rec.ip_changed ? "IP Changed" : undefined,
+      onSelect: () =>
+        go(() =>
+          navigate({
+            to: "/dns/$zoneId",
+            params: { zoneId: rec.zone_id },
+            search: { search: rec.name },
+          }),
+        ),
+    }));
+
+    const proxyRouteItems: PaletteItem[] = (data.proxy_routes ?? []).map((route) => ({
+      key: `proxy-route:${route.id}`,
+      group: "Proxy Routes",
+      title: route.hostname,
+      subtitle: [
+        route.service_name || undefined,
+        route.target_id ? `target: ${route.target_id}` : undefined,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      monoBadge: `${formatTLSMode(route.tls_mode)} · ${route.resolved_upstream}`,
+      statusTone: route.enabled ? "ok" : "neutral",
+      statusLabel: route.enabled ? "Enabled" : "Disabled",
+      onSelect: () =>
+        go(() =>
+          navigate({
+            to: "/proxy-routes",
+            search: { search: route.hostname },
+          }),
+        ),
+    }));
+
     const tagItems: PaletteItem[] = (data.tags ?? []).map((tag) => {
       const usageParts: string[] = [];
       if (tag.node_count > 0) {
@@ -163,14 +238,28 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
       if (tag.subnet_count > 0) {
         usageParts.push(`${tag.subnet_count} ${tag.subnet_count === 1 ? "subnet" : "subnets"}`);
       }
-      const targetRoute: "/nodes" | "/services" | "/networks" =
+      if ((tag.dns_zone_count ?? 0) > 0) {
+        usageParts.push(
+          `${tag.dns_zone_count} ${tag.dns_zone_count === 1 ? "DNS zone" : "DNS zones"}`,
+        );
+      }
+      if ((tag.proxy_route_count ?? 0) > 0) {
+        usageParts.push(
+          `${tag.proxy_route_count} ${tag.proxy_route_count === 1 ? "proxy route" : "proxy routes"}`,
+        );
+      }
+      const targetRoute: "/nodes" | "/services" | "/networks" | "/dns" | "/proxy-routes" =
         tag.node_count > 0
           ? "/nodes"
           : tag.service_count > 0
             ? "/services"
-            : tag.subnet_count > 0
-              ? "/networks"
-              : "/nodes";
+            : (tag.dns_zone_count ?? 0) > 0
+              ? "/dns"
+              : (tag.proxy_route_count ?? 0) > 0
+                ? "/proxy-routes"
+                : tag.subnet_count > 0
+                  ? "/networks"
+                  : "/nodes";
 
       return {
         key: `tag:${tag.id}`,
@@ -192,6 +281,9 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
     const allGroups: { name: PaletteItem["group"]; items: PaletteItem[] }[] = [
       { name: "Nodes" as const, items: nodeItems },
       { name: "Services" as const, items: serviceItems },
+      { name: "DNS Zones" as const, items: dnsZoneItems },
+      { name: "DNS Records" as const, items: dnsRecordItems },
+      { name: "Proxy Routes" as const, items: proxyRouteItems },
       { name: "Subnets" as const, items: subnetItems },
       { name: "IP Allocations" as const, items: ipItems },
       { name: "Tags" as const, items: tagItems },
@@ -231,6 +323,12 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
         return <Server size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
       case "Services":
         return <AppWindow size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
+      case "DNS Zones":
+        return <Globe size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
+      case "DNS Records":
+        return <ListTree size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
+      case "Proxy Routes":
+        return <ArrowLeftRight size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
       case "Subnets":
         return <Network size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
       case "IP Allocations":

@@ -148,6 +148,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dns/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List DNS records
+         * @description Returns a filtered, sorted, paginated list of DNS records with dynamically resolved values and IP-change status.
+         */
+        get: operations["list-dns-records"];
+        put?: never;
+        /**
+         * Create DNS record
+         * @description Creates a static or dynamically IP/Service-linked DNS record with strict record value and address-family validation.
+         */
+        post: operations["create-dns-record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get DNS record
+         * @description Returns a single DNS record with live dynamically resolved value and IP-change status.
+         */
+        get: operations["get-dns-record"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete DNS record
+         * @description Deletes a DNS record from its parent zone.
+         */
+        delete: operations["delete-dns-record"];
+        options?: never;
+        head?: never;
+        /**
+         * Update DNS record
+         * @description Updates a DNS record's type, name, static value or dynamic link, TTL override, managed flag, or notes.
+         */
+        patch: operations["update-dns-record"];
+        trace?: never;
+    };
+    "/api/v1/dns/records/{id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge DNS record IP change
+         * @description Updates the DNS record's acknowledged snapshot to its current dynamically resolved IP address, clearing the IP-changed highlight.
+         */
+        post: operations["acknowledge-dns-record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List DNS zones
+         * @description Returns a filtered, sorted, paginated list of DNS zones with record and impacted-record counts.
+         */
+        get: operations["list-dns-zones"];
+        put?: never;
+        /**
+         * Create DNS zone
+         * @description Creates a new managed DNS zone with default TTL, optional target assignment, tags, and notes.
+         */
+        post: operations["create-dns-zone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get DNS zone detail
+         * @description Returns DNS zone metadata, record counts, impacted record count, tags, and Markdown notes.
+         */
+        get: operations["get-dns-zone"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete DNS zone
+         * @description Deletes a DNS zone along with all of its DNS records and tag assignments.
+         */
+        delete: operations["delete-dns-zone"];
+        options?: never;
+        head?: never;
+        /**
+         * Update DNS zone
+         * @description Updates DNS zone name, default TTL, target assignment, tags, or Markdown notes.
+         */
+        patch: operations["update-dns-zone"];
+        trace?: never;
+    };
     "/api/v1/ip-allocations": {
         parameters: {
             query?: never;
@@ -270,6 +394,58 @@ export interface paths {
          * @description Updates node fields, parent linkage (rejecting cycles), assigned tags, or Markdown notes.
          */
         patch: operations["update-node"];
+        trace?: never;
+    };
+    "/api/v1/proxy-routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List reverse proxy routes
+         * @description Returns a filtered, sorted, paginated list of reverse proxy routes with resolved upstreams and tags.
+         */
+        get: operations["list-proxy-routes"];
+        put?: never;
+        /**
+         * Create reverse proxy route
+         * @description Creates a reverse proxy route mapping a hostname to an upstream Service or explicit URL, preventing duplicate hostnames on the same target.
+         */
+        post: operations["create-proxy-route"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proxy-routes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get reverse proxy route
+         * @description Returns full metadata, dynamically resolved upstream, TLS configuration, custom Caddy directives, tags, and notes.
+         */
+        get: operations["get-proxy-route"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete reverse proxy route
+         * @description Removes a reverse proxy route and its tag assignments from inventory.
+         */
+        delete: operations["delete-proxy-route"];
+        options?: never;
+        head?: never;
+        /**
+         * Update reverse proxy route
+         * @description Updates a reverse proxy route's hostname, upstream, target, TLS mode, custom directives, enabled flag, tags, or notes.
+         */
+        patch: operations["update-proxy-route"];
         trace?: never;
     };
     "/api/v1/search": {
@@ -578,6 +754,59 @@ export interface components {
             /** @description Permission scopes (read, write, automation, admin) */
             scopes: string[] | null;
         };
+        CreateDNSRecordBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateDNSRecordBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional dynamically linked IP Allocation ID (A/AAAA only) */
+            ip_allocation_id?: string;
+            /** @description Whether Homa manages this record (defaults to true) */
+            managed?: boolean;
+            /** @description Relative record name (@ for zone apex) */
+            name: string;
+            /** @description Optional record notes */
+            notes?: string;
+            /**
+             * @description DNS resource record type
+             * @enum {string}
+             */
+            record_type: "A" | "AAAA" | "CNAME" | "TXT" | "SRV" | "MX" | "PTR" | "CAA" | "NS";
+            /** @description Optional dynamically linked Service ID (A/AAAA only) */
+            service_id?: string;
+            /**
+             * Format: int64
+             * @description Optional per-record TTL override in seconds
+             */
+            ttl?: number;
+            /** @description Static record value (required when not linked to an IP allocation or service) */
+            value?: string;
+            /** @description Parent DNS zone ID */
+            zone_id: string;
+        };
+        CreateDNSZoneBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateDNSZoneBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Default TTL in seconds (defaults to 300)
+             */
+            default_ttl?: number;
+            /** @description Authoritative DNS zone name (e.g. homelab.local) */
+            name: string;
+            /** @description Markdown documentation notes */
+            notes?: string;
+            /** @description Shared tag IDs to assign */
+            tag_ids?: string[] | null;
+            /** @description Optional DNS automation target identifier */
+            target_id?: string;
+        };
         CreateIPAllocationBody: {
             /**
              * Format: uri
@@ -631,6 +860,35 @@ export interface components {
             status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
             /** @description Shared tag IDs to assign */
             tag_ids?: string[] | null;
+        };
+        CreateProxyRouteBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateProxyRouteBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional custom Caddy directive snippet */
+            custom_directives?: string;
+            /** @description Whether this route is enabled (defaults to true) */
+            enabled?: boolean;
+            /** @description External or internal domain/hostname (supports leading wildcard *.) */
+            hostname: string;
+            /** @description Markdown documentation notes */
+            notes?: string;
+            /** @description Optional linked upstream Service ID (mutually exclusive with upstream_url) */
+            service_id?: string;
+            /** @description Shared tag IDs to assign */
+            tag_ids?: string[] | null;
+            /** @description Optional reverse proxy automation target identifier */
+            target_id?: string;
+            /**
+             * @description TLS termination mode (defaults to auto)
+             * @enum {string}
+             */
+            tls_mode?: "auto" | "internal" | "off" | "custom";
+            /** @description Optional explicit http(s) upstream URL (mutually exclusive with service_id) */
+            upstream_url?: string;
         };
         CreateServiceBody: {
             /**
@@ -722,6 +980,175 @@ export interface components {
             /** @description Created API token metadata */
             token: components["schemas"]["APIToken"];
         };
+        DNSRecord: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/DNSRecord.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Effective TTL in seconds (record TTL or parent zone default TTL)
+             */
+            effective_ttl: number;
+            /** @description Fully qualified domain name derived from record name and zone */
+            fqdn: string;
+            /** @description Unique DNS record identifier */
+            id: string;
+            /** @description Current canonical IP address resolved from linked asset */
+            ip_address?: string;
+            /** @description Optional dynamically linked IP Allocation ID */
+            ip_allocation_id?: string;
+            /** @description True when a linked IP allocation or service changed IP since last acknowledgment */
+            ip_changed: boolean;
+            /** @description Previously acknowledged resolved value for linked records */
+            last_resolved_value?: string;
+            /** @description Whether Homa owns and reconciles this record against automation targets */
+            managed: boolean;
+            /** @description Relative record name within the zone (@ for zone apex) */
+            name: string;
+            /** @description Optional operational notes */
+            notes: string;
+            /** @description DNS resource record type (A, AAAA, CNAME, TXT, SRV, MX, PTR, CAA, NS) */
+            record_type: string;
+            /** @description Human-readable description of an IP change or broken dynamic link */
+            resolution_warning?: string;
+            /** @description Desired record value resolved dynamically from linked asset or static value */
+            resolved_value: string;
+            /** @description Optional dynamically linked Service ID */
+            service_id?: string;
+            /** @description Display name of the linked Service, if any */
+            service_name?: string;
+            /** @description Subnet ID of the resolved IP allocation, if any */
+            subnet_id?: string;
+            /** @description Subnet name of the resolved IP allocation, if any */
+            subnet_name?: string;
+            /**
+             * Format: int64
+             * @description Optional per-record TTL override in seconds
+             */
+            ttl?: number;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+            /** @description Static record value when not linked to an IP allocation or service */
+            value?: string;
+            /** @description Parent DNS zone identifier */
+            zone_id: string;
+            /** @description Parent DNS zone name */
+            zone_name: string;
+        };
+        DNSRecordListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/DNSRecordListResult.json
+             */
+            readonly $schema?: string;
+            /** @description DNS records matching the active filters for the requested page */
+            items: components["schemas"]["DNSRecord"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Maximum items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of matching DNS records across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
+        };
+        DNSZone: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/DNSZone.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Default TTL in seconds inherited by records without an explicit TTL
+             */
+            default_ttl: number;
+            /** @description Unique DNS zone identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description Number of linked DNS records whose underlying IP changed
+             */
+            impacted_record_count: number;
+            /** @description Normalized DNS zone name (e.g. homelab.local) */
+            name: string;
+            /** @description Markdown documentation notes */
+            notes: string;
+            /**
+             * Format: int64
+             * @description Total number of DNS records in this zone
+             */
+            record_count: number;
+            /** @description Shared tags assigned to this DNS zone */
+            tags: components["schemas"]["Tag"][] | null;
+            /** @description Optional assigned DNS automation target identifier */
+            target_id?: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        DNSZoneListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/DNSZoneListResult.json
+             */
+            readonly $schema?: string;
+            /** @description DNS zones matching the active filters for the requested page */
+            items: components["schemas"]["DNSZone"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Maximum items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of matching DNS zones across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
+        };
         DatabaseStatus: {
             /** @description Active database driver */
             driver: string;
@@ -789,10 +1216,16 @@ export interface components {
              * @example https://example.com/api/schemas/GlobalSearchResult.json
              */
             readonly $schema?: string;
+            /** @description Matching DNS records (by FQDN, record name, type, resolved value, service, or notes) */
+            dns_records?: components["schemas"]["SearchDNSRecordHit"][] | null;
+            /** @description Matching DNS zones (by zone name, target, notes, or tags) */
+            dns_zones?: components["schemas"]["SearchDNSZoneHit"][] | null;
             /** @description Matching IP allocations (by IP, MAC, node, or notes) */
             ip_allocations: components["schemas"]["SearchIPAllocationHit"][] | null;
             /** @description Matching inventory nodes */
             nodes: components["schemas"]["SearchNodeHit"][] | null;
+            /** @description Matching reverse proxy routes (by hostname, upstream, service, target, or tags) */
+            proxy_routes?: components["schemas"]["SearchReverseProxyRouteHit"][] | null;
             /** @description Normalized search query string */
             query: string;
             /** @description Matching services (by name, port, URL, app type, or host) */
@@ -840,6 +1273,8 @@ export interface components {
              * @description UTC creation timestamp
              */
             created_at: string;
+            /** @description DNS records linked to this service or its IP allocation (populated on detail responses) */
+            dns_records?: components["schemas"]["LinkedDNSRecord"][] | null;
             /** @description Unique service identifier */
             id: string;
             /** @description Canonical IP address of linked IP Allocation, if any */
@@ -861,6 +1296,8 @@ export interface components {
             port?: number;
             /** @description Transport or application protocol (tcp, udp, http, https) */
             protocol: string;
+            /** @description Reverse proxy routes targeting this service (populated on detail responses) */
+            proxy_routes?: components["schemas"]["LinkedProxyRoute"][] | null;
             /** @description Operational status (active, planned, degraded, maintenance, offline, deprecated) */
             status: string;
             /** @description Subnet ID of linked IP Allocation, if any */
@@ -893,8 +1330,20 @@ export interface components {
              * @description UTC creation timestamp
              */
             created_at: string;
+            /**
+             * Format: int64
+             * @description Number of DNS records linked directly or via services to this IP
+             */
+            dns_record_count?: number;
+            /** @description DNS records dynamically linked to this IP allocation or its services (populated on detail responses) */
+            dns_records?: components["schemas"]["LinkedDNSRecord"][] | null;
             /** @description Unique IP allocation identifier */
             id: string;
+            /**
+             * Format: int64
+             * @description Number of linked DNS records impacted by an IP change
+             */
+            impacted_dns_count?: number;
             /** @description Whether this IP falls within the parent subnet's DHCP pool */
             in_dhcp_range: boolean;
             /** @description Normalized colon-separated MAC address, if recorded */
@@ -905,6 +1354,10 @@ export interface components {
             node_name?: string;
             /** @description Optional notes about this allocation */
             notes: string;
+            /** @description Reverse proxy routes targeting services bound to this IP allocation (populated on detail responses) */
+            proxy_routes?: components["schemas"]["LinkedProxyRoute"][] | null;
+            /** @description Services bound to this IP allocation (populated on detail responses) */
+            services?: components["schemas"]["IPAllocationService"][] | null;
             /** @description Operational status (active, reserved, deprecated, offline) */
             status: string;
             /** @description CIDR prefix of the parent subnet */
@@ -953,6 +1406,69 @@ export interface components {
              * @description Total number of pages
              */
             total_pages: number;
+        };
+        IPAllocationService: {
+            /** @description Unique service identifier */
+            id: string;
+            /** @description Service name */
+            name: string;
+            /** @description Hosting node identifier */
+            node_id: string;
+            /** @description Hosting node name */
+            node_name: string;
+            /**
+             * Format: int64
+             * @description Listening port, if configured
+             */
+            port?: number;
+            /** @description Transport or application protocol */
+            protocol: string;
+            /** @description Operational status */
+            status: string;
+        };
+        LinkedDNSRecord: {
+            /** @description Fully qualified domain name */
+            fqdn: string;
+            /** @description Unique DNS record identifier */
+            id: string;
+            /** @description Whether the underlying IP changed since acknowledgment */
+            ip_changed: boolean;
+            /** @description Last acknowledged value */
+            last_resolved_value?: string;
+            /** @description How this record links to the parent entity (ip_allocation or service) */
+            link_source: string;
+            /** @description Managed ownership flag */
+            managed: boolean;
+            /** @description Relative record name */
+            name: string;
+            /** @description DNS record type */
+            record_type: string;
+            /** @description Warning details if impacted or unresolved */
+            resolution_warning?: string;
+            /** @description Current dynamically resolved desired value */
+            resolved_value: string;
+            /** @description Parent DNS zone identifier */
+            zone_id: string;
+            /** @description Parent DNS zone name */
+            zone_name: string;
+        };
+        LinkedProxyRoute: {
+            /** @description Whether the route is enabled */
+            enabled: boolean;
+            /** @description Routed hostname or domain */
+            hostname: string;
+            /** @description Unique reverse proxy route identifier */
+            id: string;
+            /** @description Effective upstream URL */
+            resolved_upstream: string;
+            /** @description Linked Service ID, if any */
+            service_id?: string;
+            /** @description Linked Service name, if any */
+            service_name?: string;
+            /** @description Assigned reverse proxy target, if any */
+            target_id?: string;
+            /** @description TLS mode */
+            tls_mode: string;
         };
         ListAPITokensResponse: {
             /**
@@ -1217,6 +1733,134 @@ export interface components {
             /** @description Authenticated user profile */
             user: components["schemas"]["User"];
         };
+        ReverseProxyRoute: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ReverseProxyRoute.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Optional custom Caddy directive snippet */
+            custom_directives: string;
+            /** @description Whether this route is enabled for reconciliation */
+            enabled: boolean;
+            /** @description Normalized external or internal hostname/domain (supports leading wildcard *.) */
+            hostname: string;
+            /** @description Unique reverse proxy route identifier */
+            id: string;
+            /** @description Markdown documentation notes */
+            notes: string;
+            /** @description Effective upstream URL resolved from linked Service or explicit upstream_url */
+            resolved_upstream: string;
+            /** @description Optional linked upstream Service ID */
+            service_id?: string;
+            /** @description Current canonical IP address of the linked Service, if any */
+            service_ip_address?: string;
+            /** @description Display name of the linked upstream Service, if any */
+            service_name?: string;
+            /** @description Hosting node ID of the linked Service, if any */
+            service_node_id?: string;
+            /** @description Hosting node name of the linked Service, if any */
+            service_node_name?: string;
+            /**
+             * Format: int64
+             * @description Listening port of the linked Service, if any
+             */
+            service_port?: number;
+            /** @description Protocol of the linked Service, if any */
+            service_protocol?: string;
+            /** @description Shared tags assigned to this reverse proxy route */
+            tags: components["schemas"]["Tag"][] | null;
+            /** @description Optional assigned reverse proxy automation target identifier */
+            target_id?: string;
+            /** @description TLS termination mode (auto, internal, off, custom) */
+            tls_mode: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+            /** @description Explicit upstream URL when not linked to a Service */
+            upstream_url?: string;
+        };
+        ReverseProxyRouteListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ReverseProxyRouteListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Reverse proxy routes matching the active filters for the requested page */
+            items: components["schemas"]["ReverseProxyRoute"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Maximum items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of matching reverse proxy routes across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
+        };
+        SearchDNSRecordHit: {
+            /** @description Fully qualified domain name */
+            fqdn: string;
+            /** @description Unique DNS record identifier */
+            id: string;
+            /** @description Whether the linked IP changed */
+            ip_changed: boolean;
+            /** @description Managed ownership flag */
+            managed: boolean;
+            /** @description Relative record name */
+            name: string;
+            /** @description DNS record type */
+            record_type: string;
+            /** @description Current resolved record value */
+            resolved_value: string;
+            /** @description Parent DNS zone ID */
+            zone_id: string;
+            /** @description Parent DNS zone name */
+            zone_name: string;
+        };
+        SearchDNSZoneHit: {
+            /**
+             * Format: int64
+             * @description Default TTL in seconds
+             */
+            default_ttl: number;
+            /** @description Unique DNS zone identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description Number of impacted records in this zone
+             */
+            impacted_record_count: number;
+            /** @description DNS zone name */
+            name: string;
+            /**
+             * Format: int64
+             * @description Number of DNS records in this zone
+             */
+            record_count: number;
+            /** @description Assigned target identifier, if any */
+            target_id?: string;
+        };
         SearchIPAllocationHit: {
             /** @description Allocated IPv4 or IPv6 address */
             address: string;
@@ -1248,6 +1892,24 @@ export interface components {
             parent_name?: string;
             /** @description Operational status */
             status: string;
+        };
+        SearchReverseProxyRouteHit: {
+            /** @description Whether the route is enabled */
+            enabled: boolean;
+            /** @description Routed hostname or domain */
+            hostname: string;
+            /** @description Unique reverse proxy route identifier */
+            id: string;
+            /** @description Effective upstream URL */
+            resolved_upstream: string;
+            /** @description Linked upstream Service ID, if any */
+            service_id?: string;
+            /** @description Linked upstream Service name, if any */
+            service_name?: string;
+            /** @description Assigned target identifier, if any */
+            target_id?: string;
+            /** @description TLS termination mode */
+            tls_mode: string;
         };
         SearchServiceHit: {
             /** @description Application type/signature */
@@ -1297,6 +1959,11 @@ export interface components {
         SearchTagHit: {
             /** @description Hex color (#RRGGBB) */
             color: string;
+            /**
+             * Format: int64
+             * @description Number of DNS zones assigned this tag
+             */
+            dns_zone_count?: number;
             /** @description Unique tag identifier */
             id: string;
             /** @description Tag label */
@@ -1306,6 +1973,11 @@ export interface components {
              * @description Number of nodes assigned this tag
              */
             node_count: number;
+            /**
+             * Format: int64
+             * @description Number of reverse proxy routes assigned this tag
+             */
+            proxy_route_count?: number;
             /**
              * Format: int64
              * @description Number of services assigned this tag
@@ -1492,6 +2164,57 @@ export interface components {
              */
             updated_at: string;
         };
+        UpdateDNSRecordBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateDNSRecordBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated linked IP Allocation ID, or empty string to unlink */
+            ip_allocation_id?: string;
+            /** @description Updated managed ownership flag */
+            managed?: boolean;
+            /** @description Updated relative record name */
+            name?: string;
+            /** @description Updated record notes */
+            notes?: string;
+            /**
+             * @description Updated DNS record type
+             * @enum {string}
+             */
+            record_type?: "A" | "AAAA" | "CNAME" | "TXT" | "SRV" | "MX" | "PTR" | "CAA" | "NS";
+            /** @description Updated linked Service ID, or empty string to unlink */
+            service_id?: string;
+            /**
+             * Format: int64
+             * @description Updated TTL override in seconds, or 0 to inherit zone default
+             */
+            ttl?: number;
+            /** @description Updated static record value */
+            value?: string;
+        };
+        UpdateDNSZoneBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateDNSZoneBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Updated default TTL in seconds
+             */
+            default_ttl?: number;
+            /** @description Updated DNS zone name */
+            name?: string;
+            /** @description Updated Markdown documentation notes */
+            notes?: string;
+            /** @description Complete replacement list of assigned tag IDs */
+            tag_ids?: string[];
+            /** @description Updated target identifier, or empty string to clear */
+            target_id?: string;
+        };
         UpdateIPAllocationBody: {
             /**
              * Format: uri
@@ -1543,6 +2266,35 @@ export interface components {
             status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
             /** @description Complete replacement list of assigned tag IDs */
             tag_ids?: string[];
+        };
+        UpdateProxyRouteBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateProxyRouteBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated custom Caddy directive snippet */
+            custom_directives?: string;
+            /** @description Updated enabled state */
+            enabled?: boolean;
+            /** @description Updated hostname/domain */
+            hostname?: string;
+            /** @description Updated Markdown documentation notes */
+            notes?: string;
+            /** @description Updated linked upstream Service ID, or empty string to clear */
+            service_id?: string;
+            /** @description Complete replacement list of assigned tag IDs */
+            tag_ids?: string[];
+            /** @description Updated target identifier, or empty string to clear */
+            target_id?: string;
+            /**
+             * @description Updated TLS mode
+             * @enum {string}
+             */
+            tls_mode?: "auto" | "internal" | "off" | "custom";
+            /** @description Updated explicit upstream URL, or empty string to clear */
+            upstream_url?: string;
         };
         UpdateServiceBody: {
             /**
@@ -1890,6 +2642,396 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-dns-records": {
+        parameters: {
+            query?: {
+                /** @description Filter records by DNS zone ID */
+                zone_id?: string;
+                /** @description Filter by DNS record type */
+                record_type?: "" | "A" | "AAAA" | "CNAME" | "TXT" | "SRV" | "MX" | "PTR" | "CAA" | "NS";
+                /** @description Filter records linked directly or via a service to an IP allocation ID */
+                ip_allocation_id?: string;
+                /** @description Filter records linked to a specific service ID */
+                service_id?: string;
+                /** @description Filter by Homa managed ownership flag */
+                managed?: "" | "true" | "false";
+                /** @description Filter records whose dynamically linked IP changed */
+                ip_changed?: "" | "true" | "false";
+                /** @description Case-insensitive substring search by name, FQDN, zone, resolved value, service name, or notes */
+                search?: string;
+                /** @description Column to sort by */
+                sort_by?: "name" | "fqdn" | "zone_name" | "record_type" | "resolved_value" | "ttl" | "managed" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSRecordListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-dns-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDNSRecordBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-dns-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description DNS Record ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-dns-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description DNS Record ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-dns-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description DNS Record ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDNSRecordBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "acknowledge-dns-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description DNS Record ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-dns-zones": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring search by zone name, target ID, or notes */
+                search?: string;
+                /** @description Filter DNS zones assigned to a specific target */
+                target_id?: string;
+                /** @description Filter DNS zones assigned a specific tag ID */
+                tag_id?: string;
+                /** @description Column to sort by */
+                sort_by?: "name" | "default_ttl" | "target_id" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSZoneListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-dns-zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDNSZoneBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSZone"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-dns-zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description DNS Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSZone"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-dns-zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description DNS Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-dns-zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description DNS Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDNSZoneBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSZone"];
+                };
             };
             /** @description Error */
             default: {
@@ -2276,6 +3418,187 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-proxy-routes": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring search by hostname, upstream, service, target, TLS mode, directives, or notes */
+                search?: string;
+                /** @description Filter reverse proxy routes assigned to a specific target */
+                target_id?: string;
+                /** @description Filter reverse proxy routes linked to a specific Service ID */
+                service_id?: string;
+                /** @description Filter by TLS mode */
+                tls_mode?: "" | "auto" | "internal" | "off" | "custom";
+                /** @description Filter by enabled state */
+                enabled?: "" | "true" | "false";
+                /** @description Filter routes assigned a specific tag ID */
+                tag_id?: string;
+                /** @description Column to sort by */
+                sort_by?: "hostname" | "service_name" | "target_id" | "tls_mode" | "enabled" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReverseProxyRouteListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-proxy-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProxyRouteBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReverseProxyRoute"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-proxy-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Reverse Proxy Route ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReverseProxyRoute"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-proxy-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Reverse Proxy Route ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-proxy-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Reverse Proxy Route ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProxyRouteBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReverseProxyRoute"];
                 };
             };
             /** @description Error */

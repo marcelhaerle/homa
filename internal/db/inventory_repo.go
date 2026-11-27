@@ -15,9 +15,11 @@ import (
 var ErrConflict = errors.New("record already exists")
 
 const (
-	nodeEntityType    = "node"
-	subnetEntityType  = "subnet"
-	serviceEntityType = "service"
+	nodeEntityType       = "node"
+	subnetEntityType     = "subnet"
+	serviceEntityType    = "service"
+	dnsZoneEntityType    = "dns_zone"
+	proxyRouteEntityType = "proxy_route"
 )
 
 // TagRecord represents a persisted shared tag.
@@ -105,6 +107,31 @@ type InventoryRepository interface {
 	ListServicesPage(ctx context.Context, filter ServiceListFilter) (ServicePageResult, error)
 	UpdateService(ctx context.Context, svc ServiceRecord, tagIDs []string, replaceTags bool) (ServiceRecord, error)
 	DeleteService(ctx context.Context, id string) (bool, error)
+
+	CreateDNSZone(ctx context.Context, zone DNSZoneRecord, tagIDs []string) (DNSZoneRecord, error)
+	GetDNSZoneByID(ctx context.Context, id string) (DNSZoneRecord, error)
+	ListAllDNSZones(ctx context.Context) ([]DNSZoneRecord, error)
+	ListDNSZonesPage(ctx context.Context, filter DNSZoneListFilter) (DNSZonePageResult, error)
+	UpdateDNSZone(ctx context.Context, zone DNSZoneRecord, tagIDs []string, replaceTags bool) (DNSZoneRecord, error)
+	DeleteDNSZone(ctx context.Context, id string) (bool, error)
+
+	CreateDNSRecord(ctx context.Context, rec DNSRecordRow) (DNSRecordRow, error)
+	GetDNSRecordByID(ctx context.Context, id string) (DNSRecordRow, error)
+	ListAllDNSRecords(ctx context.Context) ([]DNSRecordRow, error)
+	ListDNSRecordsByZone(ctx context.Context, zoneID string) ([]DNSRecordRow, error)
+	ListDNSRecordsByIPAllocation(ctx context.Context, ipAllocationID string) ([]DNSRecordRow, error)
+	ListDNSRecordsByService(ctx context.Context, serviceID string) ([]DNSRecordRow, error)
+	ListDNSRecordsPage(ctx context.Context, filter DNSRecordListFilter) (DNSRecordPageResult, error)
+	UpdateDNSRecord(ctx context.Context, rec DNSRecordRow) (DNSRecordRow, error)
+	DeleteDNSRecord(ctx context.Context, id string) (bool, error)
+
+	CreateReverseProxyRoute(ctx context.Context, route ReverseProxyRouteRecord, tagIDs []string) (ReverseProxyRouteRecord, error)
+	GetReverseProxyRouteByID(ctx context.Context, id string) (ReverseProxyRouteRecord, error)
+	ListAllReverseProxyRoutes(ctx context.Context) ([]ReverseProxyRouteRecord, error)
+	ListReverseProxyRoutesByService(ctx context.Context, serviceID string) ([]ReverseProxyRouteRecord, error)
+	ListReverseProxyRoutesPage(ctx context.Context, filter ReverseProxyRouteListFilter) (ReverseProxyRoutePageResult, error)
+	UpdateReverseProxyRoute(ctx context.Context, route ReverseProxyRouteRecord, tagIDs []string, replaceTags bool) (ReverseProxyRouteRecord, error)
+	DeleteReverseProxyRoute(ctx context.Context, id string) (bool, error)
 }
 
 // SQLiteInventoryRepository implements InventoryRepository against SQLite.

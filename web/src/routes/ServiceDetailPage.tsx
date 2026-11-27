@@ -1,3 +1,7 @@
+import { DNSRecordFormDrawer } from "@/components/dns/DNSRecordFormDrawer";
+import { LinkedDNSRecordsSection } from "@/components/dns/LinkedDNSRecordsSection";
+import { LinkedProxyRoutesSection } from "@/components/proxy/LinkedProxyRoutesSection";
+import { ProxyRouteFormDrawer } from "@/components/proxy/ProxyRouteFormDrawer";
 import { ServiceFormDrawer } from "@/components/services/ServiceFormDrawer";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/ui/markdown";
@@ -5,12 +9,15 @@ import { Modal } from "@/components/ui/modal";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { TagChip } from "@/components/ui/tag-chip";
 import {
+  acknowledgeDNSRecord,
   deleteService,
   getNodesTree,
   getServiceDetail,
+  listDNSZones,
   listTags,
   updateService,
 } from "@/lib/api/client";
+import { isIPv6Address } from "@/lib/dns";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import {
   formatServiceEndpoint,
@@ -21,7 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChevronRight, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function ServiceDetailPage() {
@@ -31,6 +38,8 @@ export function ServiceDetailPage() {
 
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [dnsDrawerOpen, setDnsDrawerOpen] = useState(false);
+  const [proxyDrawerOpen, setProxyDrawerOpen] = useState(false);
 
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
@@ -52,6 +61,21 @@ export function ServiceDetailPage() {
     queryKey: ["inventory", "nodes", "tree"],
     queryFn: getNodesTree,
     retry: false,
+  });
+
+  const zonesQuery = useQuery({
+    queryKey: ["inventory", "dns", "zones", "all"],
+    queryFn: () => listDNSZones({ page: 1, page_size: 100 }),
+    retry: false,
+  });
+
+  const acknowledgeDNSMutation = useMutation({
+    mutationFn: acknowledgeDNSRecord,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["inventory", "services"] });
+      await queryClient.invalidateQueries({ queryKey: ["inventory", "dns"] });
+      await queryClient.invalidateQueries({ queryKey: ["inventory", "ip-allocations"] });
+    },
   });
 
   const saveNotesMutation = useMutation({
@@ -134,6 +158,8 @@ export function ServiceDetailPage() {
   const endpoint = formatServiceEndpoint(service.ip_address, service.port);
   const launchURL = resolveServiceLaunchURL(service);
   const assignedTags = service.tags ?? [];
+  const linkedDNS = service.dns_records ?? [];
+  const linkedRoutes = service.proxy_routes ?? [];
 
   const startEditingNotes = () => {
     setNotesDraft(service.notes ?? "");
@@ -215,7 +241,17 @@ export function ServiceDetailPage() {
             Endpoint
           </div>
           <div className="font-mono text-[14px] tabular-nums text-ink">
-            {endpoint || <span className="font-sans text-[13px] text-ink-muted">Not set</span>}
+            {service.ip_allocation_id && endpoint ? (
+              <Link
+                to="/ip-allocations/$allocationId"
+                params={{ allocationId: service.ip_allocation_id }}
+                className="text-accent hover:text-accent-hover"
+              >
+                {endpoint}
+              </Link>
+            ) : (
+              endpoint || <span className="font-sans text-[13px] text-ink-muted">Not set</span>
+            )}
           </div>
           {service.subnet_id && service.subnet_name && (
             <div className="text-[12px]">
@@ -282,6 +318,36 @@ export function ServiceDetailPage() {
           </div>
         )}
       </section>
+
+      <LinkedDNSRecordsSection
+        records={linkedDNS}
+        emptyMessage={`No DNS records linked to ${service.name} yet.`}
+        directSource="service"
+        directLabel="Direct Service Link"
+        indirectLabel="Via IP Allocation"
+        isAcknowledging={acknowledgeDNSMutation.isPending}
+        onAcknowledge={(id) => acknowledgeDNSMutation.mutate(id)}
+        headerAction={
+          service.ip_allocation_id && (zonesQuery.data?.items ?? []).length > 0 ? (
+            <Button variant="secondary" size="sm" onClick={() => setDnsDrawerOpen(true)}>
+              <Plus size={16} strokeWidth={1.5} />
+              <span>Add DNS Record</span>
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <LinkedProxyRoutesSection
+        routes={linkedRoutes}
+        emptyMessage={`No reverse proxy routes expose ${service.name} yet.`}
+        showTarget
+        headerAction={
+          <Button variant="secondary" size="sm" onClick={() => setProxyDrawerOpen(true)}>
+            <Plus size={16} strokeWidth={1.5} />
+            <span>Add Proxy Route</span>
+          </Button>
+        }
+      />
 
       <section className="max-w-3xl space-y-4">
         <div className="flex items-center justify-between gap-4">
@@ -383,6 +449,21 @@ export function ServiceDetailPage() {
         treeRoots={treeQuery.data ?? []}
         tags={tagsQuery.data ?? []}
         onClose={() => setEditDrawerOpen(false)}
+      />
+
+      <DNSRecordFormDrawer
+        open={dnsDrawerOpen}
+        zones={zonesQuery.data?.items ?? []}
+        defaultServiceId={service.id}
+        defaultRecordType={service.ip_address && isIPv6Address(service.ip_address) ? "AAAA" : "A"}
+        onClose={() => setDnsDrawerOpen(false)}
+      />
+
+      <ProxyRouteFormDrawer
+        open={proxyDrawerOpen}
+        tags={tagsQuery.data ?? []}
+        defaultServiceId={service.id}
+        onClose={() => setProxyDrawerOpen(false)}
       />
 
       <Modal

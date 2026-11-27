@@ -30,6 +30,12 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/services/")) {
     return "Service Detail";
   }
+  if (pathname.startsWith("/ip-allocations/")) {
+    return "IP Allocation Detail";
+  }
+  if (pathname.startsWith("/dns/")) {
+    return "DNS Zone Detail";
+  }
   return allNavItems.find((item) => item.to === pathname)?.label ?? "Overview";
 }
 

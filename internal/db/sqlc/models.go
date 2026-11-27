@@ -22,6 +22,32 @@ type ApiToken struct {
 	CreatedAt   string         `json:"created_at"`
 }
 
+type DnsRecord struct {
+	ID                string         `json:"id"`
+	ZoneID            string         `json:"zone_id"`
+	RecordType        string         `json:"record_type"`
+	Name              string         `json:"name"`
+	Value             string         `json:"value"`
+	IpAllocationID    sql.NullString `json:"ip_allocation_id"`
+	ServiceID         sql.NullString `json:"service_id"`
+	LastResolvedValue string         `json:"last_resolved_value"`
+	Ttl               sql.NullInt64  `json:"ttl"`
+	Managed           int64          `json:"managed"`
+	Notes             string         `json:"notes"`
+	CreatedAt         string         `json:"created_at"`
+	UpdatedAt         string         `json:"updated_at"`
+}
+
+type DnsZone struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	DefaultTtl int64          `json:"default_ttl"`
+	TargetID   sql.NullString `json:"target_id"`
+	Notes      string         `json:"notes"`
+	CreatedAt  string         `json:"created_at"`
+	UpdatedAt  string         `json:"updated_at"`
+}
+
 type EntityTag struct {
 	EntityType string `json:"entity_type"`
 	EntityID   string `json:"entity_id"`
@@ -51,6 +77,20 @@ type Node struct {
 	Notes        string         `json:"notes"`
 	CreatedAt    string         `json:"created_at"`
 	UpdatedAt    string         `json:"updated_at"`
+}
+
+type ReverseProxyRoute struct {
+	ID               string         `json:"id"`
+	Hostname         string         `json:"hostname"`
+	ServiceID        sql.NullString `json:"service_id"`
+	UpstreamUrl      string         `json:"upstream_url"`
+	TargetID         sql.NullString `json:"target_id"`
+	TlsMode          string         `json:"tls_mode"`
+	CustomDirectives string         `json:"custom_directives"`
+	Enabled          int64          `json:"enabled"`
+	Notes            string         `json:"notes"`
+	CreatedAt        string         `json:"created_at"`
+	UpdatedAt        string         `json:"updated_at"`
 }
 
 type Service struct {

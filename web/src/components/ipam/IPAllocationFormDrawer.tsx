@@ -71,6 +71,10 @@ export function IPAllocationFormDrawer({
     await queryClient.invalidateQueries({ queryKey: ["inventory", "ip-allocations"] });
     await queryClient.invalidateQueries({ queryKey: ["inventory", "subnets"] });
     await queryClient.invalidateQueries({ queryKey: ["inventory", "nodes"] });
+    await queryClient.invalidateQueries({ queryKey: ["inventory", "services"] });
+    await queryClient.invalidateQueries({ queryKey: ["inventory", "dns"] });
+    await queryClient.invalidateQueries({ queryKey: ["inventory", "proxy-routes"] });
+    await queryClient.invalidateQueries({ queryKey: ["inventory", "search"] });
   };
 
   const createMutation = useMutation({

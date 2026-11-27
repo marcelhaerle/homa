@@ -28,6 +28,7 @@ export type UpdateSubnetPayload = Omit<components["schemas"]["UpdateSubnetBody"]
 export type ListSubnetsQuery = NonNullable<paths["/api/v1/subnets"]["get"]["parameters"]["query"]>;
 export type NextAvailableIP = components["schemas"]["NextAvailableIP"];
 export type InventoryIPAllocation = components["schemas"]["IPAllocation"];
+export type IPAllocationService = components["schemas"]["IPAllocationService"];
 export type NodeIPAllocation = components["schemas"]["NodeIPAllocation"];
 export type IPAllocationListResult = components["schemas"]["IPAllocationListResult"];
 export type CreateIPAllocationPayload = Omit<
@@ -49,11 +50,43 @@ export type UpdateServicePayload = Omit<components["schemas"]["UpdateServiceBody
 export type ListServicesQuery = NonNullable<
   paths["/api/v1/services"]["get"]["parameters"]["query"]
 >;
+export type InventoryDNSZone = components["schemas"]["DNSZone"];
+export type DNSZoneListResult = components["schemas"]["DNSZoneListResult"];
+export type CreateDNSZonePayload = Omit<components["schemas"]["CreateDNSZoneBody"], "$schema">;
+export type UpdateDNSZonePayload = Omit<components["schemas"]["UpdateDNSZoneBody"], "$schema">;
+export type ListDNSZonesQuery = NonNullable<
+  paths["/api/v1/dns/zones"]["get"]["parameters"]["query"]
+>;
+export type InventoryDNSRecord = components["schemas"]["DNSRecord"];
+export type LinkedDNSRecord = components["schemas"]["LinkedDNSRecord"];
+export type DNSRecordListResult = components["schemas"]["DNSRecordListResult"];
+export type CreateDNSRecordPayload = Omit<components["schemas"]["CreateDNSRecordBody"], "$schema">;
+export type UpdateDNSRecordPayload = Omit<components["schemas"]["UpdateDNSRecordBody"], "$schema">;
+export type ListDNSRecordsQuery = NonNullable<
+  paths["/api/v1/dns/records"]["get"]["parameters"]["query"]
+>;
+export type InventoryProxyRoute = components["schemas"]["ReverseProxyRoute"];
+export type LinkedProxyRoute = components["schemas"]["LinkedProxyRoute"];
+export type ProxyRouteListResult = components["schemas"]["ReverseProxyRouteListResult"];
+export type CreateProxyRoutePayload = Omit<
+  components["schemas"]["CreateProxyRouteBody"],
+  "$schema"
+>;
+export type UpdateProxyRoutePayload = Omit<
+  components["schemas"]["UpdateProxyRouteBody"],
+  "$schema"
+>;
+export type ListProxyRoutesQuery = NonNullable<
+  paths["/api/v1/proxy-routes"]["get"]["parameters"]["query"]
+>;
 export type GlobalSearchResult = components["schemas"]["GlobalSearchResult"];
 export type SearchNodeHit = components["schemas"]["SearchNodeHit"];
 export type SearchSubnetHit = components["schemas"]["SearchSubnetHit"];
 export type SearchIPAllocationHit = components["schemas"]["SearchIPAllocationHit"];
 export type SearchServiceHit = components["schemas"]["SearchServiceHit"];
+export type SearchDNSZoneHit = components["schemas"]["SearchDNSZoneHit"];
+export type SearchDNSRecordHit = components["schemas"]["SearchDNSRecordHit"];
+export type SearchProxyRouteHit = components["schemas"]["SearchReverseProxyRouteHit"];
 export type SearchTagHit = components["schemas"]["SearchTagHit"];
 
 export const apiClient = createClient<paths>({
@@ -343,6 +376,16 @@ export async function listIPAllocations(
   return data;
 }
 
+export async function getIPAllocationDetail(id: string): Promise<InventoryIPAllocation> {
+  const { data, error } = await apiClient.GET("/api/v1/ip-allocations/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load IP allocation details"));
+  }
+  return data;
+}
+
 export async function createIPAllocation(
   payload: CreateIPAllocationPayload,
 ): Promise<InventoryIPAllocation> {
@@ -424,6 +467,157 @@ export async function deleteService(id: string): Promise<void> {
   });
   if (error) {
     throw new Error(extractErrorMessage(error, "Failed to delete service"));
+  }
+}
+
+export async function listDNSZones(query: ListDNSZonesQuery = {}): Promise<DNSZoneListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/dns/zones", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load DNS zones"));
+  }
+  return data;
+}
+
+export async function getDNSZoneDetail(id: string): Promise<InventoryDNSZone> {
+  const { data, error } = await apiClient.GET("/api/v1/dns/zones/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load DNS zone details"));
+  }
+  return data;
+}
+
+export async function createDNSZone(payload: CreateDNSZonePayload): Promise<InventoryDNSZone> {
+  const { data, error } = await apiClient.POST("/api/v1/dns/zones", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create DNS zone"));
+  }
+  return data;
+}
+
+export async function updateDNSZone(
+  id: string,
+  payload: UpdateDNSZonePayload,
+): Promise<InventoryDNSZone> {
+  const { data, error } = await apiClient.PATCH("/api/v1/dns/zones/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update DNS zone"));
+  }
+  return data;
+}
+
+export async function deleteDNSZone(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/dns/zones/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete DNS zone"));
+  }
+}
+
+export async function listDNSRecords(
+  query: ListDNSRecordsQuery = {},
+): Promise<DNSRecordListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/dns/records", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load DNS records"));
+  }
+  return data;
+}
+
+export async function createDNSRecord(
+  payload: CreateDNSRecordPayload,
+): Promise<InventoryDNSRecord> {
+  const { data, error } = await apiClient.POST("/api/v1/dns/records", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create DNS record"));
+  }
+  return data;
+}
+
+export async function updateDNSRecord(
+  id: string,
+  payload: UpdateDNSRecordPayload,
+): Promise<InventoryDNSRecord> {
+  const { data, error } = await apiClient.PATCH("/api/v1/dns/records/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update DNS record"));
+  }
+  return data;
+}
+
+export async function acknowledgeDNSRecord(id: string): Promise<InventoryDNSRecord> {
+  const { data, error } = await apiClient.POST("/api/v1/dns/records/{id}/acknowledge", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to acknowledge DNS record IP change"));
+  }
+  return data;
+}
+
+export async function deleteDNSRecord(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/dns/records/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete DNS record"));
+  }
+}
+
+export async function listProxyRoutes(
+  query: ListProxyRoutesQuery = {},
+): Promise<ProxyRouteListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/proxy-routes", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load reverse proxy routes"));
+  }
+  return data;
+}
+
+export async function createProxyRoute(
+  payload: CreateProxyRoutePayload,
+): Promise<InventoryProxyRoute> {
+  const { data, error } = await apiClient.POST("/api/v1/proxy-routes", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create reverse proxy route"));
+  }
+  return data;
+}
+
+export async function updateProxyRoute(
+  id: string,
+  payload: UpdateProxyRoutePayload,
+): Promise<InventoryProxyRoute> {
+  const { data, error } = await apiClient.PATCH("/api/v1/proxy-routes/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update reverse proxy route"));
+  }
+  return data;
+}
+
+export async function deleteProxyRoute(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/proxy-routes/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete reverse proxy route"));
   }
 }
 

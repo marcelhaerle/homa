@@ -15,6 +15,11 @@ export type InventoryIPAllocation = components["schemas"]["IPAllocation"];
 export type NodeIPAllocation = components["schemas"]["NodeIPAllocation"];
 export type InventoryService = components["schemas"]["HostedService"];
 export type NodeService = components["schemas"]["NodeService"];
+export type InventoryDNSZone = components["schemas"]["DNSZone"];
+export type InventoryDNSRecord = components["schemas"]["DNSRecord"];
+export type LinkedDNSRecord = components["schemas"]["LinkedDNSRecord"];
+export type InventoryProxyRoute = components["schemas"]["ReverseProxyRoute"];
+export type LinkedProxyRoute = components["schemas"]["LinkedProxyRoute"];
 export type GlobalSearchResult = components["schemas"]["GlobalSearchResult"];
 
 export const defaultUser: AuthUser = {
@@ -97,6 +102,33 @@ export const handlers = [
       app_types: [],
     });
   }),
+  http.get("/api/v1/dns/zones", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
+  }),
+  http.get("/api/v1/dns/records", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
+  }),
+  http.get("/api/v1/proxy-routes", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
+  }),
   http.get("/api/v1/search", ({ request }) => {
     const url = new URL(request.url);
     return HttpResponse.json({
@@ -106,6 +138,9 @@ export const handlers = [
       subnets: [],
       ip_allocations: [],
       services: [],
+      dns_zones: [],
+      dns_records: [],
+      proxy_routes: [],
       tags: [],
     });
   }),

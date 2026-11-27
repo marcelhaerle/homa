@@ -2,11 +2,15 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
+import { DNSPage } from "@/routes/DNSPage";
+import { DNSZoneDetailPage } from "@/routes/DNSZoneDetailPage";
+import { IPAllocationDetailPage } from "@/routes/IPAllocationDetailPage";
 import { LoginPage } from "@/routes/LoginPage";
 import { NetworksPage } from "@/routes/NetworksPage";
 import { NodeDetailPage } from "@/routes/NodeDetailPage";
 import { NodesPage } from "@/routes/NodesPage";
 import { OverviewPage } from "@/routes/OverviewPage";
+import { ProxyRoutesPage } from "@/routes/ProxyRoutesPage";
 import { ServiceDetailPage } from "@/routes/ServiceDetailPage";
 import { ServicesPage } from "@/routes/ServicesPage";
 import { SettingsPage } from "@/routes/SettingsPage";
@@ -198,6 +202,30 @@ const serviceDetailRoute = createRoute({
   component: ServiceDetailPage,
 });
 
+const ipAllocationDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ip-allocations/$allocationId",
+  component: IPAllocationDetailPage,
+});
+
+const dnsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dns",
+  component: DNSPage,
+});
+
+const dnsZoneDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dns/$zoneId",
+  component: DNSZoneDetailPage,
+});
+
+const proxyRoutesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/proxy-routes",
+  component: ProxyRoutesPage,
+});
+
 const childPlaceholderRoutes = allNavItems
   .filter(
     (item) =>
@@ -205,7 +233,9 @@ const childPlaceholderRoutes = allNavItems
       item.to !== "/settings" &&
       item.to !== "/nodes" &&
       item.to !== "/networks" &&
-      item.to !== "/services",
+      item.to !== "/services" &&
+      item.to !== "/dns" &&
+      item.to !== "/proxy-routes",
   )
   .map((item) =>
     createRoute({
@@ -223,8 +253,12 @@ const routeTree = rootRoute.addChildren([
   nodeDetailRoute,
   networksRoute,
   subnetDetailRoute,
+  ipAllocationDetailRoute,
   servicesRoute,
   serviceDetailRoute,
+  dnsRoute,
+  dnsZoneDetailRoute,
+  proxyRoutesRoute,
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);
