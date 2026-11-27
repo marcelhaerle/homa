@@ -23,6 +23,9 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/nodes/")) {
     return "Node Detail";
   }
+  if (pathname.startsWith("/networks/")) {
+    return "Subnet Detail";
+  }
   return allNavItems.find((item) => item.to === pathname)?.label ?? "Overview";
 }
 

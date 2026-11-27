@@ -20,6 +20,27 @@ export type NodeListResult = components["schemas"]["NodeListResult"];
 export type CreateNodePayload = Omit<components["schemas"]["CreateNodeBody"], "$schema">;
 export type UpdateNodePayload = Omit<components["schemas"]["UpdateNodeBody"], "$schema">;
 export type ListNodesQuery = NonNullable<paths["/api/v1/nodes"]["get"]["parameters"]["query"]>;
+export type InventorySubnet = components["schemas"]["Subnet"];
+export type SubnetUtilization = components["schemas"]["SubnetUtilization"];
+export type SubnetListResult = components["schemas"]["SubnetListResult"];
+export type CreateSubnetPayload = Omit<components["schemas"]["CreateSubnetBody"], "$schema">;
+export type UpdateSubnetPayload = Omit<components["schemas"]["UpdateSubnetBody"], "$schema">;
+export type ListSubnetsQuery = NonNullable<paths["/api/v1/subnets"]["get"]["parameters"]["query"]>;
+export type NextAvailableIP = components["schemas"]["NextAvailableIP"];
+export type InventoryIPAllocation = components["schemas"]["IPAllocation"];
+export type NodeIPAllocation = components["schemas"]["NodeIPAllocation"];
+export type IPAllocationListResult = components["schemas"]["IPAllocationListResult"];
+export type CreateIPAllocationPayload = Omit<
+  components["schemas"]["CreateIPAllocationBody"],
+  "$schema"
+>;
+export type UpdateIPAllocationPayload = Omit<
+  components["schemas"]["UpdateIPAllocationBody"],
+  "$schema"
+>;
+export type ListIPAllocationsQuery = NonNullable<
+  paths["/api/v1/ip-allocations"]["get"]["parameters"]["query"]
+>;
 
 export const apiClient = createClient<paths>({
   baseUrl:
@@ -232,5 +253,111 @@ export async function deleteNode(id: string): Promise<void> {
   });
   if (error) {
     throw new Error(extractErrorMessage(error, "Failed to delete node"));
+  }
+}
+
+export async function listSubnets(query: ListSubnetsQuery = {}): Promise<SubnetListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/subnets", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load subnets"));
+  }
+  return data;
+}
+
+export async function getSubnetDetail(id: string): Promise<InventorySubnet> {
+  const { data, error } = await apiClient.GET("/api/v1/subnets/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load subnet details"));
+  }
+  return data;
+}
+
+export async function createSubnet(payload: CreateSubnetPayload): Promise<InventorySubnet> {
+  const { data, error } = await apiClient.POST("/api/v1/subnets", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create subnet"));
+  }
+  return data;
+}
+
+export async function updateSubnet(
+  id: string,
+  payload: UpdateSubnetPayload,
+): Promise<InventorySubnet> {
+  const { data, error } = await apiClient.PATCH("/api/v1/subnets/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update subnet"));
+  }
+  return data;
+}
+
+export async function deleteSubnet(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/subnets/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete subnet"));
+  }
+}
+
+export async function getNextAvailableIP(subnetId: string): Promise<NextAvailableIP> {
+  const { data, error } = await apiClient.GET("/api/v1/subnets/{id}/next-ip", {
+    params: { path: { id: subnetId } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to suggest next available IP"));
+  }
+  return data;
+}
+
+export async function listIPAllocations(
+  query: ListIPAllocationsQuery = {},
+): Promise<IPAllocationListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/ip-allocations", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load IP allocations"));
+  }
+  return data;
+}
+
+export async function createIPAllocation(
+  payload: CreateIPAllocationPayload,
+): Promise<InventoryIPAllocation> {
+  const { data, error } = await apiClient.POST("/api/v1/ip-allocations", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create IP allocation"));
+  }
+  return data;
+}
+
+export async function updateIPAllocation(
+  id: string,
+  payload: UpdateIPAllocationPayload,
+): Promise<InventoryIPAllocation> {
+  const { data, error } = await apiClient.PATCH("/api/v1/ip-allocations/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update IP allocation"));
+  }
+  return data;
+}
+
+export async function deleteIPAllocation(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/ip-allocations/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete IP allocation"));
   }
 }

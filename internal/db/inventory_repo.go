@@ -14,7 +14,10 @@ import (
 // ErrConflict indicates a uniqueness constraint violation (e.g. duplicate slug).
 var ErrConflict = errors.New("record already exists")
 
-const nodeEntityType = "node"
+const (
+	nodeEntityType   = "node"
+	subnetEntityType = "subnet"
+)
 
 // TagRecord represents a persisted shared tag.
 type TagRecord struct {
@@ -75,6 +78,22 @@ type InventoryRepository interface {
 
 	ListTagsForEntity(ctx context.Context, entityType, entityID string) ([]TagRecord, error)
 	ListEntityTagsByType(ctx context.Context, entityType string) (map[string][]TagRecord, error)
+
+	CreateSubnet(ctx context.Context, subnet SubnetRecord, tagIDs []string) (SubnetRecord, error)
+	GetSubnetByID(ctx context.Context, id string) (SubnetRecord, error)
+	ListAllSubnets(ctx context.Context) ([]SubnetRecord, error)
+	ListSubnetsPage(ctx context.Context, filter SubnetListFilter) (SubnetPageResult, error)
+	UpdateSubnet(ctx context.Context, subnet SubnetRecord, tagIDs []string, replaceTags bool) (SubnetRecord, error)
+	DeleteSubnet(ctx context.Context, id string) (bool, error)
+
+	CreateIPAllocation(ctx context.Context, alloc IPAllocationRecord) (IPAllocationRecord, error)
+	GetIPAllocationByID(ctx context.Context, id string) (IPAllocationRecord, error)
+	ListIPAllocationsBySubnet(ctx context.Context, subnetID string) ([]IPAllocationRecord, error)
+	ListIPAllocationsByNode(ctx context.Context, nodeID string) ([]IPAllocationRecord, error)
+	ListAllIPAllocations(ctx context.Context) ([]IPAllocationRecord, error)
+	ListIPAllocationsPage(ctx context.Context, filter IPAllocationListFilter) (IPAllocationPageResult, error)
+	UpdateIPAllocation(ctx context.Context, alloc IPAllocationRecord) (IPAllocationRecord, error)
+	DeleteIPAllocation(ctx context.Context, id string) (bool, error)
 }
 
 // SQLiteInventoryRepository implements InventoryRepository against SQLite.
@@ -186,7 +205,7 @@ func (r *SQLiteInventoryRepository) CreateNode(ctx context.Context, node NodeRec
 		return NodeRecord{}, fmt.Errorf("create node: %w", err)
 	}
 
-	if err := insertNodeTags(ctx, qtx, row.ID, tagIDs); err != nil {
+	if err := insertEntityTags(ctx, qtx, nodeEntityType, row.ID, tagIDs); err != nil {
 		return NodeRecord{}, err
 	}
 
@@ -354,7 +373,7 @@ func (r *SQLiteInventoryRepository) UpdateNode(ctx context.Context, node NodeRec
 		}); err != nil {
 			return NodeRecord{}, fmt.Errorf("clear node tags: %w", err)
 		}
-		if err := insertNodeTags(ctx, qtx, node.ID, tagIDs); err != nil {
+		if err := insertEntityTags(ctx, qtx, nodeEntityType, node.ID, tagIDs); err != nil {
 			return NodeRecord{}, err
 		}
 	}
@@ -445,14 +464,14 @@ func nodeSortColumn(sortBy string) string {
 	}
 }
 
-func insertNodeTags(ctx context.Context, qtx *sqlc.Queries, nodeID string, tagIDs []string) error {
+func insertEntityTags(ctx context.Context, qtx *sqlc.Queries, entityType, entityID string, tagIDs []string) error {
 	for _, tagID := range tagIDs {
 		if err := qtx.InsertEntityTag(ctx, sqlc.InsertEntityTagParams{
-			EntityType: nodeEntityType,
-			EntityID:   nodeID,
+			EntityType: entityType,
+			EntityID:   entityID,
 			TagID:      tagID,
 		}); err != nil {
-			return fmt.Errorf("assign tag %q to node: %w", tagID, err)
+			return fmt.Errorf("assign tag %q to %s: %w", tagID, entityType, err)
 		}
 	}
 	return nil

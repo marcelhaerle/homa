@@ -10,6 +10,9 @@ export type InventoryTag = components["schemas"]["Tag"];
 export type InventoryNode = components["schemas"]["Node"];
 export type InventoryNodeDetail = components["schemas"]["NodeDetail"];
 export type InventoryNodeTreeItem = components["schemas"]["NodeTreeItem"];
+export type InventorySubnet = components["schemas"]["Subnet"];
+export type InventoryIPAllocation = components["schemas"]["IPAllocation"];
+export type NodeIPAllocation = components["schemas"]["NodeIPAllocation"];
 
 export const defaultUser: AuthUser = {
   id: "user-1",
@@ -62,6 +65,24 @@ export const handlers = [
   }),
   http.get("/api/v1/nodes/tree", () => {
     return HttpResponse.json({ roots: [] });
+  }),
+  http.get("/api/v1/subnets", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
+  }),
+  http.get("/api/v1/ip-allocations", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
   }),
 ];
 

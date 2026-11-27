@@ -148,6 +148,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ip-allocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List IP allocations
+         * @description Returns a filtered, sorted, paginated list of IPAM allocations across subnets.
+         */
+        get: operations["list-ip-allocations"];
+        put?: never;
+        /**
+         * Create IP allocation
+         * @description Allocates an IPv4 or IPv6 address inside a subnet with containment, uniqueness, MAC, and Node validation.
+         */
+        post: operations["create-ip-allocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ip-allocations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get IP allocation
+         * @description Returns details for a single IP allocation.
+         */
+        get: operations["get-ip-allocation"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete IP allocation
+         * @description Deletes an IP allocation, freeing the IP address for reuse.
+         */
+        delete: operations["delete-ip-allocation"];
+        options?: never;
+        head?: never;
+        /**
+         * Update IP allocation
+         * @description Updates an IP allocation's address, MAC address, allocation type, status, linked Node, or notes.
+         */
+        patch: operations["update-ip-allocation"];
+        trace?: never;
+    };
     "/api/v1/nodes": {
         parameters: {
             query?: never;
@@ -218,6 +270,78 @@ export interface paths {
          * @description Updates node fields, parent linkage (rejecting cycles), assigned tags, or Markdown notes.
          */
         patch: operations["update-node"];
+        trace?: never;
+    };
+    "/api/v1/subnets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List subnets
+         * @description Returns a filtered, sorted, paginated list of networks/subnets with live IPAM utilization metrics.
+         */
+        get: operations["list-subnets"];
+        put?: never;
+        /**
+         * Create subnet
+         * @description Creates a new IPv4 or IPv6 subnet with CIDR validation, gateway/DHCP containment checks, and VLAN overlap detection.
+         */
+        post: operations["create-subnet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subnets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get subnet detail
+         * @description Returns subnet metadata, DHCP bounds, tags, Markdown notes, and real-time utilization summary.
+         */
+        get: operations["get-subnet"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete subnet
+         * @description Deletes a subnet and cascades deletion of its IP allocations.
+         */
+        delete: operations["delete-subnet"];
+        options?: never;
+        head?: never;
+        /**
+         * Update subnet
+         * @description Updates subnet fields while validating CIDR syntax, gateway/DHCP containment, VLAN overlap rules, and existing allocations.
+         */
+        patch: operations["update-subnet"];
+        trace?: never;
+    };
+    "/api/v1/subnets/{id}/next-ip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest next available IP
+         * @description Returns the first unallocated usable IP address in the subnet, skipping network, broadcast, gateway, and allocated addresses.
+         */
+        get: operations["get-subnet-next-ip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/system/health": {
@@ -382,6 +506,34 @@ export interface components {
             /** @description Permission scopes (read, write, automation, admin) */
             scopes: string[] | null;
         };
+        CreateIPAllocationBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateIPAllocationBody.json
+             */
+            readonly $schema?: string;
+            /** @description IPv4 or IPv6 address inside the subnet */
+            address: string;
+            /**
+             * @description Allocation type (defaults to static)
+             * @enum {string}
+             */
+            allocation_type?: "static" | "dhcp" | "reserved" | "vip";
+            /** @description Optional MAC address (normalized to aa:bb:cc:dd:ee:ff) */
+            mac_address?: string;
+            /** @description Optional linked Node ID */
+            node_id?: string;
+            /** @description Optional allocation notes */
+            notes?: string;
+            /**
+             * @description Operational status (defaults to active)
+             * @enum {string}
+             */
+            status?: "active" | "reserved" | "deprecated" | "offline";
+            /** @description Parent subnet ID */
+            subnet_id: string;
+        };
         CreateNodeBody: {
             /**
              * Format: uri
@@ -407,6 +559,35 @@ export interface components {
             status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
             /** @description Shared tag IDs to assign */
             tag_ids?: string[] | null;
+        };
+        CreateSubnetBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateSubnetBody.json
+             */
+            readonly $schema?: string;
+            /** @description IPv4 or IPv6 CIDR prefix (e.g. 10.0.10.0/24 or fd00:10::/64) */
+            cidr: string;
+            /** @description Short network description */
+            description?: string;
+            /** @description Optional DHCP pool end IP address */
+            dhcp_end?: string;
+            /** @description Optional DHCP pool start IP address */
+            dhcp_start?: string;
+            /** @description Optional gateway IP address within the subnet */
+            gateway?: string;
+            /** @description Network or subnet name */
+            name: string;
+            /** @description Markdown documentation notes */
+            notes?: string;
+            /** @description Shared tag IDs to assign */
+            tag_ids?: string[] | null;
+            /**
+             * Format: int64
+             * @description Optional IEEE 802.1Q VLAN ID (1-4094)
+             */
+            vlan_id?: number;
         };
         CreateTagBody: {
             /**
@@ -511,6 +692,83 @@ export interface components {
             /** @description Running Homa build version */
             version: string;
         };
+        IPAllocation: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/IPAllocation.json
+             */
+            readonly $schema?: string;
+            /** @description Canonical allocated IPv4 or IPv6 address */
+            address: string;
+            /** @description Allocation kind (static, dhcp, reserved, vip) */
+            allocation_type: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Unique IP allocation identifier */
+            id: string;
+            /** @description Whether this IP falls within the parent subnet's DHCP pool */
+            in_dhcp_range: boolean;
+            /** @description Normalized colon-separated MAC address, if recorded */
+            mac_address?: string;
+            /** @description Optional linked inventory Node ID */
+            node_id?: string;
+            /** @description Display name of linked Node, if any */
+            node_name?: string;
+            /** @description Optional notes about this allocation */
+            notes: string;
+            /** @description Operational status (active, reserved, deprecated, offline) */
+            status: string;
+            /** @description CIDR prefix of the parent subnet */
+            subnet_cidr: string;
+            /** @description Parent subnet identifier */
+            subnet_id: string;
+            /** @description Display name of the parent subnet */
+            subnet_name: string;
+            /**
+             * Format: int64
+             * @description VLAN ID of the parent subnet, if set
+             */
+            subnet_vlan_id?: number;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        IPAllocationListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/IPAllocationListResult.json
+             */
+            readonly $schema?: string;
+            /** @description IP allocations matching the active filters for the requested page */
+            items: components["schemas"]["IPAllocation"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Maximum items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of matching IP allocations across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
+        };
         ListAPITokensResponse: {
             /**
              * Format: uri
@@ -545,6 +803,20 @@ export interface components {
             email: string;
             /** @description Account password */
             password: string;
+        };
+        NextAvailableIP: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/NextAvailableIP.json
+             */
+            readonly $schema?: string;
+            /** @description Next available host IP address skipping network, broadcast, gateway, and existing allocations */
+            address: string;
+            /** @description Whether the suggested address falls inside the subnet's configured DHCP range */
+            in_dhcp_range: boolean;
+            /** @description Subnet identifier */
+            subnet_id: string;
         };
         Node: {
             /**
@@ -602,6 +874,8 @@ export interface components {
             created_at: string;
             /** @description Unique node identifier */
             id: string;
+            /** @description IP addresses assigned to this node across all subnets */
+            ip_allocations: components["schemas"]["NodeIPAllocation"][] | null;
             /** @description Node hostname or display name */
             name: string;
             /** @description Node category (bare_metal, vm, lxc, network_device, appliance, other) */
@@ -621,6 +895,33 @@ export interface components {
              * @description UTC last-updated timestamp
              */
             updated_at: string;
+        };
+        NodeIPAllocation: {
+            /** @description Canonical IPv4 or IPv6 address */
+            address: string;
+            /** @description Allocation kind (static, dhcp, reserved, vip) */
+            allocation_type: string;
+            /** @description Unique IP allocation identifier */
+            id: string;
+            /** @description Whether this IP falls within the parent subnet's DHCP pool */
+            in_dhcp_range: boolean;
+            /** @description Normalized MAC address, if recorded */
+            mac_address?: string;
+            /** @description Optional notes */
+            notes: string;
+            /** @description Operational status */
+            status: string;
+            /** @description CIDR prefix of the parent subnet */
+            subnet_cidr: string;
+            /** @description Parent subnet identifier */
+            subnet_id: string;
+            /** @description Display name of the parent subnet */
+            subnet_name: string;
+            /**
+             * Format: int64
+             * @description VLAN ID of the parent subnet, if set
+             */
+            subnet_vlan_id?: number;
         };
         NodeListResult: {
             /**
@@ -716,6 +1017,107 @@ export interface components {
             /** @description Currently authenticated user, if signed in */
             user?: components["schemas"]["User"];
         };
+        Subnet: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Subnet.json
+             */
+            readonly $schema?: string;
+            /** @description Canonical IPv4 or IPv6 CIDR prefix */
+            cidr: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Short operational summary */
+            description: string;
+            /** @description Optional DHCP pool end IP address */
+            dhcp_end?: string;
+            /** @description Optional DHCP pool start IP address */
+            dhcp_start?: string;
+            /** @description Optional gateway IP address contained in the subnet */
+            gateway?: string;
+            /** @description Unique subnet identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description IP address family (4 or 6)
+             */
+            ip_version: number;
+            /** @description Human-readable network or subnet name */
+            name: string;
+            /** @description Markdown documentation notes */
+            notes: string;
+            /** @description Shared tags assigned to this subnet */
+            tags: components["schemas"]["Tag"][] | null;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+            /** @description Real-time address utilization metrics */
+            utilization: components["schemas"]["SubnetUtilization"];
+            /**
+             * Format: int64
+             * @description Optional IEEE 802.1Q VLAN ID (1-4094)
+             */
+            vlan_id?: number;
+        };
+        SubnetListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/SubnetListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Subnets matching the active filters for the requested page */
+            items: components["schemas"]["Subnet"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Maximum items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of matching subnets across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
+        };
+        SubnetUtilization: {
+            /**
+             * Format: int64
+             * @description Number of allocated IP addresses in this subnet
+             */
+            allocated_count: number;
+            /** @description Remaining unallocated usable addresses (decimal string) */
+            available_count: string;
+            /**
+             * Format: int64
+             * @description Number of IP allocations falling inside the configured DHCP range
+             */
+            dhcp_allocated_count: number;
+            /** @description Total addresses inside the configured DHCP range, if any */
+            dhcp_pool_size?: string;
+            /** @description Total usable host addresses in this CIDR (decimal string for IPv6 precision) */
+            total_usable: string;
+            /**
+             * Format: double
+             * @description Percentage of usable addresses currently allocated (0-100)
+             */
+            utilization_percent: number;
+        };
         Tag: {
             /**
              * Format: uri
@@ -742,6 +1144,32 @@ export interface components {
              */
             updated_at: string;
         };
+        UpdateIPAllocationBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateIPAllocationBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated IPv4 or IPv6 address within the subnet */
+            address?: string;
+            /**
+             * @description Updated allocation type
+             * @enum {string}
+             */
+            allocation_type?: "static" | "dhcp" | "reserved" | "vip";
+            /** @description Updated MAC address, or empty string to clear */
+            mac_address?: string;
+            /** @description Linked Node ID, or empty string to unlink */
+            node_id?: string;
+            /** @description Updated allocation notes */
+            notes?: string;
+            /**
+             * @description Updated operational status
+             * @enum {string}
+             */
+            status?: "active" | "reserved" | "deprecated" | "offline";
+        };
         UpdateNodeBody: {
             /**
              * Format: uri
@@ -767,6 +1195,35 @@ export interface components {
             status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
             /** @description Complete replacement list of assigned tag IDs */
             tag_ids?: string[];
+        };
+        UpdateSubnetBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateSubnetBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated IPv4 or IPv6 CIDR prefix */
+            cidr?: string;
+            /** @description Updated description */
+            description?: string;
+            /** @description Updated DHCP pool end IP, or empty string to clear */
+            dhcp_end?: string;
+            /** @description Updated DHCP pool start IP, or empty string to clear */
+            dhcp_start?: string;
+            /** @description Updated gateway IP address, or empty string to clear */
+            gateway?: string;
+            /** @description Updated subnet name */
+            name?: string;
+            /** @description Updated Markdown documentation notes */
+            notes?: string;
+            /** @description Complete replacement list of assigned tag IDs */
+            tag_ids?: string[];
+            /**
+             * Format: int64
+             * @description Updated VLAN ID (1-4094), or 0 to clear VLAN
+             */
+            vlan_id?: number;
         };
         UpdateTagBody: {
             /**
@@ -1060,6 +1517,185 @@ export interface operations {
             };
         };
     };
+    "list-ip-allocations": {
+        parameters: {
+            query?: {
+                /** @description Filter IP allocations by subnet ID */
+                subnet_id?: string;
+                /** @description Filter IP allocations by linked node ID */
+                node_id?: string;
+                /** @description Filter by operational status */
+                status?: "" | "active" | "reserved" | "deprecated" | "offline";
+                /** @description Filter by allocation type */
+                allocation_type?: "" | "static" | "dhcp" | "reserved" | "vip";
+                /** @description Case-insensitive substring search by IP address, MAC address, node name, or notes */
+                search?: string;
+                /** @description Column to sort by */
+                sort_by?: "address" | "allocation_type" | "status" | "mac_address" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IPAllocationListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-ip-allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIPAllocationBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IPAllocation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-ip-allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description IP allocation ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IPAllocation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-ip-allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description IP allocation ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-ip-allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description IP allocation ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateIPAllocationBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IPAllocation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-nodes": {
         parameters: {
             query?: {
@@ -1255,6 +1891,215 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-subnets": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring match against subnet name, CIDR, gateway, description, or notes */
+                search?: string;
+                /** @description Optional IP version filter (4 or 6) */
+                ip_version?: number;
+                /** @description Optional VLAN ID filter (1-4094) */
+                vlan_id?: number;
+                /** @description Filter subnets assigned a specific tag ID */
+                tag_id?: string;
+                /** @description Column to sort by */
+                sort_by?: "name" | "cidr" | "vlan_id" | "ip_version" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubnetListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-subnet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubnetBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subnet"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-subnet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subnet ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subnet"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-subnet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subnet ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-subnet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subnet ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSubnetBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subnet"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-subnet-next-ip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subnet ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextAvailableIP"];
                 };
             };
             /** @description Error */

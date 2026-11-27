@@ -28,6 +28,20 @@ type EntityTag struct {
 	TagID      string `json:"tag_id"`
 }
 
+type IpAllocation struct {
+	ID             string         `json:"id"`
+	SubnetID       string         `json:"subnet_id"`
+	Address        string         `json:"address"`
+	AddressSort    string         `json:"address_sort"`
+	MacAddress     string         `json:"mac_address"`
+	AllocationType string         `json:"allocation_type"`
+	Status         string         `json:"status"`
+	NodeID         sql.NullString `json:"node_id"`
+	Notes          string         `json:"notes"`
+	CreatedAt      string         `json:"created_at"`
+	UpdatedAt      string         `json:"updated_at"`
+}
+
 type Node struct {
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
@@ -48,6 +62,21 @@ type Session struct {
 	ExpiresAt  string `json:"expires_at"`
 	LastSeenAt string `json:"last_seen_at"`
 	CreatedAt  string `json:"created_at"`
+}
+
+type Subnet struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	VlanID      sql.NullInt64 `json:"vlan_id"`
+	Cidr        string        `json:"cidr"`
+	IpVersion   int64         `json:"ip_version"`
+	Gateway     string        `json:"gateway"`
+	DhcpStart   string        `json:"dhcp_start"`
+	DhcpEnd     string        `json:"dhcp_end"`
+	Description string        `json:"description"`
+	Notes       string        `json:"notes"`
+	CreatedAt   string        `json:"created_at"`
+	UpdatedAt   string        `json:"updated_at"`
 }
 
 type SystemMetum struct {

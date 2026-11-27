@@ -370,6 +370,21 @@ describe("Homa hierarchical Nodes, Tags, and Markdown Notes UI", () => {
           status: "maintenance",
         },
       ],
+      ip_allocations: [
+        {
+          id: "ip-1",
+          subnet_id: "sub-mgmt",
+          subnet_name: "Management LAN",
+          subnet_cidr: "10.0.10.0/24",
+          subnet_vlan_id: 10,
+          address: "10.0.10.21",
+          mac_address: "aa:bb:cc:dd:ee:21",
+          allocation_type: "static",
+          status: "active",
+          in_dhcp_range: false,
+          notes: "Primary NIC",
+        },
+      ],
     };
     let patchedNotes: string | null = null;
 
@@ -390,6 +405,8 @@ describe("Homa hierarchical Nodes, Tags, and Markdown Notes UI", () => {
     expect(await screen.findByRole("heading", { name: "k3s-worker-1" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: /node lineage/i })).toHaveTextContent("pve-01");
     expect(screen.getByRole("link", { name: "caddy-lxc" })).toBeInTheDocument();
+    expect(screen.getByText("10.0.10.21")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Management LAN/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Runbook" })).toBeInTheDocument();
     expect(screen.getByText("critical").tagName).toBe("STRONG");
     expect(document.querySelector("script")).toBeNull();

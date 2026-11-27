@@ -77,11 +77,12 @@ type Node struct {
 	UpdatedAt    time.Time  `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
 
-// NodeDetail expands a Node with its full root-to-parent ancestor lineage and direct child nodes.
+// NodeDetail expands a Node with its ancestor lineage, direct child nodes, and assigned IP allocations.
 type NodeDetail struct {
 	Node
-	Ancestors []NodeRef `json:"ancestors" doc:"Ordered ancestor chain from root down to immediate parent"`
-	Children  []NodeRef `json:"children" doc:"Direct child nodes hosted by or beneath this node"`
+	Ancestors     []NodeRef          `json:"ancestors" doc:"Ordered ancestor chain from root down to immediate parent"`
+	Children      []NodeRef          `json:"children" doc:"Direct child nodes hosted by or beneath this node"`
+	IPAllocations []NodeIPAllocation `json:"ip_allocations" doc:"IP addresses assigned to this node across all subnets"`
 }
 
 // NodeTreeItem represents a node and its recursively nested descendants for hierarchy views.
@@ -217,6 +218,11 @@ func (s *Service) GetNode(ctx context.Context, id string) (NodeDetail, error) {
 		return NodeDetail{}, err
 	}
 
+	ipAllocations, err := s.listNodeIPAllocations(ctx, rec.ID)
+	if err != nil {
+		return NodeDetail{}, err
+	}
+
 	children := make([]NodeRef, 0, len(childrenRecs))
 	for _, child := range childrenRecs {
 		children = append(children, toNodeRef(child))
@@ -236,8 +242,9 @@ func (s *Service) GetNode(ctx context.Context, id string) (NodeDetail, error) {
 			CreatedAt:    rec.CreatedAt,
 			UpdatedAt:    rec.UpdatedAt,
 		},
-		Ancestors: ancestors,
-		Children:  children,
+		Ancestors:     ancestors,
+		Children:      children,
+		IPAllocations: ipAllocations,
 	}, nil
 }
 

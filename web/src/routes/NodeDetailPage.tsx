@@ -1,11 +1,20 @@
 import { NodeFormDrawer } from "@/components/inventory/NodeFormDrawer";
+import { IPAllocationFormDrawer } from "@/components/ipam/IPAllocationFormDrawer";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/ui/markdown";
 import { Modal } from "@/components/ui/modal";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { TagChip } from "@/components/ui/tag-chip";
-import { deleteNode, getNodeDetail, getNodesTree, listTags, updateNode } from "@/lib/api/client";
+import {
+  deleteNode,
+  getNodeDetail,
+  getNodesTree,
+  listSubnets,
+  listTags,
+  updateNode,
+} from "@/lib/api/client";
 import { formatNodeType, formatUTCTimestamp, resolveNodeStatus } from "@/lib/inventory";
+import { formatAllocationType, resolveAllocationStatus } from "@/lib/ipam";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
@@ -19,6 +28,7 @@ export function NodeDetailPage() {
 
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
   const [addChildDrawerOpen, setAddChildDrawerOpen] = useState(false);
+  const [assignIpDrawerOpen, setAssignIpDrawerOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const [editingNotes, setEditingNotes] = useState(false);
@@ -40,6 +50,12 @@ export function NodeDetailPage() {
   const treeQuery = useQuery({
     queryKey: ["inventory", "nodes", "tree"],
     queryFn: getNodesTree,
+    retry: false,
+  });
+
+  const subnetsQuery = useQuery({
+    queryKey: ["inventory", "subnets", "all"],
+    queryFn: () => listSubnets({ page: 1, page_size: 100 }),
     retry: false,
   });
 
@@ -79,6 +95,7 @@ export function NodeDetailPage() {
     setNotesTab("write");
     setEditDrawerOpen(false);
     setAddChildDrawerOpen(false);
+    setAssignIpDrawerOpen(false);
     setDeleteModalOpen(false);
     resetSaveNotes();
     resetDelete();
@@ -120,6 +137,8 @@ export function NodeDetailPage() {
   const ancestors = node.ancestors ?? [];
   const children = node.children ?? [];
   const assignedTags = node.tags ?? [];
+  const ipAllocations = node.ip_allocations ?? [];
+  const availableSubnets = subnetsQuery.data?.items ?? [];
 
   const startEditingNotes = () => {
     setNotesDraft(node.notes ?? "");
@@ -245,6 +264,92 @@ export function NodeDetailPage() {
                 }
               />
             ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <h3 className="text-[12px] font-medium uppercase tracking-wider text-ink-subtle">
+            IP Allocations ({ipAllocations.length})
+          </h3>
+          {availableSubnets.length > 0 && (
+            <Button variant="secondary" size="sm" onClick={() => setAssignIpDrawerOpen(true)}>
+              <Plus size={16} strokeWidth={1.5} />
+              <span>Assign IP</span>
+            </Button>
+          )}
+        </div>
+        {ipAllocations.length === 0 ? (
+          <p className="bg-surface px-4 py-4 text-[13px] text-ink-muted">
+            No IP addresses assigned to {node.name}.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead className="sticky top-0 z-10">
+                <tr className="border-b border-hairline bg-surface text-[11px] uppercase tracking-wider text-ink-subtle">
+                  <th className="h-9 px-3 font-medium">IP Address</th>
+                  <th className="h-9 px-3 font-medium">Subnet</th>
+                  <th className="h-9 px-3 font-medium">MAC</th>
+                  <th className="h-9 px-3 font-medium">Type</th>
+                  <th className="h-9 px-3 font-medium">Status</th>
+                  <th className="h-9 px-3 font-medium">Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ipAllocations.map((alloc) => {
+                  const allocStatus = resolveAllocationStatus(alloc.status);
+                  return (
+                    <tr
+                      key={alloc.id}
+                      className="h-10 border-b border-hairline transition-colors duration-150 hover:bg-surface"
+                    >
+                      <td className="px-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[13px] font-medium tabular-nums text-ink">
+                            {alloc.address}
+                          </span>
+                          {alloc.in_dhcp_range && (
+                            <span className="bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
+                              DHCP Pool
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3">
+                        <div className="flex items-center gap-2">
+                          <Link
+                            to="/networks/$subnetId"
+                            params={{ subnetId: alloc.subnet_id }}
+                            className="font-medium text-ink transition-colors duration-150 hover:text-accent"
+                          >
+                            {alloc.subnet_name}
+                          </Link>
+                          <span className="font-mono text-[11px] tabular-nums text-ink-subtle">
+                            {alloc.subnet_cidr}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-3 font-mono text-[12px] text-ink-muted">
+                        {alloc.mac_address || <span className="text-ink-subtle">—</span>}
+                      </td>
+                      <td className="px-3">
+                        <span className="bg-surface px-2 py-0.5 font-mono text-[11px] uppercase text-ink-muted">
+                          {formatAllocationType(alloc.allocation_type)}
+                        </span>
+                      </td>
+                      <td className="px-3">
+                        <StatusIndicator tone={allocStatus.tone} label={allocStatus.label} />
+                      </td>
+                      <td className="px-3 text-[12px] text-ink-muted">
+                        {alloc.notes || <span className="text-ink-subtle">—</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
@@ -407,6 +512,14 @@ export function NodeDetailPage() {
         treeRoots={treeQuery.data ?? []}
         tags={tagsQuery.data ?? []}
         onClose={() => setAddChildDrawerOpen(false)}
+      />
+
+      <IPAllocationFormDrawer
+        open={assignIpDrawerOpen}
+        subnets={availableSubnets}
+        defaultNodeId={node.id}
+        treeRoots={treeQuery.data ?? []}
+        onClose={() => setAssignIpDrawerOpen(false)}
       />
 
       <Modal

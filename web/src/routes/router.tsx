@@ -3,11 +3,13 @@ import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
 import { LoginPage } from "@/routes/LoginPage";
+import { NetworksPage } from "@/routes/NetworksPage";
 import { NodeDetailPage } from "@/routes/NodeDetailPage";
 import { NodesPage } from "@/routes/NodesPage";
 import { OverviewPage } from "@/routes/OverviewPage";
 import { SettingsPage } from "@/routes/SettingsPage";
 import { SetupPage } from "@/routes/SetupPage";
+import { SubnetDetailPage } from "@/routes/SubnetDetailPage";
 import { allNavItems } from "@/routes/nav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -170,8 +172,23 @@ const nodeDetailRoute = createRoute({
   component: NodeDetailPage,
 });
 
+const networksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/networks",
+  component: NetworksPage,
+});
+
+const subnetDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/networks/$subnetId",
+  component: SubnetDetailPage,
+});
+
 const childPlaceholderRoutes = allNavItems
-  .filter((item) => item.to !== "/" && item.to !== "/settings" && item.to !== "/nodes")
+  .filter(
+    (item) =>
+      item.to !== "/" && item.to !== "/settings" && item.to !== "/nodes" && item.to !== "/networks",
+  )
   .map((item) =>
     createRoute({
       getParentRoute: () => rootRoute,
@@ -186,6 +203,8 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   nodesRoute,
   nodeDetailRoute,
+  networksRoute,
+  subnetDetailRoute,
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);
