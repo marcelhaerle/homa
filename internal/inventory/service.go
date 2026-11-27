@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	defaultTagColor  = "#4c8fd6"
-	entityTypeNode   = "node"
-	entityTypeSubnet = "subnet"
+	defaultTagColor   = "#4c8fd6"
+	entityTypeNode    = "node"
+	entityTypeSubnet  = "subnet"
+	entityTypeService = "service"
 )
 
 var (

@@ -53,6 +53,21 @@ type Node struct {
 	UpdatedAt    string         `json:"updated_at"`
 }
 
+type Service struct {
+	ID             string         `json:"id"`
+	Name           string         `json:"name"`
+	NodeID         string         `json:"node_id"`
+	IpAllocationID sql.NullString `json:"ip_allocation_id"`
+	Port           sql.NullInt64  `json:"port"`
+	Protocol       string         `json:"protocol"`
+	Url            string         `json:"url"`
+	AppType        string         `json:"app_type"`
+	Status         string         `json:"status"`
+	Notes          string         `json:"notes"`
+	CreatedAt      string         `json:"created_at"`
+	UpdatedAt      string         `json:"updated_at"`
+}
+
 type Session struct {
 	ID         string `json:"id"`
 	UserID     string `json:"user_id"`

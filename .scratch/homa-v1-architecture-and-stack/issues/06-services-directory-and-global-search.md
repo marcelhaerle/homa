@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Operators can create, view, update, and delete Services with name, linked Node, optional linked IP Allocation, port, protocol (TCP/UDP/HTTP/HTTPS), URL/path, application type/signature, status, tags, and Markdown notes.
-- [ ] Service validation ensures any linked IP Allocation belongs to the selected Node (when the IP is node-bound) and validates port ranges cleanly.
-- [ ] Node detail pages list all Services running on that Node with quick-launch external links where a URL is configured, and the Services directory provides filterable/sortable/paginated TanStack Table browsing by node, status, protocol, app type, and tags.
-- [ ] A global search API and command-palette/header search bar searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL), and Tags, returning grouped results that navigate directly to the selected entity.
-- [ ] HTTP-boundary Go tests verify Service CRUD, node/IP relationship integrity, filtering, and cross-entity global search relevance; frontend Vitest + MSW tests verify the Services directory, creation form, and global search navigation.
+- [x] Operators can create, view, update, and delete Services with name, linked Node, optional linked IP Allocation, port, protocol (TCP/UDP/HTTP/HTTPS), URL/path, application type/signature, status, tags, and Markdown notes.
+- [x] Service validation ensures any linked IP Allocation belongs to the selected Node (when the IP is node-bound) and validates port ranges cleanly.
+- [x] Node detail pages list all Services running on that Node with quick-launch external links where a URL is configured, and the Services directory provides filterable/sortable/paginated TanStack Table browsing by node, status, protocol, app type, and tags.
+- [x] A global search API and command-palette/header search bar searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL), and Tags, returning grouped results that navigate directly to the selected entity.
+- [x] HTTP-boundary Go tests verify Service CRUD, node/IP relationship integrity, filtering, and cross-entity global search relevance; frontend Vitest + MSW tests verify the Services directory, creation form, and global search navigation.

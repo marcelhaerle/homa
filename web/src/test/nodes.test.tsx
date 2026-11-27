@@ -385,6 +385,7 @@ describe("Homa hierarchical Nodes, Tags, and Markdown Notes UI", () => {
           notes: "Primary NIC",
         },
       ],
+      services: [],
     };
     let patchedNotes: string | null = null;
 

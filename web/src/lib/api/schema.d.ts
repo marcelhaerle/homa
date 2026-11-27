@@ -272,6 +272,78 @@ export interface paths {
         patch: operations["update-node"];
         trace?: never;
     };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Global cross-entity search
+         * @description Searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL, app type), and Tags, returning relevance-ranked grouped results.
+         */
+        get: operations["global-search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List services
+         * @description Returns a filtered, sorted, paginated directory of homelab services and applications.
+         */
+        get: operations["list-services"];
+        put?: never;
+        /**
+         * Create service
+         * @description Catalogs a new application or service linked to a hosting Node and optional IP Allocation.
+         */
+        post: operations["create-service"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get service detail
+         * @description Returns full metadata, linked Node and IP Allocation, tags, and Markdown notes for a service.
+         */
+        get: operations["get-service"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete service
+         * @description Removes a service and its tag assignments from inventory.
+         */
+        delete: operations["delete-service"];
+        options?: never;
+        head?: never;
+        /**
+         * Update service
+         * @description Updates service metadata, Node/IP linkage (enforcing node-bound IP integrity), tags, or Markdown notes.
+         */
+        patch: operations["update-service"];
+        trace?: never;
+    };
     "/api/v1/subnets": {
         parameters: {
             query?: never;
@@ -560,6 +632,43 @@ export interface components {
             /** @description Shared tag IDs to assign */
             tag_ids?: string[] | null;
         };
+        CreateServiceBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateServiceBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional application type or fingerprint signature */
+            app_type?: string;
+            /** @description Optional linked IP Allocation ID (must belong to node_id if node-bound) */
+            ip_allocation_id?: string;
+            /** @description Service or application name */
+            name: string;
+            /** @description Hosting inventory Node ID */
+            node_id: string;
+            /** @description Markdown documentation notes */
+            notes?: string;
+            /**
+             * Format: int64
+             * @description Optional listening network port (1-65535)
+             */
+            port?: number;
+            /**
+             * @description Transport/application protocol (defaults to tcp)
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp" | "http" | "https";
+            /**
+             * @description Operational status (defaults to active)
+             * @enum {string}
+             */
+            status?: "active" | "planned" | "degraded" | "maintenance" | "offline" | "deprecated";
+            /** @description Shared tag IDs to assign */
+            tag_ids?: string[] | null;
+            /** @description Optional full http(s) URL or relative path */
+            url?: string;
+        };
         CreateSubnetBody: {
             /**
              * Format: uri
@@ -673,6 +782,31 @@ export interface components {
              */
             type: string;
         };
+        GlobalSearchResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/GlobalSearchResult.json
+             */
+            readonly $schema?: string;
+            /** @description Matching IP allocations (by IP, MAC, node, or notes) */
+            ip_allocations: components["schemas"]["SearchIPAllocationHit"][] | null;
+            /** @description Matching inventory nodes */
+            nodes: components["schemas"]["SearchNodeHit"][] | null;
+            /** @description Normalized search query string */
+            query: string;
+            /** @description Matching services (by name, port, URL, app type, or host) */
+            services: components["schemas"]["SearchServiceHit"][] | null;
+            /** @description Matching networks/subnets */
+            subnets: components["schemas"]["SearchSubnetHit"][] | null;
+            /** @description Matching shared tags */
+            tags: components["schemas"]["SearchTagHit"][] | null;
+            /**
+             * Format: int64
+             * @description Total number of returned hits across all groups
+             */
+            total: number;
+        };
         Health: {
             /**
              * Format: uri
@@ -691,6 +825,57 @@ export interface components {
             timestamp: string;
             /** @description Running Homa build version */
             version: string;
+        };
+        HostedService: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/HostedService.json
+             */
+            readonly $schema?: string;
+            /** @description Optional application type or fingerprint signature */
+            app_type?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Unique service identifier */
+            id: string;
+            /** @description Canonical IP address of linked IP Allocation, if any */
+            ip_address?: string;
+            /** @description Optional linked IP Allocation ID */
+            ip_allocation_id?: string;
+            /** @description Human-readable service or application name */
+            name: string;
+            /** @description Hosting inventory Node ID */
+            node_id: string;
+            /** @description Display name of the hosting Node */
+            node_name: string;
+            /** @description Markdown documentation notes */
+            notes: string;
+            /**
+             * Format: int64
+             * @description Optional listening network port (1-65535)
+             */
+            port?: number;
+            /** @description Transport or application protocol (tcp, udp, http, https) */
+            protocol: string;
+            /** @description Operational status (active, planned, degraded, maintenance, offline, deprecated) */
+            status: string;
+            /** @description Subnet ID of linked IP Allocation, if any */
+            subnet_id?: string;
+            /** @description Subnet name of linked IP Allocation, if any */
+            subnet_name?: string;
+            /** @description Shared tags assigned to this service */
+            tags: components["schemas"]["Tag"][] | null;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+            /** @description Optional external URL (http/https) or relative path (/...) */
+            url?: string;
         };
         IPAllocation: {
             /**
@@ -886,6 +1071,8 @@ export interface components {
             parent_name?: string;
             /** @description Optional parent node ID */
             parent_node_id?: string;
+            /** @description Services and applications running on this node */
+            services: components["schemas"]["NodeService"][] | null;
             /** @description Operational status (active, planned, maintenance, offline, decommissioned) */
             status: string;
             /** @description Shared tags assigned to this node */
@@ -963,6 +1150,33 @@ export interface components {
             /** @description Operational status */
             status: string;
         };
+        NodeService: {
+            /** @description Application type/signature */
+            app_type?: string;
+            /** @description Unique service identifier */
+            id: string;
+            /** @description Canonical IP address of linked allocation, if any */
+            ip_address?: string;
+            /** @description Optional linked IP Allocation ID */
+            ip_allocation_id?: string;
+            /** @description Service name */
+            name: string;
+            /** @description Markdown documentation notes */
+            notes: string;
+            /**
+             * Format: int64
+             * @description Optional network port (1-65535)
+             */
+            port?: number;
+            /** @description Transport/application protocol */
+            protocol: string;
+            /** @description Operational status */
+            status: string;
+            /** @description Assigned shared tags */
+            tags: components["schemas"]["Tag"][] | null;
+            /** @description Configured external URL or relative path */
+            url?: string;
+        };
         NodeTreeItem: {
             /** @description Direct child nodes in the hierarchy */
             children: components["schemas"]["NodeTreeItem"][] | null;
@@ -1002,6 +1216,140 @@ export interface components {
             scopes: string[] | null;
             /** @description Authenticated user profile */
             user: components["schemas"]["User"];
+        };
+        SearchIPAllocationHit: {
+            /** @description Allocated IPv4 or IPv6 address */
+            address: string;
+            /** @description Allocation kind */
+            allocation_type: string;
+            /** @description Unique IP allocation identifier */
+            id: string;
+            /** @description Normalized MAC address, if set */
+            mac_address?: string;
+            /** @description Linked node ID, if any */
+            node_id?: string;
+            /** @description Linked node name, if any */
+            node_name?: string;
+            /** @description Operational status */
+            status: string;
+            /** @description Parent subnet identifier */
+            subnet_id: string;
+            /** @description Parent subnet name */
+            subnet_name: string;
+        };
+        SearchNodeHit: {
+            /** @description Unique node identifier */
+            id: string;
+            /** @description Node hostname or display name */
+            name: string;
+            /** @description Node infrastructure category */
+            node_type: string;
+            /** @description Parent node name, if any */
+            parent_name?: string;
+            /** @description Operational status */
+            status: string;
+        };
+        SearchServiceHit: {
+            /** @description Application type/signature */
+            app_type?: string;
+            /** @description Unique service identifier */
+            id: string;
+            /** @description Linked IP address, if any */
+            ip_address?: string;
+            /** @description Service name */
+            name: string;
+            /** @description Hosting node ID */
+            node_id: string;
+            /** @description Hosting node name */
+            node_name: string;
+            /**
+             * Format: int64
+             * @description Listening port, if configured
+             */
+            port?: number;
+            /** @description Transport/application protocol */
+            protocol: string;
+            /** @description Operational status */
+            status: string;
+            /** @description Configured URL or path */
+            url?: string;
+        };
+        SearchSubnetHit: {
+            /** @description Canonical CIDR prefix */
+            cidr: string;
+            /** @description Short subnet description */
+            description?: string;
+            /** @description Unique subnet identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description IP address family (4 or 6)
+             */
+            ip_version: number;
+            /** @description Subnet name */
+            name: string;
+            /**
+             * Format: int64
+             * @description Optional VLAN ID
+             */
+            vlan_id?: number;
+        };
+        SearchTagHit: {
+            /** @description Hex color (#RRGGBB) */
+            color: string;
+            /** @description Unique tag identifier */
+            id: string;
+            /** @description Tag label */
+            name: string;
+            /**
+             * Format: int64
+             * @description Number of nodes assigned this tag
+             */
+            node_count: number;
+            /**
+             * Format: int64
+             * @description Number of services assigned this tag
+             */
+            service_count: number;
+            /** @description Normalized unique tag slug */
+            slug: string;
+            /**
+             * Format: int64
+             * @description Number of subnets assigned this tag
+             */
+            subnet_count: number;
+        };
+        ServiceListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ServiceListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Distinct non-empty application types available for filtering */
+            app_types: string[] | null;
+            /** @description Services matching the active filters for the requested page */
+            items: components["schemas"]["HostedService"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Maximum items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of matching services across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
         };
         Status: {
             /**
@@ -1195,6 +1543,43 @@ export interface components {
             status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
             /** @description Complete replacement list of assigned tag IDs */
             tag_ids?: string[];
+        };
+        UpdateServiceBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateServiceBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated application type or signature */
+            app_type?: string;
+            /** @description Updated linked IP Allocation ID, or empty string to unlink */
+            ip_allocation_id?: string;
+            /** @description Updated service name */
+            name?: string;
+            /** @description Updated hosting Node ID */
+            node_id?: string;
+            /** @description Updated Markdown documentation notes */
+            notes?: string;
+            /**
+             * Format: int64
+             * @description Updated port (1-65535), or 0 to clear
+             */
+            port?: number;
+            /**
+             * @description Updated transport/application protocol
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp" | "http" | "https";
+            /**
+             * @description Updated operational status
+             * @enum {string}
+             */
+            status?: "active" | "planned" | "degraded" | "maintenance" | "offline" | "deprecated";
+            /** @description Complete replacement list of assigned tag IDs */
+            tag_ids?: string[];
+            /** @description Updated http(s) URL or relative path, or empty string to clear */
+            url?: string;
         };
         UpdateSubnetBody: {
             /**
@@ -1891,6 +2276,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "global-search": {
+        parameters: {
+            query?: {
+                /** @description Search query matching Nodes, Subnets, IP Allocations (IP/MAC), Services (name/port/URL/app type), and Tags */
+                q?: string;
+                /** @description Maximum results returned per entity group */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlobalSearchResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-services": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring search by service name, port, URL, app type, node name, IP address, or notes */
+                search?: string;
+                /** @description Filter services hosted on a specific Node ID */
+                node_id?: string;
+                /** @description Filter by operational status */
+                status?: "" | "active" | "planned" | "degraded" | "maintenance" | "offline" | "deprecated";
+                /** @description Filter by transport/application protocol */
+                protocol?: "" | "tcp" | "udp" | "http" | "https";
+                /** @description Filter by application type or signature */
+                app_type?: string;
+                /** @description Filter services assigned a specific tag ID */
+                tag_id?: string;
+                /** @description Column to sort by */
+                sort_by?: "name" | "node_name" | "port" | "protocol" | "app_type" | "status" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateServiceBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedService"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedService"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateServiceBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedService"];
                 };
             };
             /** @description Error */

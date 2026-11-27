@@ -26,7 +26,7 @@ import {
 } from "@/lib/inventory";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import {
   type ColumnDef,
   rowPaginationFeature,
@@ -59,16 +59,29 @@ const nodesTableFeatures = tableFeatures({
 
 export function NodesPage() {
   const queryClient = useQueryClient();
+  const searchStr = useRouterState({ select: (state) => state.location.searchStr });
+  const initialTagId = useMemo(
+    () => new URLSearchParams(searchStr).get("tag_id") ?? "",
+    [searchStr],
+  );
   const [viewMode, setViewMode] = useState<ViewMode>("table");
   const [search, setSearch] = useState("");
   const [nodeType, setNodeType] = useState<"" | NodeTypeValue>("");
   const [status, setStatus] = useState<"" | NodeStatusValue>("");
-  const [tagId, setTagId] = useState("");
+  const [tagId, setTagId] = useState(initialTagId);
   const [parentId, setParentId] = useState("");
   const [sortBy, setSortBy] = useState<SortColumn>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+
+  useEffect(() => {
+    const nextTag = new URLSearchParams(searchStr).get("tag_id");
+    if (nextTag !== null) {
+      setTagId(nextTag);
+      setPage(1);
+    }
+  }, [searchStr]);
 
   const [tagsDrawerOpen, setTagsDrawerOpen] = useState(false);
   const [nodeDrawerOpen, setNodeDrawerOpen] = useState(false);

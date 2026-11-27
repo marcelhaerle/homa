@@ -741,6 +741,15 @@ func (s *Service) UpdateIPAllocation(ctx context.Context, id string, input Updat
 				}
 				return IPAllocation{}, nodeErr
 			}
+			linkedServices, svcErr := s.repo.ListServicesByIPAllocation(ctx, existing.ID)
+			if svcErr != nil {
+				return IPAllocation{}, svcErr
+			}
+			for _, svc := range linkedServices {
+				if svc.NodeID != *candidateNodeID {
+					return IPAllocation{}, fmt.Errorf("%w: IP allocation is linked to service %q on another node", ErrValidation, svc.Name)
+				}
+			}
 		}
 		next.NodeID = candidateNodeID
 	}

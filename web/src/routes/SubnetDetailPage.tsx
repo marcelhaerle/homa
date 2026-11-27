@@ -19,12 +19,14 @@ import {
 import { formatCapacityCount } from "@/lib/ipam";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function SubnetDetailPage() {
   const { subnetId } = useParams({ strict: false }) as { subnetId: string };
+  const searchStr = useRouterState({ select: (state) => state.location.searchStr });
+  const initialSearch = new URLSearchParams(searchStr).get("search") ?? "";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -318,6 +320,7 @@ export function SubnetDetailPage() {
         </div>
         <IPAllocationsTable
           fixedSubnetId={subnet.id}
+          initialSearch={initialSearch}
           onEdit={(alloc) => {
             setEditingAllocation(alloc);
             setPrefilledAddress(undefined);

@@ -15,8 +15,9 @@ import (
 var ErrConflict = errors.New("record already exists")
 
 const (
-	nodeEntityType   = "node"
-	subnetEntityType = "subnet"
+	nodeEntityType    = "node"
+	subnetEntityType  = "subnet"
+	serviceEntityType = "service"
 )
 
 // TagRecord represents a persisted shared tag.
@@ -94,6 +95,16 @@ type InventoryRepository interface {
 	ListIPAllocationsPage(ctx context.Context, filter IPAllocationListFilter) (IPAllocationPageResult, error)
 	UpdateIPAllocation(ctx context.Context, alloc IPAllocationRecord) (IPAllocationRecord, error)
 	DeleteIPAllocation(ctx context.Context, id string) (bool, error)
+
+	CreateService(ctx context.Context, svc ServiceRecord, tagIDs []string) (ServiceRecord, error)
+	GetServiceByID(ctx context.Context, id string) (ServiceRecord, error)
+	ListAllServices(ctx context.Context) ([]ServiceRecord, error)
+	ListServicesByNode(ctx context.Context, nodeID string) ([]ServiceRecord, error)
+	ListServicesByIPAllocation(ctx context.Context, ipAllocationID string) ([]ServiceRecord, error)
+	ListDistinctServiceAppTypes(ctx context.Context) ([]string, error)
+	ListServicesPage(ctx context.Context, filter ServiceListFilter) (ServicePageResult, error)
+	UpdateService(ctx context.Context, svc ServiceRecord, tagIDs []string, replaceTags bool) (ServiceRecord, error)
+	DeleteService(ctx context.Context, id string) (bool, error)
 }
 
 // SQLiteInventoryRepository implements InventoryRepository against SQLite.
@@ -395,6 +406,19 @@ func (r *SQLiteInventoryRepository) DeleteNode(ctx context.Context, id string) (
 	}()
 
 	qtx := r.queries.WithTx(tx)
+	nodeServices, err := qtx.ListServicesByNode(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("list services for node delete: %w", err)
+	}
+	for _, svc := range nodeServices {
+		if err := qtx.DeleteEntityTags(ctx, sqlc.DeleteEntityTagsParams{
+			EntityType: serviceEntityType,
+			EntityID:   svc.ID,
+		}); err != nil {
+			return false, fmt.Errorf("delete cascaded service entity tags: %w", err)
+		}
+	}
+
 	if err := qtx.DeleteEntityTags(ctx, sqlc.DeleteEntityTagsParams{
 		EntityType: nodeEntityType,
 		EntityID:   id,

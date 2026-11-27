@@ -38,17 +38,19 @@ const allocationsTableFeatures = tableFeatures({
 
 interface IPAllocationsTableProps {
   fixedSubnetId?: string;
+  initialSearch?: string;
   subnets?: InventorySubnet[];
   onEdit: (allocation: InventoryIPAllocation) => void;
 }
 
 export function IPAllocationsTable({
   fixedSubnetId,
+  initialSearch = "",
   subnets = [],
   onEdit,
 }: IPAllocationsTableProps) {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [subnetFilter, setSubnetFilter] = useState("");
   const [allocationType, setAllocationType] = useState<"" | AllocationTypeValue>("");
   const [status, setStatus] = useState<"" | AllocationStatusValue>("");
@@ -57,6 +59,13 @@ export function IPAllocationsTable({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [allocToDelete, setAllocToDelete] = useState<InventoryIPAllocation | null>(null);
+
+  useEffect(() => {
+    if (initialSearch) {
+      setSearch(initialSearch);
+      setPage(1);
+    }
+  }, [initialSearch]);
 
   const effectiveSubnetId = fixedSubnetId ?? subnetFilter;
 

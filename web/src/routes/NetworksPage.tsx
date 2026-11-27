@@ -19,7 +19,7 @@ import {
 import { formatCapacityCount } from "@/lib/ipam";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import {
   type ColumnDef,
   rowPaginationFeature,
@@ -52,15 +52,29 @@ const subnetsTableFeatures = tableFeatures({
 
 export function NetworksPage() {
   const queryClient = useQueryClient();
+  const searchStr = useRouterState({ select: (state) => state.location.searchStr });
+  const initialTagId = useMemo(
+    () => new URLSearchParams(searchStr).get("tag_id") ?? "",
+    [searchStr],
+  );
   const [activeTab, setActiveTab] = useState<ViewTab>("subnets");
 
   const [search, setSearch] = useState("");
   const [ipVersion, setIpVersion] = useState<"" | "4" | "6">("");
-  const [tagId, setTagId] = useState("");
+  const [tagId, setTagId] = useState(initialTagId);
   const [sortBy, setSortBy] = useState<SortColumn>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+
+  useEffect(() => {
+    const nextTag = new URLSearchParams(searchStr).get("tag_id");
+    if (nextTag !== null) {
+      setActiveTab("subnets");
+      setTagId(nextTag);
+      setPage(1);
+    }
+  }, [searchStr]);
 
   const [tagsDrawerOpen, setTagsDrawerOpen] = useState(false);
   const [subnetDrawerOpen, setSubnetDrawerOpen] = useState(false);

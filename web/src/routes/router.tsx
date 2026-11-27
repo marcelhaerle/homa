@@ -7,6 +7,8 @@ import { NetworksPage } from "@/routes/NetworksPage";
 import { NodeDetailPage } from "@/routes/NodeDetailPage";
 import { NodesPage } from "@/routes/NodesPage";
 import { OverviewPage } from "@/routes/OverviewPage";
+import { ServiceDetailPage } from "@/routes/ServiceDetailPage";
+import { ServicesPage } from "@/routes/ServicesPage";
 import { SettingsPage } from "@/routes/SettingsPage";
 import { SetupPage } from "@/routes/SetupPage";
 import { SubnetDetailPage } from "@/routes/SubnetDetailPage";
@@ -184,10 +186,26 @@ const subnetDetailRoute = createRoute({
   component: SubnetDetailPage,
 });
 
+const servicesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/services",
+  component: ServicesPage,
+});
+
+const serviceDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/services/$serviceId",
+  component: ServiceDetailPage,
+});
+
 const childPlaceholderRoutes = allNavItems
   .filter(
     (item) =>
-      item.to !== "/" && item.to !== "/settings" && item.to !== "/nodes" && item.to !== "/networks",
+      item.to !== "/" &&
+      item.to !== "/settings" &&
+      item.to !== "/nodes" &&
+      item.to !== "/networks" &&
+      item.to !== "/services",
   )
   .map((item) =>
     createRoute({
@@ -205,6 +223,8 @@ const routeTree = rootRoute.addChildren([
   nodeDetailRoute,
   networksRoute,
   subnetDetailRoute,
+  servicesRoute,
+  serviceDetailRoute,
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);

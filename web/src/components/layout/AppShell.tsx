@@ -1,3 +1,4 @@
+import { GlobalSearchPalette } from "@/components/search/GlobalSearchPalette";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { type AuthUser, logoutSession } from "@/lib/api/client";
@@ -17,7 +18,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/nodes/")) {
@@ -25,6 +26,9 @@ function resolvePageTitle(pathname: string): string {
   }
   if (pathname.startsWith("/networks/")) {
     return "Subnet Detail";
+  }
+  if (pathname.startsWith("/services/")) {
+    return "Service Detail";
   }
   return allNavItems.find((item) => item.to === pathname)?.label ?? "Overview";
 }
@@ -37,11 +41,23 @@ interface AppShellProps {
 export function AppShell({ children, user }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const pageTitle = resolvePageTitle(pathname);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   const logoutMutation = useMutation({
     mutationFn: logoutSession,
@@ -222,14 +238,13 @@ export function AppShell({ children, user }: AppShellProps) {
             <Button
               variant="secondary"
               size="sm"
-              disabled
-              title="Global search arrives with Inventory (Ticket 06)"
+              onClick={() => setSearchOpen(true)}
               aria-label="Search inventory"
-              className="hidden gap-3 text-ink-muted sm:inline-flex"
+              className="gap-3 text-ink-muted"
             >
               <Search size={16} strokeWidth={1.5} />
-              <span>Search</span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⌘K</kbd>
+              <span className="hidden sm:inline">Search</span>
+              <kbd className="hidden font-mono text-[11px] text-ink-subtle sm:inline">⌘K</kbd>
             </Button>
 
             <div className="hidden items-center px-2 md:flex">
@@ -253,6 +268,8 @@ export function AppShell({ children, user }: AppShellProps) {
 
         <main className="flex-1 px-4 py-7 lg:px-8">{children}</main>
       </div>
+
+      <GlobalSearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   );
 }

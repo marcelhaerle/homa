@@ -1,5 +1,6 @@
 import { NodeFormDrawer } from "@/components/inventory/NodeFormDrawer";
 import { IPAllocationFormDrawer } from "@/components/ipam/IPAllocationFormDrawer";
+import { ServiceFormDrawer } from "@/components/services/ServiceFormDrawer";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/ui/markdown";
 import { Modal } from "@/components/ui/modal";
@@ -15,10 +16,16 @@ import {
 } from "@/lib/api/client";
 import { formatNodeType, formatUTCTimestamp, resolveNodeStatus } from "@/lib/inventory";
 import { formatAllocationType, resolveAllocationStatus } from "@/lib/ipam";
+import {
+  formatServiceEndpoint,
+  formatServiceProtocol,
+  resolveServiceLaunchURL,
+  resolveServiceStatus,
+} from "@/lib/services";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function NodeDetailPage() {
@@ -29,6 +36,7 @@ export function NodeDetailPage() {
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
   const [addChildDrawerOpen, setAddChildDrawerOpen] = useState(false);
   const [assignIpDrawerOpen, setAssignIpDrawerOpen] = useState(false);
+  const [addServiceDrawerOpen, setAddServiceDrawerOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const [editingNotes, setEditingNotes] = useState(false);
@@ -96,6 +104,7 @@ export function NodeDetailPage() {
     setEditDrawerOpen(false);
     setAddChildDrawerOpen(false);
     setAssignIpDrawerOpen(false);
+    setAddServiceDrawerOpen(false);
     setDeleteModalOpen(false);
     resetSaveNotes();
     resetDelete();
@@ -138,6 +147,7 @@ export function NodeDetailPage() {
   const children = node.children ?? [];
   const assignedTags = node.tags ?? [];
   const ipAllocations = node.ip_allocations ?? [];
+  const services = node.services ?? [];
   const availableSubnets = subnetsQuery.data?.items ?? [];
 
   const startEditingNotes = () => {
@@ -355,6 +365,92 @@ export function NodeDetailPage() {
       </section>
 
       <section className="space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <h3 className="text-[12px] font-medium uppercase tracking-wider text-ink-subtle">
+            Services ({services.length})
+          </h3>
+          <Button variant="secondary" size="sm" onClick={() => setAddServiceDrawerOpen(true)}>
+            <Plus size={16} strokeWidth={1.5} />
+            <span>Add Service</span>
+          </Button>
+        </div>
+        {services.length === 0 ? (
+          <p className="bg-surface px-4 py-4 text-[13px] text-ink-muted">
+            No services recorded on {node.name}.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead className="sticky top-0 z-10">
+                <tr className="border-b border-hairline bg-surface text-[11px] uppercase tracking-wider text-ink-subtle">
+                  <th className="h-9 px-3 font-medium">Service</th>
+                  <th className="h-9 px-3 font-medium">Endpoint</th>
+                  <th className="h-9 px-3 font-medium">Protocol</th>
+                  <th className="h-9 px-3 font-medium">App Type</th>
+                  <th className="h-9 px-3 font-medium">Status</th>
+                  <th className="h-9 px-3 text-right font-medium">Launch</th>
+                </tr>
+              </thead>
+              <tbody>
+                {services.map((svc) => {
+                  const svcStatus = resolveServiceStatus(svc.status);
+                  const endpoint = formatServiceEndpoint(svc.ip_address, svc.port);
+                  const launchURL = resolveServiceLaunchURL(svc);
+                  return (
+                    <tr
+                      key={svc.id}
+                      className="h-10 border-b border-hairline transition-colors duration-150 hover:bg-surface"
+                    >
+                      <td className="px-3">
+                        <Link
+                          to="/services/$serviceId"
+                          params={{ serviceId: svc.id }}
+                          className="font-medium text-ink transition-colors duration-150 hover:text-accent"
+                        >
+                          {svc.name}
+                        </Link>
+                      </td>
+                      <td className="px-3 font-mono text-[12px] tabular-nums text-ink">
+                        {endpoint || <span className="text-ink-subtle">—</span>}
+                      </td>
+                      <td className="px-3">
+                        <span className="bg-surface px-2 py-0.5 font-mono text-[11px] uppercase text-ink-muted">
+                          {formatServiceProtocol(svc.protocol)}
+                        </span>
+                      </td>
+                      <td className="px-3 font-mono text-[12px] text-ink-muted">
+                        {svc.app_type || <span className="text-ink-subtle">—</span>}
+                      </td>
+                      <td className="px-3">
+                        <StatusIndicator tone={svcStatus.tone} label={svcStatus.label} />
+                      </td>
+                      <td className="px-3 text-right">
+                        {launchURL ? (
+                          <a
+                            href={launchURL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${svc.name}`}
+                            title={launchURL}
+                            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-accent transition-colors duration-150 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                          >
+                            <span>Open</span>
+                            <ExternalLink size={16} strokeWidth={1.5} />
+                          </a>
+                        ) : (
+                          <span className="text-ink-subtle">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
         <h3 className="text-[12px] font-medium uppercase tracking-wider text-ink-subtle">
           Child Nodes ({children.length})
         </h3>
@@ -520,6 +616,14 @@ export function NodeDetailPage() {
         defaultNodeId={node.id}
         treeRoots={treeQuery.data ?? []}
         onClose={() => setAssignIpDrawerOpen(false)}
+      />
+
+      <ServiceFormDrawer
+        open={addServiceDrawerOpen}
+        defaultNodeId={node.id}
+        treeRoots={treeQuery.data ?? []}
+        tags={tagsQuery.data ?? []}
+        onClose={() => setAddServiceDrawerOpen(false)}
       />
 
       <Modal

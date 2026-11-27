@@ -80,6 +80,8 @@ func NewServer(deps Dependencies) *Server {
 	registerAuthRoutes(humaAPI, deps.Auth)
 	registerInventoryRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerIPAMRoutes(humaAPI, deps.Auth, deps.Inventory)
+	registerServiceRoutes(humaAPI, deps.Auth, deps.Inventory)
+	registerSearchRoutes(humaAPI, deps.Auth, deps.Inventory)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,9 @@ export type InventoryNodeTreeItem = components["schemas"]["NodeTreeItem"];
 export type InventorySubnet = components["schemas"]["Subnet"];
 export type InventoryIPAllocation = components["schemas"]["IPAllocation"];
 export type NodeIPAllocation = components["schemas"]["NodeIPAllocation"];
+export type InventoryService = components["schemas"]["HostedService"];
+export type NodeService = components["schemas"]["NodeService"];
+export type GlobalSearchResult = components["schemas"]["GlobalSearchResult"];
 
 export const defaultUser: AuthUser = {
   id: "user-1",
@@ -82,6 +85,28 @@ export const handlers = [
       page: 1,
       page_size: 25,
       total_pages: 0,
+    });
+  }),
+  http.get("/api/v1/services", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+      app_types: [],
+    });
+  }),
+  http.get("/api/v1/search", ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json({
+      query: url.searchParams.get("q") ?? "",
+      total: 0,
+      nodes: [],
+      subnets: [],
+      ip_allocations: [],
+      services: [],
+      tags: [],
     });
   }),
 ];

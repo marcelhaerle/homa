@@ -41,6 +41,20 @@ export type UpdateIPAllocationPayload = Omit<
 export type ListIPAllocationsQuery = NonNullable<
   paths["/api/v1/ip-allocations"]["get"]["parameters"]["query"]
 >;
+export type InventoryService = components["schemas"]["HostedService"];
+export type NodeService = components["schemas"]["NodeService"];
+export type ServiceListResult = components["schemas"]["ServiceListResult"];
+export type CreateServicePayload = Omit<components["schemas"]["CreateServiceBody"], "$schema">;
+export type UpdateServicePayload = Omit<components["schemas"]["UpdateServiceBody"], "$schema">;
+export type ListServicesQuery = NonNullable<
+  paths["/api/v1/services"]["get"]["parameters"]["query"]
+>;
+export type GlobalSearchResult = components["schemas"]["GlobalSearchResult"];
+export type SearchNodeHit = components["schemas"]["SearchNodeHit"];
+export type SearchSubnetHit = components["schemas"]["SearchSubnetHit"];
+export type SearchIPAllocationHit = components["schemas"]["SearchIPAllocationHit"];
+export type SearchServiceHit = components["schemas"]["SearchServiceHit"];
+export type SearchTagHit = components["schemas"]["SearchTagHit"];
 
 export const apiClient = createClient<paths>({
   baseUrl:
@@ -360,4 +374,65 @@ export async function deleteIPAllocation(id: string): Promise<void> {
   if (error) {
     throw new Error(extractErrorMessage(error, "Failed to delete IP allocation"));
   }
+}
+
+export async function listServices(query: ListServicesQuery = {}): Promise<ServiceListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/services", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load services"));
+  }
+  return data;
+}
+
+export async function getServiceDetail(id: string): Promise<InventoryService> {
+  const { data, error } = await apiClient.GET("/api/v1/services/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load service details"));
+  }
+  return data;
+}
+
+export async function createService(payload: CreateServicePayload): Promise<InventoryService> {
+  const { data, error } = await apiClient.POST("/api/v1/services", { body: payload });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create service"));
+  }
+  return data;
+}
+
+export async function updateService(
+  id: string,
+  payload: UpdateServicePayload,
+): Promise<InventoryService> {
+  const { data, error } = await apiClient.PATCH("/api/v1/services/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update service"));
+  }
+  return data;
+}
+
+export async function deleteService(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/services/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete service"));
+  }
+}
+
+export async function globalSearch(q: string, limit = 5): Promise<GlobalSearchResult> {
+  const { data, error } = await apiClient.GET("/api/v1/search", {
+    params: { query: { q, limit } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Search failed"));
+  }
+  return data;
 }
