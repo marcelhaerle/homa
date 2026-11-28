@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +18,7 @@ import (
 	"homa/internal/automation"
 	"homa/internal/db"
 	"homa/internal/inventory"
+	"homa/internal/jobs"
 	"homa/internal/secrets"
 	"homa/internal/system"
 	"homa/web"
@@ -42,6 +44,7 @@ func run() error {
 			Auth:       auth.NewService(nil),
 			Inventory:  inventory.NewService(nil),
 			Automation: automation.NewService(nil, secrets.NewVault(""), automation.DefaultRegistry(nil)),
+			Jobs:       jobs.NewRunner(nil, jobs.Options{}),
 		})
 		specBytes, err := srv.OpenAPIJSON()
 		if err != nil {
@@ -86,11 +89,19 @@ func run() error {
 	}
 	autoRepo := db.NewSQLiteAutomationRepository(conn)
 	autoSvc := automation.NewService(autoRepo, vault, automation.DefaultRegistry(nil))
+	jobRepo := db.NewSQLiteJobRepository(conn)
+	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{})
+	if err := jobRunner.Start(ctx); err != nil {
+		return fmt.Errorf("start background job runner: %w", err)
+	}
+	defer jobRunner.Stop()
+
 	srv := api.NewServer(api.Dependencies{
 		System:     systemSvc,
 		Auth:       authSvc,
 		Inventory:  invSvc,
 		Automation: autoSvc,
+		Jobs:       jobRunner,
 		StaticFS:   distFS,
 	})
 
@@ -98,6 +109,7 @@ func run() error {
 		Addr:              addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
 	errCh := make(chan error, 1)
@@ -114,6 +126,7 @@ func run() error {
 		return listenErr
 	case <-ctx.Done():
 		slog.Info("shutting down homa")
+		jobRunner.Broker().Close()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return httpServer.Shutdown(shutdownCtx)

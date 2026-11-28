@@ -416,6 +416,118 @@ export interface paths {
         patch: operations["update-ip-allocation"];
         trace?: never;
     };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List job runs
+         * @description Returns paginated, filtered, sorted background job audit history.
+         */
+        get: operations["list-jobs"];
+        put?: never;
+        /**
+         * Enqueue a background job
+         * @description Persists a queued job run attributed to the current operator and dispatches it to the in-process worker pool.
+         */
+        post: operations["enqueue-job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get active jobs summary
+         * @description Returns counts and summaries of currently queued and running background jobs.
+         */
+        get: operations["get-active-jobs-summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recurring job schedules
+         * @description Returns all SQLite-backed cron schedules evaluated by the in-process scheduler.
+         */
+        get: operations["list-job-schedules"];
+        put?: never;
+        /**
+         * Create recurring job schedule
+         * @description Creates a SQLite-backed 5-field cron schedule with overlap protection by target_key.
+         */
+        post: operations["create-job-schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete recurring job schedule
+         * @description Permanently removes a recurring cron schedule.
+         */
+        delete: operations["delete-job-schedule"];
+        options?: never;
+        head?: never;
+        /**
+         * Update recurring job schedule
+         * @description Updates cron expression, enabled state, target key, or payload for a schedule.
+         */
+        patch: operations["update-job-schedule"];
+        trace?: never;
+    };
+    "/api/v1/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get job run detail and logs
+         * @description Returns job run audit metadata along with persisted structured log lines.
+         */
+        get: operations["get-job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes": {
         parameters: {
             query?: never;
@@ -788,6 +900,26 @@ export interface components {
             /** @description Non-secret identifying prefix */
             token_prefix: string;
         };
+        ActiveJobsSummary: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ActiveJobsSummary.json
+             */
+            readonly $schema?: string;
+            /** @description Currently active queued or running jobs */
+            active_runs: components["schemas"]["JobRun"][] | null;
+            /**
+             * Format: int64
+             * @description Number of queued jobs waiting for a worker
+             */
+            queued: number;
+            /**
+             * Format: int64
+             * @description Number of actively running jobs
+             */
+            running: number;
+        };
         AuthSessionResponse: {
             /**
              * Format: uri
@@ -998,6 +1130,28 @@ export interface components {
             status?: "active" | "reserved" | "deprecated" | "offline";
             /** @description Parent subnet ID */
             subnet_id: string;
+        };
+        CreateJobScheduleBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateJobScheduleBody.json
+             */
+            readonly $schema?: string;
+            /** @description Standard 5-field cron expression (minute hour dom month dow) */
+            cron_expr: string;
+            /** @description Whether schedule evaluation is enabled (defaults to true) */
+            enabled?: boolean;
+            /** @description Job type triggered by this schedule */
+            job_type: string;
+            /** @description Unique human-readable schedule name */
+            name: string;
+            /** @description Optional JSON payload passed to scheduled job runs */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** @description Deduplication key preventing overlapping executions for the same target/profile */
+            target_key: string;
         };
         CreateNodeBody: {
             /**
@@ -1326,6 +1480,30 @@ export interface components {
             /** @description Database readiness status */
             status: string;
         };
+        EnqueueJobBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/EnqueueJobBody.json
+             */
+            readonly $schema?: string;
+            /** @description Allow queuing even if an active run exists for dedupe_key */
+            allow_overlap?: boolean;
+            /** @description Optional deduplication key preventing overlapping runs */
+            dedupe_key?: string;
+            /** @description Registered job type to execute */
+            job_type: string;
+            /** @description Optional JSON payload passed to the job handler */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** @description Optional target entity ID */
+            target_id?: string;
+            /** @description Human-readable target or profile label */
+            target_name?: string;
+            /** @description Optional target entity type */
+            target_type?: string;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -1596,6 +1774,187 @@ export interface components {
             /** @description Operational status */
             status: string;
         };
+        JobLogEntry: {
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the log entry was emitted
+             */
+            created_at: string;
+            /** @description Optional structured metadata */
+            fields?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: int64
+             * @description Monotonic log sequence identifier
+             */
+            id: number;
+            /** @description Severity level (debug, info, warn, error) */
+            level: string;
+            /** @description Human-readable log message */
+            message: string;
+            /** @description Parent job run identifier */
+            run_id: string;
+        };
+        JobRun: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/JobRun.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Failure or interruption summary when status is failed/interrupted */
+            error_message?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when execution ended
+             */
+            finished_at?: string;
+            /** @description Unique job run identifier */
+            id: string;
+            /** @description Registered job type (e.g. automation_plan, automation_apply, network_scan, target_connectivity_check) */
+            job_type: string;
+            /**
+             * Format: int64
+             * @description Completed progress units
+             */
+            progress_completed: number;
+            /**
+             * Format: int64
+             * @description Total expected progress units (0 if indeterminate)
+             */
+            progress_total: number;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the run was queued
+             */
+            queued_at: string;
+            /** @description Schedule ID when triggered by cron scheduler */
+            schedule_id?: string;
+            /** @description Schedule name when triggered by cron scheduler */
+            schedule_name?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when execution began
+             */
+            started_at?: string;
+            /** @description Lifecycle status (queued, running, succeeded, failed, interrupted) */
+            status: string;
+            /** @description Structured execution summary emitted upon completion */
+            summary?: {
+                [key: string]: unknown;
+            };
+            /** @description Optional target entity ID */
+            target_id?: string;
+            /** @description Human-readable target or profile name */
+            target_name?: string;
+            /** @description Optional target entity category (e.g. automation_target, scan_profile) */
+            target_type?: string;
+            /** @description How this run was initiated (manual, schedule, auto_sync, system) */
+            trigger_source: string;
+            /** @description Display name of triggering user or actor */
+            triggered_by_name?: string;
+            /** @description User ID who triggered the run, when manual */
+            triggered_by_user_id?: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        JobRunDetail: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/JobRunDetail.json
+             */
+            readonly $schema?: string;
+            /** @description Persisted structured log entries ordered oldest-first */
+            logs: components["schemas"]["JobLogEntry"][] | null;
+            /** @description Job run metadata and status */
+            run: components["schemas"]["JobRun"];
+        };
+        JobRunListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/JobRunListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Job runs on the requested page */
+            items: components["schemas"]["JobRun"][] | null;
+            /** @description Distinct job types present in history and registered handlers */
+            job_types: string[] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Number of runs per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total matching runs across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of pages
+             */
+            total_pages: number;
+        };
+        JobSchedule: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/JobSchedule.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Standard 5-field cron expression (minute hour dom month dow) */
+            cron_expr: string;
+            /** @description Whether this schedule is actively evaluated */
+            enabled: boolean;
+            /** @description Unique schedule identifier */
+            id: string;
+            /** @description Registered job type executed by this schedule */
+            job_type: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of most recent scheduled dispatch
+             */
+            last_run_at?: string;
+            /** @description Human-readable unique schedule name */
+            name: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of next scheduled evaluation
+             */
+            next_run_at?: string;
+            /** @description JSON payload delivered to the job handler */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** @description Deduplication key preventing overlapping runs for the same target/profile */
+            target_key: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
         LinkedDNSRecord: {
             /** @description Fully qualified domain name */
             fqdn: string;
@@ -1649,6 +2008,16 @@ export interface components {
             readonly $schema?: string;
             /** @description API tokens belonging to the authenticated user */
             tokens: components["schemas"]["APIToken"][] | null;
+        };
+        ListJobSchedulesResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ListJobSchedulesResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Configured recurring cron schedules */
+            schedules: components["schemas"]["JobSchedule"][] | null;
         };
         ListTagsResponse: {
             /**
@@ -2583,6 +2952,28 @@ export interface components {
              * @enum {string}
              */
             status?: "active" | "reserved" | "deprecated" | "offline";
+        };
+        UpdateJobScheduleBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateJobScheduleBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated 5-field cron expression */
+            cron_expr?: string;
+            /** @description Updated enabled state */
+            enabled?: boolean;
+            /** @description Updated job type */
+            job_type?: string;
+            /** @description Updated schedule name */
+            name?: string;
+            /** @description Updated JSON payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** @description Updated deduplication key */
+            target_key?: string;
         };
         UpdateNodeBody: {
             /**
@@ -3791,6 +4182,279 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IPAllocation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-jobs": {
+        parameters: {
+            query?: {
+                /** @description Filter runs by job type */
+                job_type?: string;
+                /** @description Filter runs by lifecycle status */
+                status?: "" | "queued" | "running" | "succeeded" | "failed" | "interrupted";
+                /** @description Filter runs by trigger source */
+                trigger_source?: "" | "manual" | "schedule" | "auto_sync" | "system";
+                /** @description Filter runs by target or profile ID */
+                target_id?: string;
+                /** @description Case-insensitive search across run ID, type, target, actor, schedule, or error */
+                search?: string;
+                /** @description Column to sort by */
+                sort_by?: "created_at" | "started_at" | "finished_at" | "status" | "job_type";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "enqueue-job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnqueueJobBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-active-jobs-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveJobsSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-job-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListJobSchedulesResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-job-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateJobScheduleBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobSchedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-job-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Schedule ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-job-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Schedule ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateJobScheduleBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobSchedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-job": {
+        parameters: {
+            query?: {
+                /** @description Optional log sequence ID cursor to fetch only newer log lines */
+                after_log_id?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Job Run ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunDetail"];
                 };
             };
             /** @description Error */

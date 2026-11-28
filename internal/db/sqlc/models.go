@@ -85,6 +85,54 @@ type IpAllocation struct {
 	UpdatedAt      string         `json:"updated_at"`
 }
 
+type JobLog struct {
+	ID         int64  `json:"id"`
+	RunID      string `json:"run_id"`
+	Level      string `json:"level"`
+	Message    string `json:"message"`
+	FieldsJson string `json:"fields_json"`
+	CreatedAt  string `json:"created_at"`
+}
+
+type JobRun struct {
+	ID                string         `json:"id"`
+	JobType           string         `json:"job_type"`
+	Status            string         `json:"status"`
+	TargetType        string         `json:"target_type"`
+	TargetID          sql.NullString `json:"target_id"`
+	TargetName        string         `json:"target_name"`
+	DedupeKey         string         `json:"dedupe_key"`
+	TriggerSource     string         `json:"trigger_source"`
+	TriggeredByUserID sql.NullString `json:"triggered_by_user_id"`
+	TriggeredByName   string         `json:"triggered_by_name"`
+	ScheduleID        sql.NullString `json:"schedule_id"`
+	ScheduleName      string         `json:"schedule_name"`
+	PayloadJson       string         `json:"payload_json"`
+	SummaryJson       string         `json:"summary_json"`
+	ErrorMessage      string         `json:"error_message"`
+	ProgressCompleted int64          `json:"progress_completed"`
+	ProgressTotal     int64          `json:"progress_total"`
+	QueuedAt          string         `json:"queued_at"`
+	StartedAt         sql.NullString `json:"started_at"`
+	FinishedAt        sql.NullString `json:"finished_at"`
+	CreatedAt         string         `json:"created_at"`
+	UpdatedAt         string         `json:"updated_at"`
+}
+
+type JobSchedule struct {
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	JobType     string         `json:"job_type"`
+	TargetKey   string         `json:"target_key"`
+	CronExpr    string         `json:"cron_expr"`
+	PayloadJson string         `json:"payload_json"`
+	Enabled     int64          `json:"enabled"`
+	LastRunAt   sql.NullString `json:"last_run_at"`
+	NextRunAt   sql.NullString `json:"next_run_at"`
+	CreatedAt   string         `json:"created_at"`
+	UpdatedAt   string         `json:"updated_at"`
+}
+
 type Node struct {
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`

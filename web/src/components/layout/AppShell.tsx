@@ -1,11 +1,11 @@
 import { GlobalSearchPalette } from "@/components/search/GlobalSearchPalette";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
-import { type AuthUser, logoutSession } from "@/lib/api/client";
+import { type AuthUser, getActiveJobsSummary, logoutSession } from "@/lib/api/client";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { allNavItems, navGroups } from "@/routes/nav";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -64,6 +64,16 @@ export function AppShell({ children, user }: AppShellProps) {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  const activeJobsQuery = useQuery({
+    queryKey: ["jobs", "active"],
+    queryFn: getActiveJobsSummary,
+    retry: false,
+    refetchInterval: 15000,
+  });
+
+  const runningCount = activeJobsQuery.data?.running ?? 0;
+  const queuedCount = activeJobsQuery.data?.queued ?? 0;
 
   const logoutMutation = useMutation({
     mutationFn: logoutSession,
@@ -253,9 +263,30 @@ export function AppShell({ children, user }: AppShellProps) {
               <kbd className="hidden font-mono text-[11px] text-ink-subtle sm:inline">⌘K</kbd>
             </Button>
 
-            <div className="hidden items-center px-2 md:flex">
-              <StatusIndicator tone="neutral" label="Idle" className="text-[12px] text-ink-muted" />
-            </div>
+            <Link
+              to="/jobs"
+              className="hidden items-center px-2 py-1 transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent md:flex"
+            >
+              {runningCount > 0 ? (
+                <StatusIndicator
+                  tone="warn"
+                  label={`${runningCount} running`}
+                  className="text-[12px] text-ink"
+                />
+              ) : queuedCount > 0 ? (
+                <StatusIndicator
+                  tone="warn"
+                  label={`${queuedCount} queued`}
+                  className="text-[12px] text-ink-muted"
+                />
+              ) : (
+                <StatusIndicator
+                  tone="neutral"
+                  label="Idle"
+                  className="text-[12px] text-ink-muted"
+                />
+              )}
+            </Link>
 
             <Button
               variant="ghost"

@@ -6,6 +6,7 @@ import { AutomationTargetsPage } from "@/routes/AutomationTargetsPage";
 import { DNSPage } from "@/routes/DNSPage";
 import { DNSZoneDetailPage } from "@/routes/DNSZoneDetailPage";
 import { IPAllocationDetailPage } from "@/routes/IPAllocationDetailPage";
+import { JobsPage } from "@/routes/JobsPage";
 import { LoginPage } from "@/routes/LoginPage";
 import { NetworksPage } from "@/routes/NetworksPage";
 import { NodeDetailPage } from "@/routes/NodeDetailPage";
@@ -233,6 +234,12 @@ const targetsRoute = createRoute({
   component: AutomationTargetsPage,
 });
 
+const jobsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/jobs",
+  component: JobsPage,
+});
+
 const childPlaceholderRoutes = allNavItems
   .filter(
     (item) =>
@@ -243,7 +250,8 @@ const childPlaceholderRoutes = allNavItems
       item.to !== "/services" &&
       item.to !== "/dns" &&
       item.to !== "/proxy-routes" &&
-      item.to !== "/targets",
+      item.to !== "/targets" &&
+      item.to !== "/jobs",
   )
   .map((item) =>
     createRoute({
@@ -268,6 +276,7 @@ const routeTree = rootRoute.addChildren([
   dnsZoneDetailRoute,
   proxyRoutesRoute,
   targetsRoute,
+  jobsRoute,
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);

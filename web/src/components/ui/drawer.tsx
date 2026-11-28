@@ -6,11 +6,12 @@ interface DrawerProps {
   open: boolean;
   title: string;
   description?: string;
+  size?: "md" | "lg";
   onClose: () => void;
   children: ReactNode;
 }
 
-export function Drawer({ open, title, description, onClose, children }: DrawerProps) {
+export function Drawer({ open, title, description, size = "md", onClose, children }: DrawerProps) {
   const titleId = useId();
   const descriptionId = useId();
 
@@ -44,7 +45,9 @@ export function Drawer({ open, title, description, onClose, children }: DrawerPr
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className="relative z-10 m-0 flex h-full w-full max-w-lg flex-col border-l border-hairline bg-elevated p-0 text-ink"
+        className={`relative z-10 m-0 flex h-full w-full flex-col border-l border-hairline bg-elevated p-0 text-ink ${
+          size === "lg" ? "max-w-2xl" : "max-w-lg"
+        }`}
       >
         <div className="flex items-start justify-between gap-4 border-b border-hairline px-6 py-5">
           <div className="space-y-1">

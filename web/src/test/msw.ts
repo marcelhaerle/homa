@@ -25,6 +25,10 @@ export type AutomationProvider = components["schemas"]["ProviderDescriptor"];
 export type AutomationProvidersResponse = components["schemas"]["ProvidersResponse"];
 export type AutomationTarget = components["schemas"]["Target"];
 export type ConnectionTestResult = components["schemas"]["ConnectionTestResult"];
+export type JobRun = components["schemas"]["JobRun"];
+export type JobLogEntry = components["schemas"]["JobLogEntry"];
+export type JobRunDetail = components["schemas"]["JobRunDetail"];
+export type ActiveJobsSummary = components["schemas"]["ActiveJobsSummary"];
 
 export const defaultAutomationProvidersResponse: AutomationProvidersResponse = {
   vault_configured: true,
@@ -311,6 +315,26 @@ export const handlers = [
       page_size: 25,
       total_pages: 0,
     });
+  }),
+  http.get("/api/v1/jobs", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+      job_types: [],
+    });
+  }),
+  http.get("/api/v1/jobs/active", () => {
+    return HttpResponse.json({
+      running: 0,
+      queued: 0,
+      active_runs: [],
+    });
+  }),
+  http.get("/api/v1/jobs/schedules", () => {
+    return HttpResponse.json({ schedules: [] });
   }),
   http.get("/api/v1/search", ({ request }) => {
     const url = new URL(request.url);

@@ -105,6 +105,22 @@ export type ListAutomationTargetsQuery = NonNullable<
   paths["/api/v1/automation/targets"]["get"]["parameters"]["query"]
 >;
 export type ConnectionTestResult = components["schemas"]["ConnectionTestResult"];
+export type JobRun = components["schemas"]["JobRun"];
+export type JobLogEntry = components["schemas"]["JobLogEntry"];
+export type JobRunDetail = components["schemas"]["JobRunDetail"];
+export type JobRunListResult = components["schemas"]["JobRunListResult"];
+export type ActiveJobsSummary = components["schemas"]["ActiveJobsSummary"];
+export type JobSchedule = components["schemas"]["JobSchedule"];
+export type ListJobsQuery = NonNullable<paths["/api/v1/jobs"]["get"]["parameters"]["query"]>;
+export type EnqueueJobPayload = Omit<components["schemas"]["EnqueueJobBody"], "$schema">;
+export type CreateJobSchedulePayload = Omit<
+  components["schemas"]["CreateJobScheduleBody"],
+  "$schema"
+>;
+export type UpdateJobSchedulePayload = Omit<
+  components["schemas"]["UpdateJobScheduleBody"],
+  "$schema"
+>;
 
 export const apiClient = createClient<paths>({
   baseUrl:
@@ -721,4 +737,86 @@ export async function testAutomationTargetConnection(id: string): Promise<Connec
     throw new Error(extractErrorMessage(error, "Failed to test automation target connection"));
   }
   return data;
+}
+
+export async function listJobs(query: ListJobsQuery = {}): Promise<JobRunListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/jobs", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load job history"));
+  }
+  return data;
+}
+
+export async function getActiveJobsSummary(): Promise<ActiveJobsSummary> {
+  const { data, error } = await apiClient.GET("/api/v1/jobs/active");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load active jobs summary"));
+  }
+  return data;
+}
+
+export async function getJobDetail(id: string, afterLogId?: number): Promise<JobRunDetail> {
+  const { data, error } = await apiClient.GET("/api/v1/jobs/{id}", {
+    params: {
+      path: { id },
+      query: afterLogId ? { after_log_id: afterLogId } : undefined,
+    },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load job run details"));
+  }
+  return data;
+}
+
+export async function enqueueJob(payload: EnqueueJobPayload): Promise<JobRun> {
+  const { data, error } = await apiClient.POST("/api/v1/jobs", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to enqueue job"));
+  }
+  return data;
+}
+
+export async function listJobSchedules(): Promise<JobSchedule[]> {
+  const { data, error } = await apiClient.GET("/api/v1/jobs/schedules");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load job schedules"));
+  }
+  return data.schedules ?? [];
+}
+
+export async function createJobSchedule(payload: CreateJobSchedulePayload): Promise<JobSchedule> {
+  const { data, error } = await apiClient.POST("/api/v1/jobs/schedules", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create job schedule"));
+  }
+  return data;
+}
+
+export async function updateJobSchedule(
+  id: string,
+  payload: UpdateJobSchedulePayload,
+): Promise<JobSchedule> {
+  const { data, error } = await apiClient.PATCH("/api/v1/jobs/schedules/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update job schedule"));
+  }
+  return data;
+}
+
+export async function deleteJobSchedule(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/jobs/schedules/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete job schedule"));
+  }
 }

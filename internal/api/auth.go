@@ -179,56 +179,56 @@ func protectedSecurity(scope string) []map[string][]string {
 	}
 }
 
+func authenticateHTTPRequest(ctx context.Context, authSvc *auth.Service, r *http.Request, requiredScope string) (auth.Principal, int, string) {
+	if r == nil || authSvc == nil {
+		return auth.Principal{}, http.StatusUnauthorized, "authentication required"
+	}
+
+	var (
+		principal auth.Principal
+		err       error
+	)
+
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if authHeader != "" {
+		scheme, rawSecret, ok := strings.Cut(authHeader, " ")
+		if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(rawSecret) == "" {
+			return auth.Principal{}, http.StatusUnauthorized, "invalid bearer authorization header"
+		}
+		meta := getRequestMeta(ctx)
+		principal, err = authSvc.AuthenticateBearerToken(ctx, strings.TrimSpace(rawSecret), meta.remoteIP)
+		if err != nil {
+			return auth.Principal{}, http.StatusUnauthorized, "invalid or revoked API token"
+		}
+	} else {
+		cookie, cookieErr := r.Cookie(auth.SessionCookieName)
+		if cookieErr != nil || strings.TrimSpace(cookie.Value) == "" {
+			return auth.Principal{}, http.StatusUnauthorized, "authentication required"
+		}
+
+		principal, err = authSvc.AuthenticateSession(ctx, cookie.Value)
+		if err != nil {
+			return auth.Principal{}, http.StatusUnauthorized, "authentication required"
+		}
+	}
+
+	if !principal.HasScope(requiredScope) {
+		return auth.Principal{}, http.StatusForbidden, "insufficient token scope"
+	}
+	return principal, http.StatusOK, ""
+}
+
 func requireAuthMiddleware(humaAPI huma.API, authSvc *auth.Service, requiredScope string) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		writeUnauthorized := func(msg string) {
-			ctx.SetHeader("WWW-Authenticate", `Bearer realm="Homa"`)
-			_ = huma.WriteErr(humaAPI, ctx, http.StatusUnauthorized, msg)
-		}
-
 		r, _ := humachi.Unwrap(ctx)
-		if r == nil {
-			writeUnauthorized("authentication required")
+		principal, status, msg := authenticateHTTPRequest(ctx.Context(), authSvc, r, requiredScope)
+		if status != http.StatusOK {
+			if status == http.StatusUnauthorized {
+				ctx.SetHeader("WWW-Authenticate", `Bearer realm="Homa"`)
+			}
+			_ = huma.WriteErr(humaAPI, ctx, status, msg)
 			return
 		}
-
-		var (
-			principal auth.Principal
-			err       error
-		)
-
-		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-		if authHeader != "" {
-			scheme, rawSecret, ok := strings.Cut(authHeader, " ")
-			if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(rawSecret) == "" {
-				writeUnauthorized("invalid bearer authorization header")
-				return
-			}
-			meta := getRequestMeta(ctx.Context())
-			principal, err = authSvc.AuthenticateBearerToken(ctx.Context(), strings.TrimSpace(rawSecret), meta.remoteIP)
-			if err != nil {
-				writeUnauthorized("invalid or revoked API token")
-				return
-			}
-		} else {
-			cookie, cookieErr := r.Cookie(auth.SessionCookieName)
-			if cookieErr != nil || strings.TrimSpace(cookie.Value) == "" {
-				writeUnauthorized("authentication required")
-				return
-			}
-
-			principal, err = authSvc.AuthenticateSession(ctx.Context(), cookie.Value)
-			if err != nil {
-				writeUnauthorized("authentication required")
-				return
-			}
-		}
-
-		if !principal.HasScope(requiredScope) {
-			_ = huma.WriteErr(humaAPI, ctx, http.StatusForbidden, "insufficient token scope")
-			return
-		}
-
 		next(huma.WithValue(ctx, principalKey{}, principal))
 	}
 }

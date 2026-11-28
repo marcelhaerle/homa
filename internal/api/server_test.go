@@ -15,6 +15,7 @@ import (
 	"homa/internal/automation"
 	"homa/internal/db"
 	"homa/internal/inventory"
+	"homa/internal/jobs"
 	"homa/internal/secrets"
 	"homa/internal/system"
 )
@@ -41,6 +42,8 @@ func newTestHandler(t *testing.T) http.Handler {
 	invSvc := inventory.NewService(invRepo)
 	autoRepo := db.NewSQLiteAutomationRepository(conn)
 	autoSvc := automation.NewService(autoRepo, secrets.NewVault(""), automation.DefaultRegistry(nil))
+	jobRepo := db.NewSQLiteJobRepository(conn)
+	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{WorkerCount: 1, SchedulerInterval: time.Hour})
 
 	staticFS := fstest.MapFS{
 		"index.html":    &fstest.MapFile{Data: []byte("<!doctype html><html><body>Homa App</body></html>")},
@@ -52,6 +55,7 @@ func newTestHandler(t *testing.T) http.Handler {
 		Auth:       authSvc,
 		Inventory:  invSvc,
 		Automation: autoSvc,
+		Jobs:       jobRunner,
 		StaticFS:   staticFS,
 	}).Handler()
 }
