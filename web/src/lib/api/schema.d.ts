@@ -148,6 +148,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automation/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List compiled-in automation providers
+         * @description Returns descriptors for all compiled-in automation providers along with secrets vault readiness.
+         */
+        get: operations["list-automation-providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List automation targets
+         * @description Returns a filtered, sorted, paginated list of automation targets with write-only masked credential metadata.
+         */
+        get: operations["list-automation-targets"];
+        put?: never;
+        /**
+         * Create automation target
+         * @description Creates a new automation target, encrypting supplied credentials at rest in SQLite using AES-256-GCM.
+         */
+        post: operations["create-automation-target"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/targets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get automation target
+         * @description Returns an automation target configuration with write-only masked secret statuses.
+         */
+        get: operations["get-automation-target"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete automation target
+         * @description Deletes an automation target and permanently removes all associated encrypted credentials.
+         */
+        delete: operations["delete-automation-target"];
+        options?: never;
+        head?: never;
+        /**
+         * Update automation target
+         * @description Updates target configuration, enabled state, or Auto-Sync without re-entering stored credentials, or rotates/clears specific secrets.
+         */
+        patch: operations["update-automation-target"];
+        trace?: never;
+    };
+    "/api/v1/automation/targets/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test automation target connection
+         * @description Runs a non-mutating reachability and authentication check against the configured automation target.
+         */
+        post: operations["test-automation-target"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dns/records": {
         parameters: {
             query?: never;
@@ -723,6 +815,52 @@ export interface components {
             /** @description Administrator password (minimum 8 characters) */
             password: string;
         };
+        ConfigFieldSchema: {
+            /** @description Default value if omitted */
+            default_value?: string;
+            /** @description Optional delivery mode filter when this field applies */
+            delivery_mode?: string;
+            /** @description Helper text explaining the field */
+            description?: string;
+            /** @description JSON configuration key */
+            key: string;
+            /** @description Display label shown in the UI */
+            label: string;
+            /** @description Allowed values for select fields */
+            options?: components["schemas"]["FieldOption"][] | null;
+            /** @description Example placeholder value */
+            placeholder?: string;
+            /** @description Whether the field is required */
+            required: boolean;
+            /** @description Field input type (string, url, number, boolean, select) */
+            type: string;
+        };
+        ConnectionTestResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ConnectionTestResult.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the check completed
+             */
+            checked_at: string;
+            /** @description Optional diagnostic metadata (never includes secrets) */
+            details?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Round-trip duration in milliseconds
+             */
+            latency_ms: number;
+            /** @description Human-readable reachability or authentication feedback */
+            message: string;
+            /** @description Whether connectivity and authentication succeeded */
+            ok: boolean;
+        };
         Cookie: {
             Domain: string;
             /** Format: date-time */
@@ -753,6 +891,32 @@ export interface components {
             name: string;
             /** @description Permission scopes (read, write, automation, admin) */
             scopes: string[] | null;
+        };
+        CreateAutomationTargetBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateAutomationTargetBody.json
+             */
+            readonly $schema?: string;
+            /** @description Whether inventory updates automatically Plan & Apply to this target (defaults to false) */
+            auto_sync?: boolean;
+            /** @description Provider-specific non-secret configuration */
+            config: {
+                [key: string]: unknown;
+            };
+            /** @description Whether this target is enabled (defaults to true) */
+            enabled?: boolean;
+            /** @description Unique target name (e.g. technitium-primary, caddy-edge) */
+            name: string;
+            /** @description Optional Markdown notes */
+            notes?: string;
+            /** @description Compiled-in automation provider type (e.g. technitium_dns, caddy) */
+            provider_type: string;
+            /** @description Write-only provider credentials encrypted at rest with AES-256-GCM */
+            secrets?: {
+                [key: string]: string;
+            };
         };
         CreateDNSRecordBody: {
             /**
@@ -1208,6 +1372,12 @@ export interface components {
              * @example https://example.com/errors/example
              */
             type: string;
+        };
+        FieldOption: {
+            /** @description Human-readable option label */
+            label: string;
+            /** @description Machine-readable option value */
+            value: string;
         };
         GlobalSearchResult: {
             /**
@@ -1733,6 +1903,38 @@ export interface components {
             /** @description Authenticated user profile */
             user: components["schemas"]["User"];
         };
+        ProviderDescriptor: {
+            /** @description Infrastructure category (dns, reverse_proxy) */
+            category: string;
+            /** @description Non-secret configuration fields */
+            config_fields: components["schemas"]["ConfigFieldSchema"][] | null;
+            /** @description Supported delivery adapters for this provider */
+            delivery_modes?: components["schemas"]["FieldOption"][] | null;
+            /** @description Summary of what this provider manages */
+            description: string;
+            /** @description Human-readable provider name */
+            display_name: string;
+            /** @description Write-only encrypted credential fields */
+            secret_fields: components["schemas"]["SecretFieldSchema"][] | null;
+            /** @description Whether this provider supports per-target Auto-Sync */
+            supports_auto_sync: boolean;
+            /** @description Unique provider identifier (e.g. technitium_dns, caddy) */
+            type: string;
+        };
+        ProvidersResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ProvidersResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Compiled-in automation providers */
+            providers: components["schemas"]["ProviderDescriptor"][] | null;
+            /** @description Whether HOMA_MASTER_KEY is configured and valid for encrypting secrets */
+            vault_configured: boolean;
+            /** @description Actionable guidance when the secrets vault is not ready */
+            vault_error?: string;
+        };
         ReverseProxyRoute: {
             /**
              * Format: uri
@@ -1991,6 +2193,35 @@ export interface components {
              */
             subnet_count: number;
         };
+        SecretFieldSchema: {
+            /** @description Optional delivery mode filter when this secret applies */
+            delivery_mode?: string;
+            /** @description Helper text explaining the credential */
+            description?: string;
+            /** @description Secret key stored encrypted in SQLite */
+            key: string;
+            /** @description Display label shown in the UI */
+            label: string;
+            /** @description Whether the UI should render a multiline monospace input (e.g. SSH keys) */
+            multiline: boolean;
+            /** @description Example placeholder value */
+            placeholder?: string;
+            /** @description Whether the credential is required */
+            required: boolean;
+        };
+        SecretStatus: {
+            /** @description Whether an encrypted value is stored in SQLite */
+            configured: boolean;
+            /** @description Provider secret key */
+            key: string;
+            /** @description Fixed masked placeholder shown when configured */
+            masked_value?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the secret was last set or rotated
+             */
+            updated_at?: string;
+        };
         ServiceListResult: {
             /**
              * Format: uri
@@ -2163,6 +2394,118 @@ export interface components {
              * @description UTC last-updated timestamp
              */
             updated_at: string;
+        };
+        Target: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Target.json
+             */
+            readonly $schema?: string;
+            /** @description Whether inventory changes trigger automatic Plan & Apply */
+            auto_sync: boolean;
+            /** @description Provider category (dns, reverse_proxy) */
+            category: string;
+            /** @description Non-secret provider configuration */
+            config: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Whether this target is enabled for Plan & Apply */
+            enabled: boolean;
+            /** @description Unique automation target identifier */
+            id: string;
+            /** @description Outcome of most recent sync/apply (never, ok, error, drift) */
+            last_sync_status: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of most recent sync/apply
+             */
+            last_synced_at?: string;
+            /** @description Message from most recent connectivity test */
+            last_test_message: string;
+            /** @description Outcome of most recent connectivity test (untested, ok, error) */
+            last_test_status: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of most recent connectivity test
+             */
+            last_tested_at?: string;
+            /** @description Human-readable unique target name */
+            name: string;
+            /** @description Optional operator Markdown notes */
+            notes: string;
+            /** @description Human-readable provider name */
+            provider_display_name: string;
+            /** @description Registered provider type (e.g. technitium_dns, caddy) */
+            provider_type: string;
+            /** @description Write-only masked credential status entries */
+            secrets: components["schemas"]["SecretStatus"][] | null;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        TargetListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/TargetListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Automation targets on the requested page */
+            items: components["schemas"]["Target"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Number of items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total matching automation targets across all pages
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of available pages
+             */
+            total_pages: number;
+        };
+        UpdateAutomationTargetBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateAutomationTargetBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated per-target Auto-Sync toggle */
+            auto_sync?: boolean;
+            /** @description Optional secret keys to explicitly clear */
+            clear_secrets?: string[] | null;
+            /** @description Complete replacement non-secret provider configuration */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** @description Updated enabled state */
+            enabled?: boolean;
+            /** @description Updated target name */
+            name?: string;
+            /** @description Updated Markdown notes */
+            notes?: string;
+            /** @description Secrets to set or rotate (omitted or blank keys preserve existing stored credentials) */
+            secrets?: {
+                [key: string]: string;
+            };
         };
         UpdateDNSRecordBody: {
             /**
@@ -2642,6 +2985,244 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-automation-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvidersResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-automation-targets": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring search across target name, provider, endpoint/path, or notes */
+                search?: string;
+                /** @description Filter by registered automation provider type (e.g. technitium_dns, caddy) */
+                provider_type?: string;
+                /** @description Filter by enabled state */
+                enabled?: "" | "true" | "false";
+                /** @description Filter by per-target Auto-Sync state */
+                auto_sync?: "" | "true" | "false";
+                /** @description Column to sort by */
+                sort_by?: "name" | "provider_type" | "enabled" | "auto_sync" | "last_test_status" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-automation-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAutomationTargetBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Target"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-automation-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation Target ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Target"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-automation-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation Target ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-automation-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation Target ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAutomationTargetBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Target"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-automation-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation Target ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTestResult"];
+                };
             };
             /** @description Error */
             default: {

@@ -21,6 +21,177 @@ export type LinkedDNSRecord = components["schemas"]["LinkedDNSRecord"];
 export type InventoryProxyRoute = components["schemas"]["ReverseProxyRoute"];
 export type LinkedProxyRoute = components["schemas"]["LinkedProxyRoute"];
 export type GlobalSearchResult = components["schemas"]["GlobalSearchResult"];
+export type AutomationProvider = components["schemas"]["ProviderDescriptor"];
+export type AutomationProvidersResponse = components["schemas"]["ProvidersResponse"];
+export type AutomationTarget = components["schemas"]["Target"];
+export type ConnectionTestResult = components["schemas"]["ConnectionTestResult"];
+
+export const defaultAutomationProvidersResponse: AutomationProvidersResponse = {
+  vault_configured: true,
+  providers: [
+    {
+      type: "caddy",
+      display_name: "Caddy Reverse Proxy",
+      category: "reverse_proxy",
+      description:
+        "Render deterministic Caddyfile route snippets and deliver them via Caddy Admin API, local mounted file, or SSH/SFTP.",
+      supports_auto_sync: true,
+      delivery_modes: [
+        { value: "admin_api", label: "Caddy Admin API" },
+        { value: "local_file", label: "Local Mounted File" },
+        { value: "ssh_sftp", label: "SSH / SFTP" },
+      ],
+      config_fields: [
+        {
+          key: "delivery_mode",
+          label: "Delivery Adapter",
+          type: "select",
+          required: true,
+          default_value: "admin_api",
+          options: [
+            { value: "admin_api", label: "Caddy Admin API" },
+            { value: "local_file", label: "Local Mounted File" },
+            { value: "ssh_sftp", label: "SSH / SFTP" },
+          ],
+        },
+        {
+          key: "admin_url",
+          label: "Admin API URL",
+          type: "url",
+          required: true,
+          placeholder: "http://10.0.10.3:2019",
+          delivery_mode: "admin_api",
+        },
+        {
+          key: "insecure_skip_verify",
+          label: "Skip TLS Verification",
+          type: "boolean",
+          required: false,
+          default_value: "false",
+          delivery_mode: "admin_api",
+        },
+        {
+          key: "file_path",
+          label: "Snippet File Path",
+          type: "string",
+          required: true,
+          placeholder: "/etc/caddy/conf.d/homa.caddy",
+          delivery_mode: "local_file",
+        },
+        {
+          key: "reload_command",
+          label: "Reload Command (optional)",
+          type: "string",
+          required: false,
+          placeholder: "caddy reload --config /etc/caddy/Caddyfile",
+          delivery_mode: "local_file",
+        },
+        {
+          key: "ssh_host",
+          label: "SSH Host",
+          type: "string",
+          required: true,
+          placeholder: "10.0.10.3",
+          delivery_mode: "ssh_sftp",
+        },
+        {
+          key: "ssh_port",
+          label: "SSH Port",
+          type: "number",
+          required: false,
+          default_value: "22",
+          delivery_mode: "ssh_sftp",
+        },
+        {
+          key: "ssh_user",
+          label: "SSH Username",
+          type: "string",
+          required: true,
+          placeholder: "caddy",
+          delivery_mode: "ssh_sftp",
+        },
+        {
+          key: "remote_file_path",
+          label: "Remote Snippet Path",
+          type: "string",
+          required: true,
+          placeholder: "/etc/caddy/conf.d/homa.caddy",
+          delivery_mode: "ssh_sftp",
+        },
+        {
+          key: "timeout_seconds",
+          label: "Connection Timeout (seconds)",
+          type: "number",
+          required: false,
+          default_value: "10",
+        },
+      ],
+      secret_fields: [
+        {
+          key: "admin_api_token",
+          label: "Admin API Token (optional)",
+          multiline: false,
+          required: false,
+          delivery_mode: "admin_api",
+        },
+        {
+          key: "ssh_private_key",
+          label: "SSH Private Key",
+          multiline: true,
+          required: true,
+          delivery_mode: "ssh_sftp",
+        },
+        {
+          key: "ssh_passphrase",
+          label: "SSH Key Passphrase (optional)",
+          multiline: false,
+          required: false,
+          delivery_mode: "ssh_sftp",
+        },
+      ],
+    },
+    {
+      type: "technitium_dns",
+      display_name: "Technitium DNS",
+      category: "dns",
+      description:
+        "Manage authoritative DNS records via Technitium DNS Server's HTTP REST API while preserving unmanaged entries.",
+      supports_auto_sync: true,
+      config_fields: [
+        {
+          key: "base_url",
+          label: "Server Base URL",
+          type: "url",
+          required: true,
+          placeholder: "http://10.0.10.2:5380",
+        },
+        {
+          key: "insecure_skip_verify",
+          label: "Skip TLS Verification",
+          type: "boolean",
+          required: false,
+          default_value: "false",
+        },
+        {
+          key: "timeout_seconds",
+          label: "Request Timeout (seconds)",
+          type: "number",
+          required: false,
+          default_value: "10",
+        },
+      ],
+      secret_fields: [
+        {
+          key: "api_token",
+          label: "API Token",
+          multiline: false,
+          required: true,
+          placeholder: "Enter Technitium API token",
+        },
+      ],
+    },
+  ],
+};
 
 export const defaultUser: AuthUser = {
   id: "user-1",
@@ -121,6 +292,18 @@ export const handlers = [
     });
   }),
   http.get("/api/v1/proxy-routes", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
+  }),
+  http.get("/api/v1/automation/providers", () => {
+    return HttpResponse.json(defaultAutomationProvidersResponse);
+  }),
+  http.get("/api/v1/automation/targets", () => {
     return HttpResponse.json({
       items: [],
       total: 0,

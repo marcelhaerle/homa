@@ -12,8 +12,10 @@ import (
 
 	"homa/internal/api"
 	"homa/internal/auth"
+	"homa/internal/automation"
 	"homa/internal/db"
 	"homa/internal/inventory"
+	"homa/internal/secrets"
 	"homa/internal/system"
 )
 
@@ -37,6 +39,8 @@ func newTestHandler(t *testing.T) http.Handler {
 	authSvc := auth.NewService(authRepo)
 	invRepo := db.NewSQLiteInventoryRepository(conn)
 	invSvc := inventory.NewService(invRepo)
+	autoRepo := db.NewSQLiteAutomationRepository(conn)
+	autoSvc := automation.NewService(autoRepo, secrets.NewVault(""), automation.DefaultRegistry(nil))
 
 	staticFS := fstest.MapFS{
 		"index.html":    &fstest.MapFile{Data: []byte("<!doctype html><html><body>Homa App</body></html>")},
@@ -44,10 +48,11 @@ func newTestHandler(t *testing.T) http.Handler {
 	}
 
 	return api.NewServer(api.Dependencies{
-		System:    svc,
-		Auth:      authSvc,
-		Inventory: invSvc,
-		StaticFS:  staticFS,
+		System:     svc,
+		Auth:       authSvc,
+		Inventory:  invSvc,
+		Automation: autoSvc,
+		StaticFS:   staticFS,
 	}).Handler()
 }
 

@@ -88,6 +88,23 @@ export type SearchDNSZoneHit = components["schemas"]["SearchDNSZoneHit"];
 export type SearchDNSRecordHit = components["schemas"]["SearchDNSRecordHit"];
 export type SearchProxyRouteHit = components["schemas"]["SearchReverseProxyRouteHit"];
 export type SearchTagHit = components["schemas"]["SearchTagHit"];
+export type AutomationProvider = components["schemas"]["ProviderDescriptor"];
+export type AutomationProvidersResponse = components["schemas"]["ProvidersResponse"];
+export type AutomationTarget = components["schemas"]["Target"];
+export type AutomationSecretStatus = components["schemas"]["SecretStatus"];
+export type AutomationTargetListResult = components["schemas"]["TargetListResult"];
+export type CreateAutomationTargetPayload = Omit<
+  components["schemas"]["CreateAutomationTargetBody"],
+  "$schema"
+>;
+export type UpdateAutomationTargetPayload = Omit<
+  components["schemas"]["UpdateAutomationTargetBody"],
+  "$schema"
+>;
+export type ListAutomationTargetsQuery = NonNullable<
+  paths["/api/v1/automation/targets"]["get"]["parameters"]["query"]
+>;
+export type ConnectionTestResult = components["schemas"]["ConnectionTestResult"];
 
 export const apiClient = createClient<paths>({
   baseUrl:
@@ -627,6 +644,81 @@ export async function globalSearch(q: string, limit = 5): Promise<GlobalSearchRe
   });
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Search failed"));
+  }
+  return data;
+}
+
+export async function listAutomationProviders(): Promise<AutomationProvidersResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/automation/providers");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load automation providers"));
+  }
+  return data;
+}
+
+export async function listAutomationTargets(
+  query: ListAutomationTargetsQuery = {},
+): Promise<AutomationTargetListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/automation/targets", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load automation targets"));
+  }
+  return data;
+}
+
+export async function getAutomationTarget(id: string): Promise<AutomationTarget> {
+  const { data, error } = await apiClient.GET("/api/v1/automation/targets/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load automation target"));
+  }
+  return data;
+}
+
+export async function createAutomationTarget(
+  payload: CreateAutomationTargetPayload,
+): Promise<AutomationTarget> {
+  const { data, error } = await apiClient.POST("/api/v1/automation/targets", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create automation target"));
+  }
+  return data;
+}
+
+export async function updateAutomationTarget(
+  id: string,
+  payload: UpdateAutomationTargetPayload,
+): Promise<AutomationTarget> {
+  const { data, error } = await apiClient.PATCH("/api/v1/automation/targets/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update automation target"));
+  }
+  return data;
+}
+
+export async function deleteAutomationTarget(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/automation/targets/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete automation target"));
+  }
+}
+
+export async function testAutomationTargetConnection(id: string): Promise<ConnectionTestResult> {
+  const { data, error } = await apiClient.POST("/api/v1/automation/targets/{id}/test", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to test automation target connection"));
   }
   return data;
 }

@@ -22,6 +22,23 @@ type ApiToken struct {
 	CreatedAt   string         `json:"created_at"`
 }
 
+type AutomationTarget struct {
+	ID              string         `json:"id"`
+	Name            string         `json:"name"`
+	ProviderType    string         `json:"provider_type"`
+	ConfigJson      string         `json:"config_json"`
+	Enabled         int64          `json:"enabled"`
+	AutoSync        int64          `json:"auto_sync"`
+	LastTestStatus  string         `json:"last_test_status"`
+	LastTestMessage string         `json:"last_test_message"`
+	LastTestedAt    sql.NullString `json:"last_tested_at"`
+	LastSyncStatus  string         `json:"last_sync_status"`
+	LastSyncedAt    sql.NullString `json:"last_synced_at"`
+	Notes           string         `json:"notes"`
+	CreatedAt       string         `json:"created_at"`
+	UpdatedAt       string         `json:"updated_at"`
+}
+
 type DnsRecord struct {
 	ID                string         `json:"id"`
 	ZoneID            string         `json:"zone_id"`
@@ -147,6 +164,13 @@ type Tag struct {
 	Color     string `json:"color"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+type TargetSecret struct {
+	TargetID   string `json:"target_id"`
+	SecretKey  string `json:"secret_key"`
+	Ciphertext string `json:"ciphertext"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 type User struct {

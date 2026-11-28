@@ -14,8 +14,10 @@ import (
 
 	"homa/internal/api"
 	"homa/internal/auth"
+	"homa/internal/automation"
 	"homa/internal/db"
 	"homa/internal/inventory"
+	"homa/internal/secrets"
 	"homa/internal/system"
 	"homa/web"
 )
@@ -36,9 +38,10 @@ func run() error {
 
 	if *exportOpenAPI != "" {
 		srv := api.NewServer(api.Dependencies{
-			System:    system.NewService(nil, version),
-			Auth:      auth.NewService(nil),
-			Inventory: inventory.NewService(nil),
+			System:     system.NewService(nil, version),
+			Auth:       auth.NewService(nil),
+			Inventory:  inventory.NewService(nil),
+			Automation: automation.NewService(nil, secrets.NewVault(""), automation.DefaultRegistry(nil)),
 		})
 		specBytes, err := srv.OpenAPIJSON()
 		if err != nil {
@@ -77,11 +80,18 @@ func run() error {
 	authSvc := auth.NewService(authRepo)
 	invRepo := db.NewSQLiteInventoryRepository(conn)
 	invSvc := inventory.NewService(invRepo)
+	vault := secrets.NewVaultFromEnv()
+	if !vault.Configured() {
+		slog.Warn("secrets vault is not configured; automation credentials cannot be stored until HOMA_MASTER_KEY is set", "error", vault.Err())
+	}
+	autoRepo := db.NewSQLiteAutomationRepository(conn)
+	autoSvc := automation.NewService(autoRepo, vault, automation.DefaultRegistry(nil))
 	srv := api.NewServer(api.Dependencies{
-		System:    systemSvc,
-		Auth:      authSvc,
-		Inventory: invSvc,
-		StaticFS:  distFS,
+		System:     systemSvc,
+		Auth:       authSvc,
+		Inventory:  invSvc,
+		Automation: autoSvc,
+		StaticFS:   distFS,
 	})
 
 	httpServer := &http.Server{

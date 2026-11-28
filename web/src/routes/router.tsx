@@ -2,6 +2,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
+import { AutomationTargetsPage } from "@/routes/AutomationTargetsPage";
 import { DNSPage } from "@/routes/DNSPage";
 import { DNSZoneDetailPage } from "@/routes/DNSZoneDetailPage";
 import { IPAllocationDetailPage } from "@/routes/IPAllocationDetailPage";
@@ -226,6 +227,12 @@ const proxyRoutesRoute = createRoute({
   component: ProxyRoutesPage,
 });
 
+const targetsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/targets",
+  component: AutomationTargetsPage,
+});
+
 const childPlaceholderRoutes = allNavItems
   .filter(
     (item) =>
@@ -235,7 +242,8 @@ const childPlaceholderRoutes = allNavItems
       item.to !== "/networks" &&
       item.to !== "/services" &&
       item.to !== "/dns" &&
-      item.to !== "/proxy-routes",
+      item.to !== "/proxy-routes" &&
+      item.to !== "/targets",
   )
   .map((item) =>
     createRoute({
@@ -259,6 +267,7 @@ const routeTree = rootRoute.addChildren([
   dnsRoute,
   dnsZoneDetailRoute,
   proxyRoutesRoute,
+  targetsRoute,
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);

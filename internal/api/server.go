@@ -14,16 +14,18 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"homa/internal/auth"
+	"homa/internal/automation"
 	"homa/internal/inventory"
 	"homa/internal/system"
 )
 
 // Dependencies bundles domain services and static assets required by Server.
 type Dependencies struct {
-	System    *system.Service
-	Auth      *auth.Service
-	Inventory *inventory.Service
-	StaticFS  fs.FS
+	System     *system.Service
+	Auth       *auth.Service
+	Inventory  *inventory.Service
+	Automation *automation.Service
+	StaticFS   fs.FS
 }
 
 // Server bundles the HTTP router, Huma OpenAPI instance, and embedded SPA handler.
@@ -84,6 +86,7 @@ func NewServer(deps Dependencies) *Server {
 	registerDNSRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerProxyRouteRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerSearchRoutes(humaAPI, deps.Auth, deps.Inventory)
+	registerAutomationRoutes(humaAPI, deps.Auth, deps.Automation)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

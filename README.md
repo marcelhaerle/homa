@@ -74,6 +74,7 @@ Open `http://localhost:8080` (both the web UI and `/api/docs` are served from on
 | --- | --- | --- |
 | `HOMA_ADDR` | `:8080` | HTTP listen address |
 | `HOMA_DB_PATH` | `./data/homa.db` | Path to the embedded SQLite database file |
+| `HOMA_MASTER_KEY` | *(required for secrets)* | 32-byte AES-256-GCM master key encoded as 64 hex chars or base64 (e.g. `openssl rand -base64 32`) |
 
 ### Common Make Targets
 
