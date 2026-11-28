@@ -513,7 +513,41 @@ func (s *Service) UpdateService(ctx context.Context, id string, input UpdateServ
 		}
 	}
 
+	upstreamChanged := !equalOptionalString(next.IPAllocationID, existing.IPAllocationID) ||
+		!equalOptionalInt(next.Port, existing.Port) ||
+		next.Protocol != existing.Protocol ||
+		next.URL != existing.URL ||
+		next.NodeID != existing.NodeID
+	if upstreamChanged && s.proxyRouteChangeHook != nil {
+		if linkedRoutes, routeErr := s.repo.ListReverseProxyRoutesByService(ctx, existing.ID); routeErr == nil {
+			notifiedTargets := make(map[string]struct{})
+			for _, route := range linkedRoutes {
+				if !route.Enabled || route.TargetID == nil {
+					continue
+				}
+				tid := strings.TrimSpace(*route.TargetID)
+				if tid == "" {
+					continue
+				}
+				if _, seen := notifiedTargets[tid]; !seen {
+					notifiedTargets[tid] = struct{}{}
+					s.notifyProxyRouteChange(ctx, route.TargetID, fmt.Sprintf("Service %q upstream updated", next.Name))
+				}
+			}
+		}
+	}
+
 	return s.GetService(ctx, existing.ID)
+}
+
+func equalOptionalInt(a, b *int) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 // DeleteService deletes a Service and its tag assignments.

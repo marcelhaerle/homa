@@ -260,6 +260,16 @@ func (s *Service) TriggerApply(ctx context.Context, planID string, actor Actor) 
 // HandleDNSInventoryChange reacts to managed DNS inventory mutations and triggers asynchronous
 // Auto-Sync for any matching target with enabled=true and auto_sync=true.
 func (s *Service) HandleDNSInventoryChange(ctx context.Context, targetRef, reason string) {
+	s.handleTargetInventoryChange(ctx, targetRef, reason)
+}
+
+// HandleProxyInventoryChange reacts to reverse proxy route mutations and triggers asynchronous
+// Auto-Sync for any matching target with enabled=true and auto_sync=true.
+func (s *Service) HandleProxyInventoryChange(ctx context.Context, targetRef, reason string) {
+	s.handleTargetInventoryChange(ctx, targetRef, reason)
+}
+
+func (s *Service) handleTargetInventoryChange(ctx context.Context, targetRef, reason string) {
 	if s.runner == nil || s.inv == nil || strings.TrimSpace(targetRef) == "" {
 		return
 	}
@@ -617,10 +627,26 @@ func (s *Service) prepareTargetExecution(
 		Data:     map[string]any{},
 	}
 
-	if stateRec, stateErr := s.repo.GetTargetState(ctx, rec.ID); stateErr == nil && stateRec.ManagedStateJSON != "" {
-		var lastApplied []map[string]any
-		if unmarshalErr := json.Unmarshal([]byte(stateRec.ManagedStateJSON), &lastApplied); unmarshalErr == nil {
-			scope["last_applied"] = lastApplied
+	if stateRec, stateErr := s.repo.GetTargetState(ctx, rec.ID); stateErr == nil {
+		if stateRec.ManagedStateJSON != "" {
+			var lastApplied []map[string]any
+			if unmarshalErr := json.Unmarshal([]byte(stateRec.ManagedStateJSON), &lastApplied); unmarshalErr == nil {
+				scope["last_applied"] = lastApplied
+			}
+		}
+		if stateRec.DesiredChecksum != "" {
+			scope["last_applied_desired_checksum"] = stateRec.DesiredChecksum
+		}
+		if stateRec.RemoteChecksum != "" {
+			scope["last_applied_remote_checksum"] = stateRec.RemoteChecksum
+		}
+		if stateRec.LastPlanID != nil && *stateRec.LastPlanID != "" {
+			if lastPlanRec, lpErr := s.repo.GetPlanByID(ctx, *stateRec.LastPlanID); lpErr == nil && lastPlanRec.PlanJSON != "" {
+				var lastPlan PlanResult
+				if unmarshalErr := json.Unmarshal([]byte(lastPlanRec.PlanJSON), &lastPlan); unmarshalErr == nil && lastPlan.RenderedDocument != "" {
+					scope["last_applied_document"] = lastPlan.RenderedDocument
+				}
+			}
 		}
 	}
 
@@ -669,6 +695,27 @@ func (s *Service) prepareTargetExecution(
 
 		snapshot.Data["zones"] = zoneNames
 		snapshot.Data["records"] = managedRecords
+	}
+
+	if provider.Descriptor().Category == CategoryReverseProxy && s.inv != nil {
+		routes, routeErr := s.inv.ListReverseProxyRoutesForTarget(ctx, rec.ID, rec.Name)
+		if routeErr != nil {
+			return db.AutomationTargetRecord{}, nil, TargetRuntime{}, InventorySnapshot{}, fmt.Errorf("load reverse proxy routes for target: %w", routeErr)
+		}
+
+		routeMaps := make([]map[string]any, 0, len(routes))
+		for _, r := range routes {
+			routeMaps = append(routeMaps, map[string]any{
+				"route_id":          r.ID,
+				"hostname":          strings.ToLower(strings.TrimSuffix(strings.TrimSpace(r.Hostname), ".")),
+				"upstream":          strings.TrimSpace(r.ResolvedUpstream),
+				"tls_mode":          string(r.TLSMode),
+				"custom_directives": r.CustomDirectives,
+				"enabled":           r.Enabled,
+				"service_name":      r.ServiceName,
+			})
+		}
+		snapshot.Data["routes"] = routeMaps
 	}
 
 	runtimeTarget := TargetRuntime{

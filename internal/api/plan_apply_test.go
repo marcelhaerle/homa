@@ -383,6 +383,7 @@ func newPlanApplyTestEnv(t *testing.T) planApplyTestEnv {
 	autoSvc := automation.NewService(autoRepo, vault, automation.DefaultRegistry(nil))
 	autoSvc.ConfigureEngine(invSvc, runner)
 	invSvc.SetDNSChangeHook(autoSvc.HandleDNSInventoryChange)
+	invSvc.SetProxyRouteChangeHook(autoSvc.HandleProxyInventoryChange)
 
 	if err := runner.Start(ctx); err != nil {
 		t.Fatalf("start jobs runner: %v", err)

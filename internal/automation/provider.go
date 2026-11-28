@@ -181,14 +181,16 @@ type PlanSummary struct {
 
 // PlanResult contains the structured and/or textual diff produced by ComputePlan.
 type PlanResult struct {
-	Changes         []ResourceChange `json:"changes"`
-	Unmanaged       []ResourceChange `json:"unmanaged,omitempty"`
-	UnifiedDiff     string           `json:"unified_diff,omitempty"`
-	HasChanges      bool             `json:"has_changes"`
-	HasDrift        bool             `json:"has_drift"`
-	DesiredChecksum string           `json:"desired_checksum"`
-	RemoteChecksum  string           `json:"remote_checksum"`
-	Summary         PlanSummary      `json:"summary"`
+	Changes          []ResourceChange `json:"changes"`
+	Unmanaged        []ResourceChange `json:"unmanaged,omitempty"`
+	UnifiedDiff      string           `json:"unified_diff,omitempty"`
+	RenderedDocument string           `json:"rendered_document,omitempty"`
+	DriftWarning     string           `json:"drift_warning,omitempty"`
+	HasChanges       bool             `json:"has_changes"`
+	HasDrift         bool             `json:"has_drift"`
+	DesiredChecksum  string           `json:"desired_checksum"`
+	RemoteChecksum   string           `json:"remote_checksum"`
+	Summary          PlanSummary      `json:"summary"`
 }
 
 // ProgressEvent represents a real-time log/progress message emitted during ApplyPlan.

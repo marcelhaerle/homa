@@ -895,6 +895,25 @@ func (s *Service) UpdateIPAllocation(ctx context.Context, id string, input Updat
 		}
 	}
 
+	if next.Address != existing.Address && s.proxyRouteChangeHook != nil {
+		if linkedRoutes, routeErr := s.listLinkedProxyRoutesForIP(ctx, existing.ID); routeErr == nil {
+			notifiedTargets := make(map[string]struct{})
+			for _, route := range linkedRoutes {
+				if !route.Enabled || route.TargetID == nil {
+					continue
+				}
+				tid := strings.TrimSpace(*route.TargetID)
+				if tid == "" {
+					continue
+				}
+				if _, seen := notifiedTargets[tid]; !seen {
+					notifiedTargets[tid] = struct{}{}
+					s.notifyProxyRouteChange(ctx, route.TargetID, fmt.Sprintf("Linked IP updated (%s → %s)", existing.Address, next.Address))
+				}
+			}
+		}
+	}
+
 	return s.GetIPAllocation(ctx, existing.ID)
 }
 

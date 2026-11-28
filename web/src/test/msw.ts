@@ -78,6 +78,14 @@ export const defaultAutomationProvidersResponse: AutomationProvidersResponse = {
           delivery_mode: "admin_api",
         },
         {
+          key: "custom_import_path",
+          label: "Custom Directives Import Path (optional)",
+          type: "string",
+          required: false,
+          placeholder: "/etc/caddy/custom.caddy",
+          delivery_mode: "admin_api",
+        },
+        {
           key: "file_path",
           label: "Snippet File Path",
           type: "string",
@@ -91,6 +99,14 @@ export const defaultAutomationProvidersResponse: AutomationProvidersResponse = {
           type: "string",
           required: false,
           placeholder: "caddy reload --config /etc/caddy/Caddyfile",
+          delivery_mode: "local_file",
+        },
+        {
+          key: "reload_url",
+          label: "Reload Endpoint URL (optional)",
+          type: "url",
+          required: false,
+          placeholder: "http://127.0.0.1:8081/reload",
           delivery_mode: "local_file",
         },
         {

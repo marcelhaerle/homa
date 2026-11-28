@@ -181,7 +181,14 @@ func (s *Service) CreateReverseProxyRoute(ctx context.Context, input CreateRever
 		return ReverseProxyRoute{}, err
 	}
 
-	return s.GetReverseProxyRoute(ctx, created.ID)
+	createdView, err := s.GetReverseProxyRoute(ctx, created.ID)
+	if err != nil {
+		return ReverseProxyRoute{}, err
+	}
+	if createdView.Enabled && createdView.TargetID != nil {
+		s.notifyProxyRouteChange(ctx, createdView.TargetID, fmt.Sprintf("Created reverse proxy route %s", createdView.Hostname))
+	}
+	return createdView, nil
 }
 
 // GetReverseProxyRoute fetches a single Reverse Proxy Route enriched with dynamic upstream resolution and tags.
@@ -352,11 +359,22 @@ func (s *Service) UpdateReverseProxyRoute(ctx context.Context, id string, input 
 		return ReverseProxyRoute{}, err
 	}
 
-	return s.GetReverseProxyRoute(ctx, existing.ID)
+	updatedView, err := s.GetReverseProxyRoute(ctx, existing.ID)
+	if err != nil {
+		return ReverseProxyRoute{}, err
+	}
+	if existing.TargetID != nil && !equalOptionalString(existing.TargetID, next.TargetID) {
+		s.notifyProxyRouteChange(ctx, existing.TargetID, fmt.Sprintf("Reassigned reverse proxy route %s away from target", existing.Hostname))
+	}
+	if next.TargetID != nil {
+		s.notifyProxyRouteChange(ctx, next.TargetID, fmt.Sprintf("Updated reverse proxy route %s", updatedView.Hostname))
+	}
+	return updatedView, nil
 }
 
 // DeleteReverseProxyRoute removes a Reverse Proxy Route and its tag assignments.
 func (s *Service) DeleteReverseProxyRoute(ctx context.Context, id string) error {
+	existing, getErr := s.repo.GetReverseProxyRouteByID(ctx, id)
 	deleted, err := s.repo.DeleteReverseProxyRoute(ctx, id)
 	if err != nil {
 		return err
@@ -364,7 +382,47 @@ func (s *Service) DeleteReverseProxyRoute(ctx context.Context, id string) error 
 	if !deleted {
 		return ErrNotFound
 	}
+	if getErr == nil && existing.TargetID != nil {
+		s.notifyProxyRouteChange(ctx, existing.TargetID, fmt.Sprintf("Deleted reverse proxy route %s", existing.Hostname))
+	}
 	return nil
+}
+
+// ListReverseProxyRoutesForTarget returns all Reverse Proxy Routes assigned to targetID (or legacy targetName)
+// with dynamically resolved upstreams from any linked services.
+func (s *Service) ListReverseProxyRoutesForTarget(ctx context.Context, targetID, targetName string) ([]ReverseProxyRoute, error) {
+	allRoutes, err := s.repo.ListAllReverseProxyRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	matched := make([]db.ReverseProxyRouteRecord, 0)
+	for _, r := range allRoutes {
+		if r.TargetID == nil {
+			continue
+		}
+		tid := strings.TrimSpace(*r.TargetID)
+		if tid == "" {
+			continue
+		}
+		if tid == targetID || (targetName != "" && strings.EqualFold(tid, targetName)) {
+			matched = append(matched, r)
+		}
+	}
+	if len(matched) == 0 {
+		return []ReverseProxyRoute{}, nil
+	}
+
+	resolveCtx, err := s.loadProxyResolutionContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]ReverseProxyRoute, 0, len(matched))
+	for _, r := range matched {
+		out = append(out, resolveReverseProxyRoute(r, resolveCtx, nil))
+	}
+	return out, nil
 }
 
 type proxyResolutionContext struct {

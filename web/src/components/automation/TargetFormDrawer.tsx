@@ -125,10 +125,12 @@ export function TargetFormDrawer({
   const providerId = useId();
   const baseUrlId = useId();
   const adminUrlId = useId();
+  const customImportPathId = useId();
   const skipVerifyId = useId();
   const timeoutId = useId();
   const filePathId = useId();
   const reloadCmdId = useId();
+  const reloadUrlId = useId();
   const sshHostId = useId();
   const sshPortId = useId();
   const sshUserId = useId();
@@ -146,12 +148,14 @@ export function TargetFormDrawer({
   // Technitium & shared HTTP config
   const [baseUrl, setBaseUrl] = useState("");
   const [adminUrl, setAdminUrl] = useState("");
+  const [customImportPath, setCustomImportPath] = useState("");
   const [insecureSkipVerify, setInsecureSkipVerify] = useState(false);
   const [timeoutSeconds, setTimeoutSeconds] = useState("10");
 
   // Caddy local file config
   const [filePath, setFilePath] = useState("");
   const [reloadCommand, setReloadCommand] = useState("");
+  const [reloadUrl, setReloadUrl] = useState("");
 
   // Caddy SSH config
   const [sshHost, setSshHost] = useState("");
@@ -220,10 +224,12 @@ export function TargetFormDrawer({
       setDeliveryMode(nextMode);
       setBaseUrl(readStringCfg(cfg, "base_url"));
       setAdminUrl(readStringCfg(cfg, "admin_url"));
+      setCustomImportPath(readStringCfg(cfg, "custom_import_path"));
       setInsecureSkipVerify(readBoolCfg(cfg, "insecure_skip_verify"));
       setTimeoutSeconds(readNumberCfg(cfg, "timeout_seconds", "10"));
       setFilePath(readStringCfg(cfg, "file_path"));
       setReloadCommand(readStringCfg(cfg, "reload_command"));
+      setReloadUrl(readStringCfg(cfg, "reload_url"));
       setSshHost(readStringCfg(cfg, "ssh_host"));
       setSshPort(readNumberCfg(cfg, "ssh_port", "22"));
       setSshUser(readStringCfg(cfg, "ssh_user"));
@@ -239,10 +245,12 @@ export function TargetFormDrawer({
       setDeliveryMode("admin_api");
       setBaseUrl("");
       setAdminUrl("");
+      setCustomImportPath("");
       setInsecureSkipVerify(false);
       setTimeoutSeconds("10");
       setFilePath("");
       setReloadCommand("");
+      setReloadUrl("");
       setSshHost("");
       setSshPort("22");
       setSshUser("");
@@ -322,6 +330,7 @@ export function TargetFormDrawer({
         admin_url: adminUrl.trim(),
         insecure_skip_verify: insecureSkipVerify,
         timeout_seconds: parsedTimeout,
+        ...(customImportPath.trim() ? { custom_import_path: customImportPath.trim() } : {}),
       };
     } else if (deliveryMode === "local_file") {
       if (!filePath.trim()) {
@@ -332,6 +341,7 @@ export function TargetFormDrawer({
         delivery_mode: "local_file",
         file_path: filePath.trim(),
         ...(reloadCommand.trim() ? { reload_command: reloadCommand.trim() } : {}),
+        ...(reloadUrl.trim() ? { reload_url: reloadUrl.trim() } : {}),
       };
     } else {
       const parsedPort = Number(sshPort.trim() || "22");
@@ -582,6 +592,27 @@ export function TargetFormDrawer({
                   />
                 </div>
 
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor={customImportPathId}
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Custom Directives Import Path (optional)
+                  </label>
+                  <Input
+                    id={customImportPathId}
+                    type="text"
+                    placeholder="/etc/caddy/custom.caddy"
+                    value={customImportPath}
+                    onChange={(e) => setCustomImportPath(e.target.value)}
+                    className="font-mono"
+                  />
+                  <p className="text-[11px] text-ink-subtle">
+                    Emits <code className="text-ink-muted">import &lt;path&gt;</code> at the top of
+                    the rendered Caddyfile to preserve custom operator directives.
+                  </p>
+                </div>
+
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label
@@ -649,6 +680,26 @@ export function TargetFormDrawer({
                     onChange={(e) => setReloadCommand(e.target.value)}
                     className="font-mono"
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor={reloadUrlId}
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Reload Endpoint URL (optional)
+                  </label>
+                  <Input
+                    id={reloadUrlId}
+                    type="url"
+                    placeholder="http://127.0.0.1:8081/reload"
+                    value={reloadUrl}
+                    onChange={(e) => setReloadUrl(e.target.value)}
+                    className="font-mono"
+                  />
+                  <p className="text-[11px] text-ink-subtle">
+                    Written atomically via temp file + rename; rolls back automatically if reload
+                    fails.
+                  </p>
                 </div>
               </>
             )}

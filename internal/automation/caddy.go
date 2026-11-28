@@ -25,7 +25,8 @@ const (
 	// CaddyDeliverySSHSFTP delivers Caddyfile snippets over SSH/SFTP and reloads remotely.
 	CaddyDeliverySSHSFTP = "ssh_sftp"
 
-	defaultSSHPort = 22
+	defaultSSHPort           = 22
+	maxCaddyAPIResponseBytes = 16 << 20
 )
 
 // CaddyProvider integrates Homa with Caddy reverse proxy instances across Admin API,
@@ -87,6 +88,15 @@ func (p *CaddyProvider) Descriptor() ProviderDescriptor {
 				DeliveryMode: CaddyDeliveryAdminAPI,
 			},
 			{
+				Key:          "custom_import_path",
+				Label:        "Custom Directives Import Path (optional)",
+				Type:         "string",
+				Required:     false,
+				Placeholder:  "/etc/caddy/custom.caddy",
+				Description:  "Optional path or glob emitted as an `import` directive at the top of the rendered Caddyfile to preserve custom operator directives.",
+				DeliveryMode: CaddyDeliveryAdminAPI,
+			},
+			{
 				Key:          "file_path",
 				Label:        "Snippet File Path",
 				Type:         "string",
@@ -102,6 +112,15 @@ func (p *CaddyProvider) Descriptor() ProviderDescriptor {
 				Required:     false,
 				Placeholder:  "caddy reload --config /etc/caddy/Caddyfile",
 				Description:  "Optional command invoked after updating the local snippet file.",
+				DeliveryMode: CaddyDeliveryLocalFile,
+			},
+			{
+				Key:          "reload_url",
+				Label:        "Reload Endpoint URL (optional)",
+				Type:         "url",
+				Required:     false,
+				Placeholder:  "http://127.0.0.1:8081/reload",
+				Description:  "Optional HTTP reload webhook/sidecar endpoint triggered via POST after writing the local snippet file.",
 				DeliveryMode: CaddyDeliveryLocalFile,
 			},
 			{
@@ -224,6 +243,11 @@ func (p *CaddyProvider) ValidateConfig(config map[string]any, configuredSecrets 
 		if _, err := optionalBoolConfig(config, "insecure_skip_verify"); err != nil {
 			return err
 		}
+		if importPath, err := optionalStringConfig(config, "custom_import_path"); err != nil {
+			return err
+		} else if strings.ContainsAny(importPath, "\r\n\x00") {
+			return fmt.Errorf("%w: custom_import_path cannot contain newlines or null bytes", ErrValidation)
+		}
 		return nil
 
 	case CaddyDeliveryLocalFile:
@@ -236,6 +260,13 @@ func (p *CaddyProvider) ValidateConfig(config map[string]any, configuredSecrets 
 		}
 		if _, err := optionalStringConfig(config, "reload_command"); err != nil {
 			return err
+		}
+		if reloadURL, err := optionalStringConfig(config, "reload_url"); err != nil {
+			return err
+		} else if reloadURL != "" {
+			if err := validateHTTPURL("reload_url", reloadURL); err != nil {
+				return err
+			}
 		}
 		return nil
 
@@ -503,22 +534,502 @@ func (p *CaddyProvider) testSSH(ctx context.Context, target TargetRuntime) Conne
 	})
 }
 
-// RenderDesiredState implements DesiredStateRenderer (full Caddy rendering arrives in Ticket 11).
-func (p *CaddyProvider) RenderDesiredState(_ context.Context, _ TargetRuntime, _ InventorySnapshot) (DesiredState, error) {
-	return DesiredState{}, ErrNotImplemented
+// RenderDesiredState deterministically renders enabled Reverse Proxy Routes assigned to this Caddy target
+// into a clean Caddyfile configuration snippet.
+func (p *CaddyProvider) RenderDesiredState(_ context.Context, target TargetRuntime, snapshot InventorySnapshot) (DesiredState, error) {
+	rawRoutes := extractMapSlice(snapshot.Data, "routes")
+	routes := make([]caddyManagedRoute, 0, len(rawRoutes))
+	for _, raw := range rawRoutes {
+		enabled, _ := optionalBoolConfig(raw, "enabled")
+		if !enabled {
+			continue
+		}
+		r := caddyRouteFromMap(raw)
+		if r.Hostname == "" || r.Upstream == "" {
+			continue
+		}
+		routes = append(routes, r)
+	}
+	sortCaddyRoutes(routes)
+
+	customImportPath := ""
+	if mode, _ := optionalStringConfig(target.Config, "delivery_mode"); mode == CaddyDeliveryAdminAPI {
+		customImportPath, _ = optionalStringConfig(target.Config, "custom_import_path")
+	}
+
+	document := renderCaddyfile(target.Name, routes, customImportPath)
+	resources := make([]map[string]any, 0, len(routes))
+	for _, r := range routes {
+		resources = append(resources, r.toMap())
+	}
+
+	checksum := computeCanonicalChecksum(map[string]any{
+		"document": document,
+		"routes":   routes,
+	})
+
+	return DesiredState{
+		Format:    "caddyfile",
+		Resources: resources,
+		Document:  document,
+		Checksum:  checksum,
+		Metadata: map[string]any{
+			"custom_import_path": customImportPath,
+			"route_count":        len(routes),
+		},
+	}, nil
 }
 
-// InspectRemoteState implements RemoteStateInspector (full Caddy inspection arrives in Ticket 11).
-func (p *CaddyProvider) InspectRemoteState(_ context.Context, _ TargetRuntime) (RemoteState, error) {
-	return RemoteState{}, ErrNotImplemented
+// InspectRemoteState inspects the currently deployed Caddy state across the configured delivery adapter.
+func (p *CaddyProvider) InspectRemoteState(ctx context.Context, target TargetRuntime) (RemoteState, error) {
+	mode, err := requiredStringConfig(target.Config, "delivery_mode")
+	if err != nil {
+		return RemoteState{}, err
+	}
+	switch mode {
+	case CaddyDeliveryAdminAPI:
+		return p.inspectAdminAPI(ctx, target)
+	case CaddyDeliveryLocalFile:
+		return p.inspectLocalFile(target)
+	case CaddyDeliverySSHSFTP:
+		return p.inspectSSH(ctx, target)
+	default:
+		return RemoteState{}, fmt.Errorf("%w: unsupported Caddy delivery_mode %q", ErrValidation, mode)
+	}
 }
 
-// ComputePlan implements PlanCalculator (full Caddy diffing arrives in Ticket 11).
-func (p *CaddyProvider) ComputePlan(_ context.Context, _ TargetRuntime, _ DesiredState, _ RemoteState) (PlanResult, error) {
-	return PlanResult{}, ErrNotImplemented
+// ComputePlan compares the newly rendered Caddyfile against the currently deployed managed state,
+// generating both a line-by-line unified diff and route-level structured changes plus drift warnings.
+func (p *CaddyProvider) ComputePlan(_ context.Context, target TargetRuntime, desired DesiredState, remote RemoteState) (PlanResult, error) {
+	desiredRoutes := make([]caddyManagedRoute, 0, len(desired.Resources))
+	for _, m := range desired.Resources {
+		desiredRoutes = append(desiredRoutes, caddyRouteFromMap(m))
+	}
+	sortCaddyRoutes(desiredRoutes)
+
+	lastAppliedDoc := normalizeLineEndings(stringFromMap(target.Scope, "last_applied_document"))
+	lastAppliedRoutes := make([]caddyManagedRoute, 0)
+	for _, m := range extractMapSlice(target.Scope, "last_applied") {
+		lastAppliedRoutes = append(lastAppliedRoutes, caddyRouteFromMap(m))
+	}
+	sortCaddyRoutes(lastAppliedRoutes)
+
+	deliveryMode, _ := optionalStringConfig(target.Config, "delivery_mode")
+	remoteDoc := normalizeLineEndings(remote.Document)
+	desiredDoc := normalizeLineEndings(desired.Document)
+
+	remoteDrifted := false
+	driftWarning := ""
+	if driftedMeta, ok := remote.Metadata["drifted"].(bool); ok && driftedMeta {
+		remoteDrifted = true
+		if w, ok := remote.Metadata["drift_warning"].(string); ok && w != "" {
+			driftWarning = w
+		} else {
+			driftWarning = "Live Caddy configuration changed externally since the last Homa apply."
+		}
+	} else if deliveryMode != CaddyDeliveryAdminAPI {
+		if lastAppliedDoc != "" && remoteDoc != lastAppliedDoc {
+			remoteDrifted = true
+			driftWarning = "Remote managed Caddyfile changed externally since the last Homa apply."
+		} else if lastAppliedDoc == "" && strings.TrimSpace(remoteDoc) != "" && remoteDoc != desiredDoc {
+			remoteDrifted = true
+			driftWarning = "Remote managed Caddyfile already contains unmanaged content that differs from Homa desired state."
+		}
+	}
+
+	// Determine deployed routes for structured per-route diff reporting.
+	var deployedRoutes []caddyManagedRoute
+	if deliveryMode == CaddyDeliveryAdminAPI {
+		if remoteDrifted {
+			for _, m := range remote.Resources {
+				deployedRoutes = append(deployedRoutes, caddyRouteFromMap(m))
+			}
+		} else {
+			deployedRoutes = lastAppliedRoutes
+		}
+	} else {
+		if strings.TrimSpace(remoteDoc) != "" {
+			deployedRoutes = parseCaddySnippetRoutes(remoteDoc)
+		}
+	}
+
+	lastAppliedByHost := make(map[string]caddyManagedRoute, len(lastAppliedRoutes))
+	for _, r := range lastAppliedRoutes {
+		lastAppliedByHost[r.Hostname] = r
+	}
+	deployedByHost := make(map[string]caddyManagedRoute, len(deployedRoutes))
+	for _, r := range deployedRoutes {
+		deployedByHost[r.Hostname] = r
+	}
+	desiredByHost := make(map[string]caddyManagedRoute, len(desiredRoutes))
+	for _, r := range desiredRoutes {
+		desiredByHost[r.Hostname] = r
+	}
+
+	changes := make([]ResourceChange, 0, len(desiredRoutes)+len(deployedRoutes))
+	for _, d := range desiredRoutes {
+		dep, exists := deployedByHost[d.Hostname]
+		if !exists {
+			_, wasApplied := lastAppliedByHost[d.Hostname]
+			isDrift := remoteDrifted && wasApplied
+			summary := fmt.Sprintf("Create route %s → %s (TLS: %s)", d.Hostname, d.Upstream, d.TLSMode)
+			if isDrift {
+				summary = fmt.Sprintf("Drift: recreate route %s → %s (TLS: %s)", d.Hostname, d.Upstream, d.TLSMode)
+			}
+			changes = append(changes, ResourceChange{
+				Action:        ActionCreate,
+				ResourceType:  "proxy_route",
+				ResourceKey:   d.Hostname,
+				Summary:       summary,
+				After:         d.toMap(),
+				ExternalDrift: isDrift,
+			})
+			continue
+		}
+
+		if caddyRouteEqual(dep, d) {
+			changes = append(changes, ResourceChange{
+				Action:       ActionNoOp,
+				ResourceType: "proxy_route",
+				ResourceKey:  d.Hostname,
+				Summary:      fmt.Sprintf("Unchanged route %s → %s (TLS: %s)", d.Hostname, d.Upstream, d.TLSMode),
+				Before:       dep.toMap(),
+				After:        d.toMap(),
+			})
+			continue
+		}
+
+		prev, hadPrev := lastAppliedByHost[d.Hostname]
+		isDrift := remoteDrifted && (!hadPrev || !caddyRouteEqual(dep, prev))
+		changes = append(changes, ResourceChange{
+			Action:        ActionUpdate,
+			ResourceType:  "proxy_route",
+			ResourceKey:   d.Hostname,
+			Summary:       caddyRouteSummaryDiff(dep, d, isDrift),
+			Before:        dep.toMap(),
+			After:         d.toMap(),
+			ExternalDrift: isDrift,
+		})
+	}
+
+	for _, dep := range deployedRoutes {
+		if _, stillDesired := desiredByHost[dep.Hostname]; stillDesired {
+			continue
+		}
+		_, wasApplied := lastAppliedByHost[dep.Hostname]
+		isDrift := remoteDrifted && !wasApplied
+		summary := fmt.Sprintf("Delete route %s (%s)", dep.Hostname, dep.Upstream)
+		if isDrift {
+			summary = fmt.Sprintf("Drift: remove externally added route %s (%s)", dep.Hostname, dep.Upstream)
+		}
+		changes = append(changes, ResourceChange{
+			Action:        ActionDelete,
+			ResourceType:  "proxy_route",
+			ResourceKey:   dep.Hostname,
+			Summary:       summary,
+			Before:        dep.toMap(),
+			ExternalDrift: isDrift,
+		})
+	}
+
+	// Build line-by-line unified diff between currently deployed state and newly rendered Caddyfile.
+	targetLabel := strings.TrimSpace(target.Name)
+	if targetLabel == "" {
+		targetLabel = "caddy"
+	}
+	if fp, _ := optionalStringConfig(target.Config, "file_path"); fp != "" {
+		targetLabel = fp
+	} else if rfp, _ := optionalStringConfig(target.Config, "remote_file_path"); rfp != "" {
+		targetLabel = rfp
+	}
+	unifiedDiff := buildUnifiedDiff("deployed ("+targetLabel+")", "desired ("+targetLabel+")", remoteDoc, desiredDoc)
+
+	// If the rendered Caddyfile text differs from deployed state even when parsed routes look identical
+	// (e.g. external drift, custom_import_path change, comments/formatting change, or empty-routes init),
+	// record an explicit caddy_config change so HasChanges and Summary stay accurate.
+	hasActionableRouteChange := false
+	hasRouteDrift := false
+	for _, ch := range changes {
+		if ch.Action == ActionCreate || ch.Action == ActionUpdate || ch.Action == ActionDelete {
+			hasActionableRouteChange = true
+		}
+		if ch.ExternalDrift {
+			hasRouteDrift = true
+		}
+	}
+	if (unifiedDiff != "" || remoteDrifted) && (!hasActionableRouteChange || (remoteDrifted && !hasRouteDrift)) {
+		action := ActionUpdate
+		summary := "Update rendered Caddyfile configuration"
+		if remoteDrifted {
+			summary = driftWarning
+		} else if strings.TrimSpace(remoteDoc) == "" {
+			action = ActionCreate
+			summary = "Initialize managed Caddyfile snippet"
+		}
+		changes = append(changes, ResourceChange{
+			Action:        action,
+			ResourceType:  "caddy_config",
+			ResourceKey:   targetLabel,
+			Summary:       summary,
+			ExternalDrift: remoteDrifted,
+		})
+	}
+
+	sortResourceChanges(changes)
+
+	var summary PlanSummary
+	for _, ch := range changes {
+		switch ch.Action {
+		case ActionCreate:
+			summary.Creates++
+		case ActionUpdate:
+			summary.Updates++
+		case ActionDelete:
+			summary.Deletes++
+		case ActionNoOp:
+			summary.NoOps++
+		}
+		if ch.ExternalDrift {
+			summary.Drifts++
+		}
+	}
+
+	hasChanges := unifiedDiff != "" || remoteDrifted || (summary.Creates+summary.Updates+summary.Deletes > 0)
+	hasDrift := remoteDrifted || summary.Drifts > 0
+
+	return PlanResult{
+		Changes:          changes,
+		UnifiedDiff:      unifiedDiff,
+		RenderedDocument: desiredDoc,
+		DriftWarning:     driftWarning,
+		HasChanges:       hasChanges,
+		HasDrift:         hasDrift,
+		DesiredChecksum:  desired.Checksum,
+		RemoteChecksum:   remote.Checksum,
+		Summary:          summary,
+	}, nil
 }
 
-// ApplyPlan implements ApplyExecutor (full Caddy delivery arrives in Ticket 11).
-func (p *CaddyProvider) ApplyPlan(_ context.Context, _ TargetRuntime, _ PlanResult, _ func(ProgressEvent)) (ApplyResult, error) {
-	return ApplyResult{}, ErrNotImplemented
+// ApplyPlan delivers the reviewed rendered Caddyfile through the configured delivery adapter.
+func (p *CaddyProvider) ApplyPlan(ctx context.Context, target TargetRuntime, plan PlanResult, emit func(ProgressEvent)) (ApplyResult, error) {
+	mode, err := requiredStringConfig(target.Config, "delivery_mode")
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if plan.RenderedDocument == "" {
+		return ApplyResult{}, fmt.Errorf("%w: plan is missing rendered Caddyfile document", ErrValidation)
+	}
+
+	switch mode {
+	case CaddyDeliveryAdminAPI:
+		return p.applyAdminAPI(ctx, target, plan, emit)
+	case CaddyDeliveryLocalFile:
+		return p.applyLocalFile(ctx, target, plan, emit)
+	case CaddyDeliverySSHSFTP:
+		return p.applySSH(ctx, target, plan, emit)
+	default:
+		return ApplyResult{}, fmt.Errorf("%w: unsupported Caddy delivery_mode %q", ErrValidation, mode)
+	}
+}
+
+func (p *CaddyProvider) inspectAdminAPI(ctx context.Context, target TargetRuntime) (RemoteState, error) {
+	adminURLRaw, err := requiredStringConfig(target.Config, "admin_url")
+	if err != nil {
+		return RemoteState{}, err
+	}
+	parsedBase, err := url.Parse(strings.TrimRight(adminURLRaw, "/"))
+	if err != nil {
+		return RemoteState{}, fmt.Errorf("invalid Caddy admin_url: %w", err)
+	}
+
+	skipVerify, _ := optionalBoolConfig(target.Config, "insecure_skip_verify")
+	timeoutSec, _ := optionalTimeoutConfig(target.Config, "timeout_seconds")
+	token := strings.TrimSpace(target.Secrets["admin_api_token"])
+
+	endpoint := *parsedBase
+	endpoint.Path = strings.TrimRight(parsedBase.Path, "/") + "/config/"
+
+	client := buildHTTPClient(p.baseClient, time.Duration(timeoutSec)*time.Second, skipVerify)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return RemoteState{}, fmt.Errorf("construct Caddy Admin API request: %s", sanitizeHTTPError(err, token))
+	}
+	req.Header.Set("Accept", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return RemoteState{}, fmt.Errorf("reach Caddy Admin API at %s: %s", parsedBase.Host, sanitizeHTTPError(err, token))
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxCaddyAPIResponseBytes))
+	if err != nil {
+		return RemoteState{}, fmt.Errorf("read Caddy Admin API /config/ response: %w", err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return RemoteState{}, fmt.Errorf("caddy Admin API rejected authentication (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return RemoteState{}, fmt.Errorf("caddy Admin API /config/ returned HTTP %d", resp.StatusCode)
+	}
+
+	var configDoc any
+	if err := json.Unmarshal(bodyBytes, &configDoc); err != nil {
+		return RemoteState{}, fmt.Errorf("caddy Admin API /config/ returned invalid JSON: %w", err)
+	}
+
+	checksum := computeCanonicalChecksum(configDoc)
+	lastAppliedDoc := normalizeLineEndings(stringFromMap(target.Scope, "last_applied_document"))
+	lastAppliedRemoteChecksum := strings.TrimSpace(stringFromMap(target.Scope, "last_applied_remote_checksum"))
+
+	now := time.Now().UTC()
+	meta := map[string]any{
+		"delivery_mode": CaddyDeliveryAdminAPI,
+		"endpoint":      parsedBase.Host,
+	}
+
+	var doc string
+	var resources []map[string]any
+	if lastAppliedDoc != "" && lastAppliedRemoteChecksum != "" {
+		if checksum == lastAppliedRemoteChecksum {
+			doc = lastAppliedDoc
+			meta["drifted"] = false
+		} else {
+			doc = summarizeCaddyJSONConfig(configDoc)
+			meta["drifted"] = true
+			meta["drift_warning"] = fmt.Sprintf("Live Caddy Admin API configuration at %s changed externally since the last Homa apply.", parsedBase.Host)
+			if rootMap, ok := configDoc.(map[string]any); ok {
+				for _, r := range extractRoutesFromCaddyJSON(rootMap) {
+					resources = append(resources, r.toMap())
+				}
+			}
+		}
+	} else if rootMap, ok := configDoc.(map[string]any); ok {
+		liveRoutes := extractRoutesFromCaddyJSON(rootMap)
+		if len(liveRoutes) > 0 {
+			doc = summarizeCaddyJSONConfig(configDoc)
+			for _, r := range liveRoutes {
+				resources = append(resources, r.toMap())
+			}
+			meta["drifted"] = true
+			meta["drift_warning"] = fmt.Sprintf("Caddy Admin API at %s already serves %d unmanaged route(s); applying will replace live config unless imported via custom_import_path.", parsedBase.Host, len(liveRoutes))
+		}
+	}
+
+	return RemoteState{
+		Format:    "caddyfile",
+		Resources: resources,
+		Document:  doc,
+		Checksum:  checksum,
+		FetchedAt: now,
+		Metadata:  meta,
+	}, nil
+}
+
+func (p *CaddyProvider) applyAdminAPI(ctx context.Context, target TargetRuntime, plan PlanResult, emit func(ProgressEvent)) (ApplyResult, error) {
+	adminURLRaw, err := requiredStringConfig(target.Config, "admin_url")
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	parsedBase, err := url.Parse(strings.TrimRight(adminURLRaw, "/"))
+	if err != nil {
+		return ApplyResult{}, fmt.Errorf("invalid Caddy admin_url: %w", err)
+	}
+
+	skipVerify, _ := optionalBoolConfig(target.Config, "insecure_skip_verify")
+	timeoutSec, _ := optionalTimeoutConfig(target.Config, "timeout_seconds")
+	token := strings.TrimSpace(target.Secrets["admin_api_token"])
+
+	endpoint := *parsedBase
+	endpoint.Path = strings.TrimRight(parsedBase.Path, "/") + "/load"
+
+	actionable := actionablePlanChanges(plan.Changes)
+	result := ApplyResult{Changes: make([]ResourceChange, 0, len(actionable))}
+
+	emitProgress(emit, "info", parsedBase.Host, fmt.Sprintf("Pushing rendered Caddyfile (%d bytes) to Caddy Admin API %s/load...", len(plan.RenderedDocument), parsedBase.Host), 0, 2)
+
+	client := buildHTTPClient(p.baseClient, time.Duration(timeoutSec)*time.Second, skipVerify)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), strings.NewReader(plan.RenderedDocument))
+	if err != nil {
+		result.Failed = 1
+		return result, fmt.Errorf("construct Caddy Admin API /load request: %s", sanitizeHTTPError(err, token))
+	}
+	req.Header.Set("Content-Type", "text/caddyfile")
+	req.Header.Set("Accept", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		result.Failed = 1
+		msg := fmt.Sprintf("Failed to push configuration to Caddy Admin API %s: %s", parsedBase.Host, sanitizeHTTPError(err, token))
+		emitProgress(emit, "error", parsedBase.Host, msg, 1, 2)
+		return result, fmt.Errorf("%s", msg)
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, maxTestResponseBytes))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		result.Failed = 1
+		msg := fmt.Sprintf("Caddy Admin API rejected authentication on /load (HTTP %d).", resp.StatusCode)
+		emitProgress(emit, "error", parsedBase.Host, msg, 1, 2)
+		return result, fmt.Errorf("%s", msg)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		result.Failed = 1
+		detail := extractCaddyAPIError(bodyBytes)
+		msg := fmt.Sprintf("Caddy Admin API /load failed (HTTP %d)", resp.StatusCode)
+		if detail != "" {
+			msg = fmt.Sprintf("%s: %s", msg, detail)
+		}
+		emitProgress(emit, "error", parsedBase.Host, msg, 1, 2)
+		return result, fmt.Errorf("%s", msg)
+	}
+
+	result.Applied = max(1, len(actionable))
+	result.Changes = actionable
+	emitProgress(emit, "info", parsedBase.Host, fmt.Sprintf("Caddy Admin API validated and loaded configuration cleanly (%d changes).", result.Applied), 2, 2)
+	return result, nil
+}
+
+func extractCaddyAPIError(body []byte) string {
+	var errObj struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &errObj); err == nil && strings.TrimSpace(errObj.Error) != "" {
+		return strings.TrimSpace(errObj.Error)
+	}
+	return strings.TrimSpace(string(body))
+}
+
+func actionablePlanChanges(changes []ResourceChange) []ResourceChange {
+	out := make([]ResourceChange, 0, len(changes))
+	for _, ch := range changes {
+		if ch.Action == ActionCreate || ch.Action == ActionUpdate || ch.Action == ActionDelete {
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
+func emitProgress(emit func(ProgressEvent), level, resourceKey, msg string, completed, total int) {
+	if emit == nil {
+		return
+	}
+	emit(ProgressEvent{
+		Timestamp:   time.Now().UTC(),
+		Level:       level,
+		ResourceKey: resourceKey,
+		Message:     msg,
+		Completed:   completed,
+		Total:       total,
+	})
 }

@@ -58,9 +58,10 @@ type UpdateTagInput struct {
 
 // Service manages hierarchical nodes, shared tags, and Markdown notes.
 type Service struct {
-	repo          db.InventoryRepository
-	now           func() time.Time
-	dnsChangeHook func(ctx context.Context, targetID, reason string)
+	repo                 db.InventoryRepository
+	now                  func() time.Time
+	dnsChangeHook        func(ctx context.Context, targetID, reason string)
+	proxyRouteChangeHook func(ctx context.Context, targetID, reason string)
 }
 
 // NewService constructs an inventory Service backed by repo.
@@ -82,6 +83,19 @@ func (s *Service) notifyDNSChange(ctx context.Context, targetID *string, reason 
 		return
 	}
 	s.dnsChangeHook(ctx, strings.TrimSpace(*targetID), reason)
+}
+
+// SetProxyRouteChangeHook registers a callback invoked whenever reverse proxy routes change
+// for an Automation Target (used to trigger per-target Auto-Sync).
+func (s *Service) SetProxyRouteChangeHook(fn func(ctx context.Context, targetID, reason string)) {
+	s.proxyRouteChangeHook = fn
+}
+
+func (s *Service) notifyProxyRouteChange(ctx context.Context, targetID *string, reason string) {
+	if s.proxyRouteChangeHook == nil || targetID == nil || strings.TrimSpace(*targetID) == "" {
+		return
+	}
+	s.proxyRouteChangeHook(ctx, strings.TrimSpace(*targetID), reason)
 }
 
 // CreateTag validates and persists a new shared tag.

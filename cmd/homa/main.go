@@ -93,6 +93,7 @@ func run() error {
 	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{})
 	autoSvc.ConfigureEngine(invSvc, jobRunner)
 	invSvc.SetDNSChangeHook(autoSvc.HandleDNSInventoryChange)
+	invSvc.SetProxyRouteChangeHook(autoSvc.HandleProxyInventoryChange)
 	if err := jobRunner.Start(ctx); err != nil {
 		return fmt.Errorf("start background job runner: %w", err)
 	}

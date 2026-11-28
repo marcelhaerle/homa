@@ -2432,9 +2432,11 @@ export interface components {
         PlanResult: {
             changes: components["schemas"]["ResourceChange"][] | null;
             desired_checksum: string;
+            drift_warning?: string;
             has_changes: boolean;
             has_drift: boolean;
             remote_checksum: string;
+            rendered_document?: string;
             summary: components["schemas"]["PlanSummary"];
             unified_diff?: string;
             unmanaged?: components["schemas"]["ResourceChange"][] | null;
