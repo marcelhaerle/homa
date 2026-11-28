@@ -30,6 +30,43 @@ const (
 
 	// SyncStatusNever indicates no Plan/Apply run has completed yet.
 	SyncStatusNever = "never"
+	// SyncStatusOK indicates remote target matches Homa desired state.
+	SyncStatusOK = "ok"
+	// SyncStatusDrift indicates pending changes or external drift were detected on the target.
+	SyncStatusDrift = "drift"
+	// SyncStatusError indicates the most recent Plan or Apply failed.
+	SyncStatusError = "error"
+
+	// PlanStatusPending indicates a generated plan has changes awaiting explicit operator Apply.
+	PlanStatusPending = "pending"
+	// PlanStatusNoChanges indicates a generated plan confirmed desired and remote state match.
+	PlanStatusNoChanges = "no_changes"
+	// PlanStatusApplied indicates a plan was applied successfully.
+	PlanStatusApplied = "applied"
+	// PlanStatusStale indicates desired or remote state changed after the plan was generated.
+	PlanStatusStale = "stale"
+	// PlanStatusSuperseded indicates a newer plan replaced this pending plan.
+	PlanStatusSuperseded = "superseded"
+	// PlanStatusFailed indicates applying this plan encountered an error.
+	PlanStatusFailed = "failed"
+
+	// ActionCreate indicates a new remote resource will be created.
+	ActionCreate = "create"
+	// ActionUpdate indicates an existing remote resource will be updated.
+	ActionUpdate = "update"
+	// ActionDelete indicates a Homa-managed remote resource will be deleted.
+	ActionDelete = "delete"
+	// ActionNoOp indicates a managed resource is already in sync.
+	ActionNoOp = "no_op"
+	// ActionUnmanaged indicates an unmanaged remote resource left untouched by Homa.
+	ActionUnmanaged = "unmanaged"
+
+	// JobTypePlan identifies a background Plan execution job.
+	JobTypePlan = "automation_plan"
+	// JobTypeApply identifies a background Apply execution job.
+	JobTypeApply = "automation_apply"
+	// JobTypeAutoSync identifies an automatic Plan & Apply job triggered by inventory changes.
+	JobTypeAutoSync = "automation_auto_sync"
 
 	// MaskedSecretPlaceholder is the fixed write-only mask returned by API responses.
 	MaskedSecretPlaceholder = "••••••••"
@@ -92,6 +129,7 @@ type TargetRuntime struct {
 	ProviderType string            `json:"provider_type"`
 	Config       map[string]any    `json:"config"`
 	Secrets      map[string]string `json:"-"`
+	Scope        map[string]any    `json:"-"`
 }
 
 // InventorySnapshot carries the inventory inputs needed to render desired state for a target.
@@ -133,16 +171,18 @@ type ResourceChange struct {
 
 // PlanSummary aggregates planned resource change counts.
 type PlanSummary struct {
-	Creates int `json:"creates"`
-	Updates int `json:"updates"`
-	Deletes int `json:"deletes"`
-	NoOps   int `json:"no_ops"`
-	Drifts  int `json:"drifts"`
+	Creates   int `json:"creates"`
+	Updates   int `json:"updates"`
+	Deletes   int `json:"deletes"`
+	NoOps     int `json:"no_ops"`
+	Drifts    int `json:"drifts"`
+	Unmanaged int `json:"unmanaged"`
 }
 
 // PlanResult contains the structured and/or textual diff produced by ComputePlan.
 type PlanResult struct {
 	Changes         []ResourceChange `json:"changes"`
+	Unmanaged       []ResourceChange `json:"unmanaged,omitempty"`
 	UnifiedDiff     string           `json:"unified_diff,omitempty"`
 	HasChanges      bool             `json:"has_changes"`
 	HasDrift        bool             `json:"has_drift"`

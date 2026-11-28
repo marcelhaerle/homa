@@ -22,6 +22,37 @@ type ApiToken struct {
 	CreatedAt   string         `json:"created_at"`
 }
 
+type AutomationPlan struct {
+	ID                  string         `json:"id"`
+	TargetID            string         `json:"target_id"`
+	ProviderType        string         `json:"provider_type"`
+	Status              string         `json:"status"`
+	TriggerSource       string         `json:"trigger_source"`
+	PlanJobRunID        sql.NullString `json:"plan_job_run_id"`
+	ApplyJobRunID       sql.NullString `json:"apply_job_run_id"`
+	DesiredChecksum     string         `json:"desired_checksum"`
+	RemoteChecksum      string         `json:"remote_checksum"`
+	HasChanges          int64          `json:"has_changes"`
+	HasDrift            int64          `json:"has_drift"`
+	CreatesCount        int64          `json:"creates_count"`
+	UpdatesCount        int64          `json:"updates_count"`
+	DeletesCount        int64          `json:"deletes_count"`
+	NoOpsCount          int64          `json:"no_ops_count"`
+	DriftsCount         int64          `json:"drifts_count"`
+	UnmanagedCount      int64          `json:"unmanaged_count"`
+	PlanJson            string         `json:"plan_json"`
+	DesiredSnapshotJson string         `json:"desired_snapshot_json"`
+	ApplyResultJson     string         `json:"apply_result_json"`
+	StaleReason         string         `json:"stale_reason"`
+	CreatedByUserID     sql.NullString `json:"created_by_user_id"`
+	CreatedByName       string         `json:"created_by_name"`
+	AppliedByUserID     sql.NullString `json:"applied_by_user_id"`
+	AppliedByName       string         `json:"applied_by_name"`
+	CreatedAt           string         `json:"created_at"`
+	AppliedAt           sql.NullString `json:"applied_at"`
+	UpdatedAt           string         `json:"updated_at"`
+}
+
 type AutomationTarget struct {
 	ID              string         `json:"id"`
 	Name            string         `json:"name"`
@@ -37,6 +68,15 @@ type AutomationTarget struct {
 	Notes           string         `json:"notes"`
 	CreatedAt       string         `json:"created_at"`
 	UpdatedAt       string         `json:"updated_at"`
+}
+
+type AutomationTargetState struct {
+	TargetID         string         `json:"target_id"`
+	ManagedStateJson string         `json:"managed_state_json"`
+	DesiredChecksum  string         `json:"desired_checksum"`
+	RemoteChecksum   string         `json:"remote_checksum"`
+	LastPlanID       sql.NullString `json:"last_plan_id"`
+	UpdatedAt        string         `json:"updated_at"`
 }
 
 type DnsRecord struct {

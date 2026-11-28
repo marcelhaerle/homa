@@ -1,23 +1,22 @@
+import { PlanDiffRow } from "@/components/automation/PlanApplyDrawer";
+import { JobLogConsole } from "@/components/jobs/JobLogConsole";
 import { JobProgressBar } from "@/components/jobs/JobProgressBar";
-import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { StatusIndicator } from "@/components/ui/status-indicator";
-import { type JobLogEntry, type JobRun, getJobDetail } from "@/lib/api/client";
+import { type JobRun, getAutomationPlan } from "@/lib/api/client";
 import {
   formatJobDuration,
   formatJobStatus,
   formatJobTriggerActor,
   formatJobType,
-  formatLogTime,
   formatTimestamp,
   formatTriggerSource,
-  isActiveJobStatus,
   jobStatusTone,
 } from "@/lib/jobs";
+import { useJobRunStream } from "@/lib/useJobRunStream";
 import { cn } from "@/lib/utils";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, Check, Copy } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 interface JobDetailDrawerProps {
   runId: string | null;
@@ -25,175 +24,32 @@ interface JobDetailDrawerProps {
   onClose: () => void;
 }
 
-function mergeLogs(existing: JobLogEntry[], incoming: JobLogEntry[]): JobLogEntry[] {
-  if (incoming.length === 0) {
-    return existing;
-  }
-  const byId = new Map<number, JobLogEntry>();
-  for (const entry of existing) {
-    byId.set(entry.id, entry);
-  }
-  for (const entry of incoming) {
-    byId.set(entry.id, entry);
-  }
-  return Array.from(byId.values()).sort((a, b) => a.id - b.id);
-}
-
-function logLevelClass(level: string): string {
-  switch (level) {
-    case "error":
-      return "text-status-err";
-    case "warn":
-      return "text-status-warn";
-    case "debug":
-      return "text-ink-subtle";
-    default:
-      return "text-ink-muted";
-  }
-}
-
 export function JobDetailDrawer({ runId, initialRun, onClose }: JobDetailDrawerProps) {
-  const queryClient = useQueryClient();
-  const [liveRun, setLiveRun] = useState<JobRun | null>(null);
-  const [logs, setLogs] = useState<JobLogEntry[]>([]);
-  const [sseConnected, setSseConnected] = useState(false);
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [copied, setCopied] = useState(false);
-
-  const logPaneRef = useRef<HTMLDivElement | null>(null);
-
-  const detailQuery = useQuery({
-    queryKey: ["jobs", "detail", runId],
-    queryFn: () => getJobDetail(runId ?? ""),
+  const { activeRun, logs, sseConnected, detailQuery } = useJobRunStream({
+    runId,
     enabled: Boolean(runId),
+    initialRun,
+  });
+
+  const planId =
+    activeRun?.summary && typeof activeRun.summary.plan_id === "string"
+      ? activeRun.summary.plan_id
+      : null;
+
+  const planQuery = useQuery({
+    queryKey: ["automation", "plan", planId],
+    queryFn: () => getAutomationPlan(planId ?? ""),
+    enabled: Boolean(runId && planId),
     retry: false,
   });
 
-  // Reset local streaming state when switching selected run.
-  useEffect(() => {
-    setLiveRun(runId && initialRun?.id === runId ? initialRun : null);
-    setLogs([]);
-    setSseConnected(false);
-    setAutoScroll(true);
-    setCopied(false);
-  }, [initialRun, runId]);
-
-  // Seed run + replayed stored logs from initial GET /api/v1/jobs/{id}.
-  useEffect(() => {
-    if (!detailQuery.data) {
-      return;
-    }
-    setLiveRun((prev) => {
-      if (!prev || prev.id !== detailQuery.data.run.id) {
-        return detailQuery.data.run;
-      }
-      // Prefer whichever snapshot has the more recent updated_at.
-      return Date.parse(detailQuery.data.run.updated_at) >= Date.parse(prev.updated_at)
-        ? detailQuery.data.run
-        : prev;
-    });
-    setLogs((prev) => mergeLogs(prev, detailQuery.data.logs ?? []));
-  }, [detailQuery.data]);
-
-  const activeRun = liveRun ?? detailQuery.data?.run ?? initialRun ?? null;
-  const shouldStream = Boolean(runId && activeRun && isActiveJobStatus(activeRun.status));
-
-  // Subscribe to live SSE events while the selected run is queued or running.
-  useEffect(() => {
-    if (!shouldStream || !runId || typeof EventSource === "undefined") {
-      setSseConnected(false);
-      return;
-    }
-
-    const source = new EventSource(`/api/v1/jobs/${encodeURIComponent(runId)}/events`);
-    setSseConnected(true);
-
-    const handleSnapshotOrStatus = (ev: MessageEvent) => {
-      try {
-        const updated = JSON.parse(String(ev.data)) as JobRun;
-        setLiveRun(updated);
-        if (!isActiveJobStatus(updated.status)) {
-          setSseConnected(false);
-          source.close();
-          void queryClient.invalidateQueries({ queryKey: ["jobs"] });
-        }
-      } catch {
-        // Ignore malformed SSE frames.
-      }
-    };
-
-    const handleProgress = (ev: MessageEvent) => {
-      try {
-        const updated = JSON.parse(String(ev.data)) as JobRun;
-        setLiveRun(updated);
-      } catch {
-        // Ignore malformed SSE frames.
-      }
-    };
-
-    const handleLog = (ev: MessageEvent) => {
-      try {
-        const entry = JSON.parse(String(ev.data)) as JobLogEntry;
-        setLogs((prev) => mergeLogs(prev, [entry]));
-      } catch {
-        // Ignore malformed SSE frames.
-      }
-    };
-
-    source.addEventListener("snapshot", handleSnapshotOrStatus);
-    source.addEventListener("status", handleSnapshotOrStatus);
-    source.addEventListener("progress", handleProgress);
-    source.addEventListener("log", handleLog);
-    source.onopen = () => {
-      setSseConnected(true);
-    };
-    source.onerror = () => {
-      setSseConnected(false);
-    };
-
-    return () => {
-      setSseConnected(false);
-      source.close();
-    };
-  }, [queryClient, runId, shouldStream]);
-
-  // Smart auto-scroll when new logs arrive.
-  useEffect(() => {
-    if (!autoScroll || !logPaneRef.current || logs.length === 0) {
-      return;
-    }
-    logPaneRef.current.scrollTop = logPaneRef.current.scrollHeight;
-  }, [autoScroll, logs.length]);
-
-  const handleLogScroll = useCallback(() => {
-    const el = logPaneRef.current;
-    if (!el) {
-      return;
-    }
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setAutoScroll(distanceFromBottom <= 24);
-  }, []);
-
-  const handleCopyLogs = useCallback(async () => {
-    const text = logs
-      .map((entry) => {
-        const fields =
-          entry.fields && Object.keys(entry.fields).length > 0
-            ? ` ${JSON.stringify(entry.fields)}`
-            : "";
-        return `[${formatLogTime(entry.created_at)}] ${entry.level.toUpperCase()} ${entry.message}${fields}`;
-      })
-      .join("\n");
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard unavailable in restricted browser context.
-    }
-  }, [logs]);
+  const planActionableChanges = useMemo(
+    () =>
+      (planQuery.data?.plan.changes ?? []).filter(
+        (ch) => ch.action === "create" || ch.action === "update" || ch.action === "delete",
+      ),
+    [planQuery.data?.plan.changes],
+  );
 
   const summaryEntries = useMemo(() => {
     if (!activeRun?.summary) {
@@ -317,90 +173,27 @@ export function JobDetailDrawer({ runId, initialRun, onClose }: JobDetailDrawerP
             </div>
           )}
 
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
-                  Execution Logs
-                </span>
-                {sseConnected && (
-                  <StatusIndicator tone="ok" label="Live" className="text-[11px] text-ink-muted" />
-                )}
+          {planQuery.data && planActionableChanges.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+                Plan Diff Snapshot ({planActionableChanges.length})
               </div>
-
-              <div className="flex items-center gap-1.5">
-                {!autoScroll && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setAutoScroll(true);
-                      if (logPaneRef.current) {
-                        logPaneRef.current.scrollTop = logPaneRef.current.scrollHeight;
-                      }
-                    }}
-                  >
-                    <ArrowDownToLine size={16} strokeWidth={1.5} />
-                    <span>Resume auto-scroll</span>
-                  </Button>
-                )}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={logs.length === 0}
-                  onClick={() => void handleCopyLogs()}
-                >
-                  {copied ? (
-                    <Check size={16} strokeWidth={1.5} />
-                  ) : (
-                    <Copy size={16} strokeWidth={1.5} />
-                  )}
-                  <span>{copied ? "Copied" : "Copy logs"}</span>
-                </Button>
+              <div className="space-y-1.5">
+                {planActionableChanges.map((ch) => (
+                  <PlanDiffRow key={`${ch.action}-${ch.resource_key}-${ch.summary}`} change={ch} />
+                ))}
               </div>
             </div>
+          )}
 
-            <div
-              ref={logPaneRef}
-              onScroll={handleLogScroll}
-              aria-label="Job execution logs"
-              className="h-[360px] overflow-y-auto bg-canvas p-3 font-mono text-[12px] leading-relaxed"
-            >
-              {logs.length === 0 ? (
-                <div className="py-8 text-center text-ink-subtle">
-                  {isActiveJobStatus(activeRun.status)
-                    ? "Waiting for log output..."
-                    : "No log entries recorded for this run."}
-                </div>
-              ) : (
-                <ul className="space-y-1">
-                  {logs.map((entry) => (
-                    <li key={entry.id} className="flex items-start gap-2.5">
-                      <span className="shrink-0 tabular-nums text-ink-subtle">
-                        {formatLogTime(entry.created_at)}
-                      </span>
-                      <span className={cn("w-11 shrink-0 uppercase", logLevelClass(entry.level))}>
-                        {entry.level}
-                      </span>
-                      <span
-                        className={cn(
-                          "min-w-0 flex-1 break-words text-ink",
-                          entry.level === "error" && "text-status-err",
-                        )}
-                      >
-                        {entry.message}
-                        {entry.fields && Object.keys(entry.fields).length > 0 && (
-                          <span className="ml-2 text-ink-subtle">
-                            {JSON.stringify(entry.fields)}
-                          </span>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+          <JobLogConsole
+            logs={logs}
+            status={activeRun.status}
+            sseConnected={sseConnected}
+            ariaLabel="Job execution logs"
+            heightClassName="h-[360px]"
+            showFields
+          />
         </div>
       )}
     </Drawer>

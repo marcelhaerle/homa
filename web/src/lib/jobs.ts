@@ -27,6 +27,8 @@ export function formatJobType(jobType: string): string {
       return "Plan";
     case "automation_apply":
       return "Apply";
+    case "automation_auto_sync":
+      return "Auto-Sync";
     case "network_scan":
       return "Network Scan";
     default:

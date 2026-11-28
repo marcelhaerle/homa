@@ -872,6 +872,29 @@ func (s *Service) UpdateIPAllocation(ctx context.Context, id string, input Updat
 		return IPAllocation{}, err
 	}
 
+	if next.Address != existing.Address && s.dnsChangeHook != nil {
+		if linkedDNS, dnsErr := s.listLinkedDNSRecordsForIP(ctx, existing.ID); dnsErr == nil {
+			notifiedTargets := make(map[string]struct{})
+			for _, rec := range linkedDNS {
+				if !rec.Managed {
+					continue
+				}
+				zone, zErr := s.repo.GetDNSZoneByID(ctx, rec.ZoneID)
+				if zErr != nil || zone.TargetID == nil {
+					continue
+				}
+				tid := strings.TrimSpace(*zone.TargetID)
+				if tid == "" {
+					continue
+				}
+				if _, seen := notifiedTargets[tid]; !seen {
+					notifiedTargets[tid] = struct{}{}
+					s.notifyDNSChange(ctx, zone.TargetID, fmt.Sprintf("Linked IP updated (%s → %s)", existing.Address, next.Address))
+				}
+			}
+		}
+	}
+
 	return s.GetIPAllocation(ctx, existing.ID)
 }
 

@@ -235,6 +235,7 @@ type Runner struct {
 
 	handlersMu sync.RWMutex
 	handlers   map[string]HandlerFunc
+	onComplete []func(JobRun)
 
 	queue chan string
 
@@ -280,6 +281,16 @@ func (r *Runner) RegisterHandler(jobType string, handler HandlerFunc) {
 	r.handlersMu.Lock()
 	defer r.handlersMu.Unlock()
 	r.handlers[strings.TrimSpace(jobType)] = handler
+}
+
+// OnRunComplete registers a callback invoked after a job run reaches terminal status in SQLite.
+func (r *Runner) OnRunComplete(fn func(JobRun)) {
+	if fn == nil {
+		return
+	}
+	r.handlersMu.Lock()
+	defer r.handlersMu.Unlock()
+	r.onComplete = append(r.onComplete, fn)
 }
 
 // RegisteredJobTypes returns all currently registered job type identifiers sorted alphabetically.
@@ -986,6 +997,14 @@ func (r *Runner) finishRun(ctx context.Context, runID, status string, summary ma
 		RunID: finalRun.ID,
 		Run:   &finalRun,
 	})
+
+	r.handlersMu.RLock()
+	callbacks := make([]func(JobRun), len(r.onComplete))
+	copy(callbacks, r.onComplete)
+	r.handlersMu.RUnlock()
+	for _, cb := range callbacks {
+		cb(finalRun)
+	}
 }
 
 func (r *Runner) appendLog(ctx context.Context, runID, level, message string, fields map[string]any) error {

@@ -9,11 +9,14 @@ import (
 	"maps"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"homa/internal/db"
+	"homa/internal/inventory"
+	"homa/internal/jobs"
 	"homa/internal/secrets"
 )
 
@@ -103,11 +106,18 @@ type UpdateTargetInput struct {
 	Notes        *string
 }
 
-// Service manages Automation Targets, AES-256-GCM secret persistence, and provider registry operations.
+// Service manages Automation Targets, AES-256-GCM secret persistence, provider registry operations,
+// and the Plan & Apply + Auto-Sync execution engine.
 type Service struct {
 	repo     db.AutomationRepository
 	vault    *secrets.Vault
 	registry *Registry
+
+	inv    *inventory.Service
+	runner *jobs.Runner
+
+	autoSyncMu      sync.Mutex
+	pendingAutoSync map[string]string
 }
 
 // NewService constructs an automation domain service.
@@ -116,9 +126,10 @@ func NewService(repo db.AutomationRepository, vault *secrets.Vault, registry *Re
 		registry = DefaultRegistry(nil)
 	}
 	return &Service{
-		repo:     repo,
-		vault:    vault,
-		registry: registry,
+		repo:            repo,
+		vault:           vault,
+		registry:        registry,
+		pendingAutoSync: make(map[string]string),
 	}
 }
 

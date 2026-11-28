@@ -490,6 +490,29 @@ func (s *Service) UpdateService(ctx context.Context, id string, input UpdateServ
 		return HostedService{}, err
 	}
 
+	if !equalOptionalString(next.IPAllocationID, existing.IPAllocationID) && s.dnsChangeHook != nil {
+		if linkedDNS, dnsErr := s.repo.ListDNSRecordsByService(ctx, existing.ID); dnsErr == nil {
+			notifiedTargets := make(map[string]struct{})
+			for _, rec := range linkedDNS {
+				if !rec.Managed {
+					continue
+				}
+				zone, zErr := s.repo.GetDNSZoneByID(ctx, rec.ZoneID)
+				if zErr != nil || zone.TargetID == nil {
+					continue
+				}
+				tid := strings.TrimSpace(*zone.TargetID)
+				if tid == "" {
+					continue
+				}
+				if _, seen := notifiedTargets[tid]; !seen {
+					notifiedTargets[tid] = struct{}{}
+					s.notifyDNSChange(ctx, zone.TargetID, fmt.Sprintf("Service %q linked IP updated", next.Name))
+				}
+			}
+		}
+	}
+
 	return s.GetService(ctx, existing.ID)
 }
 

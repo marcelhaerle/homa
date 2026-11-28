@@ -410,17 +410,28 @@ func (s *Service) UpdateDNSZone(ctx context.Context, id string, input UpdateDNSZ
 		return DNSZone{}, err
 	}
 
+	if existing.TargetID != nil && !equalOptionalString(next.TargetID, existing.TargetID) {
+		s.notifyDNSChange(ctx, existing.TargetID, fmt.Sprintf("DNS zone %s unassigned from target", existing.Name))
+	}
+	if next.TargetID != nil && (next.Name != existing.Name || next.DefaultTTL != existing.DefaultTTL || !equalOptionalString(next.TargetID, existing.TargetID)) {
+		s.notifyDNSChange(ctx, next.TargetID, fmt.Sprintf("DNS zone %s updated", next.Name))
+	}
+
 	return s.GetDNSZone(ctx, existing.ID)
 }
 
 // DeleteDNSZone removes a DNS zone, its cascaded DNS records, and its tag assignments.
 func (s *Service) DeleteDNSZone(ctx context.Context, id string) error {
+	existing, getErr := s.repo.GetDNSZoneByID(ctx, id)
 	deleted, err := s.repo.DeleteDNSZone(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !deleted {
 		return ErrNotFound
+	}
+	if getErr == nil && existing.TargetID != nil {
+		s.notifyDNSChange(ctx, existing.TargetID, fmt.Sprintf("Deleted DNS zone %s", existing.Name))
 	}
 	return nil
 }
@@ -495,7 +506,14 @@ func (s *Service) CreateDNSRecord(ctx context.Context, input CreateDNSRecordInpu
 		return DNSRecord{}, err
 	}
 
-	return s.GetDNSRecord(ctx, created.ID)
+	createdView, err := s.GetDNSRecord(ctx, created.ID)
+	if err != nil {
+		return DNSRecord{}, err
+	}
+	if created.Managed && zone.TargetID != nil {
+		s.notifyDNSChange(ctx, zone.TargetID, fmt.Sprintf("Created managed %s record %s", createdView.RecordType, createdView.FQDN))
+	}
+	return createdView, nil
 }
 
 // GetDNSRecord fetches a single DNS record with live dynamic IP resolution and IP-change detection.
@@ -687,7 +705,14 @@ func (s *Service) UpdateDNSRecord(ctx context.Context, id string, input UpdateDN
 		return DNSRecord{}, err
 	}
 
-	return s.GetDNSRecord(ctx, existing.ID)
+	updatedView, err := s.GetDNSRecord(ctx, existing.ID)
+	if err != nil {
+		return DNSRecord{}, err
+	}
+	if (existing.Managed || next.Managed) && zone.TargetID != nil {
+		s.notifyDNSChange(ctx, zone.TargetID, fmt.Sprintf("Updated managed %s record %s", updatedView.RecordType, updatedView.FQDN))
+	}
+	return updatedView, nil
 }
 
 // AcknowledgeDNSRecord syncs last_resolved_value to the record's current dynamically resolved IP, clearing ip_changed.
@@ -732,6 +757,16 @@ func (s *Service) AcknowledgeDNSRecord(ctx context.Context, id string) (DNSRecor
 
 // DeleteDNSRecord deletes a DNS record by ID.
 func (s *Service) DeleteDNSRecord(ctx context.Context, id string) error {
+	existing, getErr := s.repo.GetDNSRecordByID(ctx, id)
+	var zone db.DNSZoneRecord
+	hasZone := false
+	if getErr == nil {
+		if z, zErr := s.repo.GetDNSZoneByID(ctx, existing.ZoneID); zErr == nil {
+			zone = z
+			hasZone = true
+		}
+	}
+
 	deleted, err := s.repo.DeleteDNSRecord(ctx, id)
 	if err != nil {
 		return err
@@ -739,7 +774,74 @@ func (s *Service) DeleteDNSRecord(ctx context.Context, id string) error {
 	if !deleted {
 		return ErrNotFound
 	}
+	if getErr == nil && hasZone && existing.Managed && zone.TargetID != nil {
+		fqdn := formatDNSFQDN(existing.Name, zone.Name)
+		s.notifyDNSChange(ctx, zone.TargetID, fmt.Sprintf("Deleted managed %s record %s", existing.RecordType, fqdn))
+	}
 	return nil
+}
+
+// TargetDNSState bundles all DNS zones assigned to an Automation Target and their dynamically resolved records.
+type TargetDNSState struct {
+	Zones   []DNSZone
+	Records []DNSRecord
+}
+
+// ListDNSStateForTarget returns all DNS zones assigned to targetID (or legacy targetName) along with
+// all DNS records inside those zones using dynamically resolved values and effective TTLs.
+func (s *Service) ListDNSStateForTarget(ctx context.Context, targetID, targetName string) (TargetDNSState, error) {
+	allZones, err := s.repo.ListAllDNSZones(ctx)
+	if err != nil {
+		return TargetDNSState{}, err
+	}
+
+	matchedZones := make([]db.DNSZoneRecord, 0)
+	zoneByID := make(map[string]db.DNSZoneRecord)
+	for _, z := range allZones {
+		if z.TargetID == nil {
+			continue
+		}
+		tid := strings.TrimSpace(*z.TargetID)
+		if tid == "" {
+			continue
+		}
+		if tid == targetID || (targetName != "" && strings.EqualFold(tid, targetName)) {
+			matchedZones = append(matchedZones, z)
+			zoneByID[z.ID] = z
+		}
+	}
+
+	if len(matchedZones) == 0 {
+		return TargetDNSState{Zones: []DNSZone{}, Records: []DNSRecord{}}, nil
+	}
+
+	resolveCtx, err := s.loadDNSResolutionContext(ctx)
+	if err != nil {
+		return TargetDNSState{}, err
+	}
+
+	zonesOut := make([]DNSZone, 0, len(matchedZones))
+	recordsOut := make([]DNSRecord, 0)
+	for _, z := range matchedZones {
+		zoneRecs, recErr := s.repo.ListDNSRecordsByZone(ctx, z.ID)
+		if recErr != nil {
+			return TargetDNSState{}, recErr
+		}
+		impacted := 0
+		for _, r := range zoneRecs {
+			resolved := resolveDNSRecord(r, z, resolveCtx)
+			if resolved.IPChanged {
+				impacted++
+			}
+			recordsOut = append(recordsOut, resolved)
+		}
+		zonesOut = append(zonesOut, buildDNSZone(z, len(zoneRecs), impacted, nil))
+	}
+
+	return TargetDNSState{
+		Zones:   zonesOut,
+		Records: recordsOut,
+	}, nil
 }
 
 type dnsResolutionContext struct {

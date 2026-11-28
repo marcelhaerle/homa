@@ -18,6 +18,12 @@ var (
 	ErrValidation = errors.New("validation failed")
 	// ErrVaultUnavailable indicates the AES-256-GCM secrets vault is missing or has an invalid master key.
 	ErrVaultUnavailable = errors.New("secrets vault unavailable")
+	// ErrPlanStale indicates desired or remote state changed after a plan was created.
+	ErrPlanStale = errors.New("plan is stale")
+	// ErrTargetDisabled indicates an automation target is disabled and cannot run Plan or Apply.
+	ErrTargetDisabled = errors.New("automation target is disabled")
+	// ErrJobOverlap indicates another Plan or Apply job is already active for this target.
+	ErrJobOverlap = errors.New("an active automation job is already running for this target")
 )
 
 func requiredStringConfig(cfg map[string]any, key string) (string, error) {

@@ -1,3 +1,4 @@
+import { PlanApplyDrawer } from "@/components/automation/PlanApplyDrawer";
 import { TargetFormDrawer } from "@/components/automation/TargetFormDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,8 @@ import {
   formatDeliveryMode,
   formatShortTimestamp,
   formatTargetEndpoint,
+  syncStatusLabel,
+  syncStatusTone,
   testStatusLabel,
   testStatusTone,
 } from "@/lib/automation";
@@ -35,6 +38,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  GitCompare,
   KeyRound,
   Pencil,
   PlugZap,
@@ -79,6 +83,7 @@ export function AutomationTargetsPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingTarget, setEditingTarget] = useState<AutomationTarget | null>(null);
+  const [planTarget, setPlanTarget] = useState<AutomationTarget | null>(null);
   const [targetToDelete, setTargetToDelete] = useState<AutomationTarget | null>(null);
   const [testingTargetId, setTestingTargetId] = useState<string | null>(null);
   const [testFeedback, setTestFeedback] = useState<ActiveTestFeedback | null>(null);
@@ -285,6 +290,28 @@ export function AutomationTargetsPage() {
         },
       },
       {
+        id: "last_sync_status",
+        accessorKey: "last_sync_status",
+        header: "Sync",
+        cell: ({ row }) => {
+          const target = row.original;
+          const syncedLabel = formatShortTimestamp(target.last_synced_at);
+          return (
+            <div className="space-y-0.5 py-1">
+              <StatusIndicator
+                tone={syncStatusTone(target.last_sync_status)}
+                label={syncStatusLabel(target.last_sync_status)}
+              />
+              {syncedLabel && (
+                <div className="font-mono text-[11px] tabular-nums text-ink-subtle">
+                  {syncedLabel}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
         id: "secrets",
         header: "Credentials",
         cell: ({ row }) => {
@@ -347,6 +374,16 @@ export function AutomationTargetsPage() {
           const isTesting = testingTargetId === target.id;
           return (
             <div className="flex items-center justify-end gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={`Plan and apply ${target.name}`}
+                disabled={!target.enabled}
+                onClick={() => setPlanTarget(target)}
+              >
+                <GitCompare size={16} strokeWidth={1.5} />
+                <span>Plan</span>
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"
@@ -705,6 +742,12 @@ export function AutomationTargetsPage() {
           </>
         )}
       </section>
+
+      <PlanApplyDrawer
+        open={Boolean(planTarget)}
+        target={planTarget}
+        onClose={() => setPlanTarget(null)}
+      />
 
       <TargetFormDrawer
         open={drawerOpen}

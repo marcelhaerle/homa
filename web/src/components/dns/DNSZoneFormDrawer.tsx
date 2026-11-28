@@ -2,13 +2,15 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import {
   type InventoryDNSZone,
   type InventoryTag,
   createDNSZone,
+  listAutomationTargets,
   updateDNSZone,
 } from "@/lib/api/client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useId, useState } from "react";
 
 interface DNSZoneFormDrawerProps {
@@ -33,6 +35,14 @@ export function DNSZoneFormDrawer({ open, zone, tags, onClose }: DNSZoneFormDraw
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const dnsTargetsQuery = useQuery({
+    queryKey: ["automation", "targets", "dns-select"],
+    queryFn: () => listAutomationTargets({ page_size: 100 }),
+    enabled: open,
+    retry: false,
+  });
+  const dnsTargets = (dnsTargetsQuery.data?.items ?? []).filter((t) => t.category === "dns");
 
   const invalidateDNS = async () => {
     await queryClient.invalidateQueries({ queryKey: ["inventory", "dns"] });
@@ -201,14 +211,33 @@ export function DNSZoneFormDrawer({ open, zone, tags, onClose }: DNSZoneFormDraw
             <label htmlFor={targetIdField} className="block text-[12px] font-medium text-ink-muted">
               Automation target (optional)
             </label>
-            <Input
-              id={targetIdField}
-              type="text"
-              placeholder="technitium-primary"
-              value={targetId}
-              onChange={(e) => setTargetId(e.target.value)}
-              className="font-mono"
-            />
+            {dnsTargets.length > 0 ? (
+              <Select
+                id={targetIdField}
+                value={targetId}
+                onChange={(e) => setTargetId(e.target.value)}
+                className="w-full"
+              >
+                <option value="">Unassigned</option>
+                {dnsTargets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.provider_display_name})
+                  </option>
+                ))}
+                {targetId && !dnsTargets.some((t) => t.id === targetId) && (
+                  <option value={targetId}>{targetId}</option>
+                )}
+              </Select>
+            ) : (
+              <Input
+                id={targetIdField}
+                type="text"
+                placeholder="technitium-primary"
+                value={targetId}
+                onChange={(e) => setTargetId(e.target.value)}
+                className="font-mono"
+              />
+            )}
           </div>
         </div>
 

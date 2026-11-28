@@ -91,6 +91,8 @@ func run() error {
 	autoSvc := automation.NewService(autoRepo, vault, automation.DefaultRegistry(nil))
 	jobRepo := db.NewSQLiteJobRepository(conn)
 	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{})
+	autoSvc.ConfigureEngine(invSvc, jobRunner)
+	invSvc.SetDNSChangeHook(autoSvc.HandleDNSInventoryChange)
 	if err := jobRunner.Start(ctx); err != nil {
 		return fmt.Errorf("start background job runner: %w", err)
 	}

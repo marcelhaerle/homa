@@ -10,6 +10,215 @@ import (
 	"database/sql"
 )
 
+const completeAutomationPlanApply = `-- name: CompleteAutomationPlanApply :one
+UPDATE automation_plans
+SET status = ?,
+    apply_result_json = ?,
+    stale_reason = ?,
+    applied_at = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING id, target_id, provider_type, status, trigger_source,
+          plan_job_run_id, apply_job_run_id,
+          desired_checksum, remote_checksum,
+          has_changes, has_drift,
+          creates_count, updates_count, deletes_count, no_ops_count, drifts_count, unmanaged_count,
+          plan_json, desired_snapshot_json, apply_result_json, stale_reason,
+          created_by_user_id, created_by_name, applied_by_user_id, applied_by_name,
+          created_at, applied_at, updated_at
+`
+
+type CompleteAutomationPlanApplyParams struct {
+	Status          string         `json:"status"`
+	ApplyResultJson string         `json:"apply_result_json"`
+	StaleReason     string         `json:"stale_reason"`
+	AppliedAt       sql.NullString `json:"applied_at"`
+	UpdatedAt       string         `json:"updated_at"`
+	ID              string         `json:"id"`
+}
+
+func (q *Queries) CompleteAutomationPlanApply(ctx context.Context, arg CompleteAutomationPlanApplyParams) (AutomationPlan, error) {
+	row := q.db.QueryRowContext(ctx, completeAutomationPlanApply,
+		arg.Status,
+		arg.ApplyResultJson,
+		arg.StaleReason,
+		arg.AppliedAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i AutomationPlan
+	err := row.Scan(
+		&i.ID,
+		&i.TargetID,
+		&i.ProviderType,
+		&i.Status,
+		&i.TriggerSource,
+		&i.PlanJobRunID,
+		&i.ApplyJobRunID,
+		&i.DesiredChecksum,
+		&i.RemoteChecksum,
+		&i.HasChanges,
+		&i.HasDrift,
+		&i.CreatesCount,
+		&i.UpdatesCount,
+		&i.DeletesCount,
+		&i.NoOpsCount,
+		&i.DriftsCount,
+		&i.UnmanagedCount,
+		&i.PlanJson,
+		&i.DesiredSnapshotJson,
+		&i.ApplyResultJson,
+		&i.StaleReason,
+		&i.CreatedByUserID,
+		&i.CreatedByName,
+		&i.AppliedByUserID,
+		&i.AppliedByName,
+		&i.CreatedAt,
+		&i.AppliedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const countAutomationPlansByTargetID = `-- name: CountAutomationPlansByTargetID :one
+SELECT COUNT(*) FROM automation_plans
+WHERE target_id = ?
+`
+
+func (q *Queries) CountAutomationPlansByTargetID(ctx context.Context, targetID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAutomationPlansByTargetID, targetID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createAutomationPlan = `-- name: CreateAutomationPlan :one
+INSERT INTO automation_plans (
+    id, target_id, provider_type, status, trigger_source,
+    plan_job_run_id, apply_job_run_id,
+    desired_checksum, remote_checksum,
+    has_changes, has_drift,
+    creates_count, updates_count, deletes_count, no_ops_count, drifts_count, unmanaged_count,
+    plan_json, desired_snapshot_json, apply_result_json, stale_reason,
+    created_by_user_id, created_by_name, applied_by_user_id, applied_by_name,
+    created_at, applied_at, updated_at
+)
+VALUES (
+    ?, ?, ?, ?, ?,
+    ?, ?,
+    ?, ?,
+    ?, ?,
+    ?, ?, ?, ?, ?, ?,
+    ?, ?, ?, ?,
+    ?, ?, ?, ?,
+    ?, ?, ?
+)
+RETURNING id, target_id, provider_type, status, trigger_source,
+          plan_job_run_id, apply_job_run_id,
+          desired_checksum, remote_checksum,
+          has_changes, has_drift,
+          creates_count, updates_count, deletes_count, no_ops_count, drifts_count, unmanaged_count,
+          plan_json, desired_snapshot_json, apply_result_json, stale_reason,
+          created_by_user_id, created_by_name, applied_by_user_id, applied_by_name,
+          created_at, applied_at, updated_at
+`
+
+type CreateAutomationPlanParams struct {
+	ID                  string         `json:"id"`
+	TargetID            string         `json:"target_id"`
+	ProviderType        string         `json:"provider_type"`
+	Status              string         `json:"status"`
+	TriggerSource       string         `json:"trigger_source"`
+	PlanJobRunID        sql.NullString `json:"plan_job_run_id"`
+	ApplyJobRunID       sql.NullString `json:"apply_job_run_id"`
+	DesiredChecksum     string         `json:"desired_checksum"`
+	RemoteChecksum      string         `json:"remote_checksum"`
+	HasChanges          int64          `json:"has_changes"`
+	HasDrift            int64          `json:"has_drift"`
+	CreatesCount        int64          `json:"creates_count"`
+	UpdatesCount        int64          `json:"updates_count"`
+	DeletesCount        int64          `json:"deletes_count"`
+	NoOpsCount          int64          `json:"no_ops_count"`
+	DriftsCount         int64          `json:"drifts_count"`
+	UnmanagedCount      int64          `json:"unmanaged_count"`
+	PlanJson            string         `json:"plan_json"`
+	DesiredSnapshotJson string         `json:"desired_snapshot_json"`
+	ApplyResultJson     string         `json:"apply_result_json"`
+	StaleReason         string         `json:"stale_reason"`
+	CreatedByUserID     sql.NullString `json:"created_by_user_id"`
+	CreatedByName       string         `json:"created_by_name"`
+	AppliedByUserID     sql.NullString `json:"applied_by_user_id"`
+	AppliedByName       string         `json:"applied_by_name"`
+	CreatedAt           string         `json:"created_at"`
+	AppliedAt           sql.NullString `json:"applied_at"`
+	UpdatedAt           string         `json:"updated_at"`
+}
+
+func (q *Queries) CreateAutomationPlan(ctx context.Context, arg CreateAutomationPlanParams) (AutomationPlan, error) {
+	row := q.db.QueryRowContext(ctx, createAutomationPlan,
+		arg.ID,
+		arg.TargetID,
+		arg.ProviderType,
+		arg.Status,
+		arg.TriggerSource,
+		arg.PlanJobRunID,
+		arg.ApplyJobRunID,
+		arg.DesiredChecksum,
+		arg.RemoteChecksum,
+		arg.HasChanges,
+		arg.HasDrift,
+		arg.CreatesCount,
+		arg.UpdatesCount,
+		arg.DeletesCount,
+		arg.NoOpsCount,
+		arg.DriftsCount,
+		arg.UnmanagedCount,
+		arg.PlanJson,
+		arg.DesiredSnapshotJson,
+		arg.ApplyResultJson,
+		arg.StaleReason,
+		arg.CreatedByUserID,
+		arg.CreatedByName,
+		arg.AppliedByUserID,
+		arg.AppliedByName,
+		arg.CreatedAt,
+		arg.AppliedAt,
+		arg.UpdatedAt,
+	)
+	var i AutomationPlan
+	err := row.Scan(
+		&i.ID,
+		&i.TargetID,
+		&i.ProviderType,
+		&i.Status,
+		&i.TriggerSource,
+		&i.PlanJobRunID,
+		&i.ApplyJobRunID,
+		&i.DesiredChecksum,
+		&i.RemoteChecksum,
+		&i.HasChanges,
+		&i.HasDrift,
+		&i.CreatesCount,
+		&i.UpdatesCount,
+		&i.DeletesCount,
+		&i.NoOpsCount,
+		&i.DriftsCount,
+		&i.UnmanagedCount,
+		&i.PlanJson,
+		&i.DesiredSnapshotJson,
+		&i.ApplyResultJson,
+		&i.StaleReason,
+		&i.CreatedByUserID,
+		&i.CreatedByName,
+		&i.AppliedByUserID,
+		&i.AppliedByName,
+		&i.CreatedAt,
+		&i.AppliedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createAutomationTarget = `-- name: CreateAutomationTarget :one
 INSERT INTO automation_targets (
     id, name, provider_type, config_json, enabled, auto_sync,
@@ -104,6 +313,55 @@ func (q *Queries) DeleteTargetSecret(ctx context.Context, arg DeleteTargetSecret
 	return err
 }
 
+const getAutomationPlanByID = `-- name: GetAutomationPlanByID :one
+SELECT id, target_id, provider_type, status, trigger_source,
+       plan_job_run_id, apply_job_run_id,
+       desired_checksum, remote_checksum,
+       has_changes, has_drift,
+       creates_count, updates_count, deletes_count, no_ops_count, drifts_count, unmanaged_count,
+       plan_json, desired_snapshot_json, apply_result_json, stale_reason,
+       created_by_user_id, created_by_name, applied_by_user_id, applied_by_name,
+       created_at, applied_at, updated_at
+FROM automation_plans
+WHERE id = ?
+`
+
+func (q *Queries) GetAutomationPlanByID(ctx context.Context, id string) (AutomationPlan, error) {
+	row := q.db.QueryRowContext(ctx, getAutomationPlanByID, id)
+	var i AutomationPlan
+	err := row.Scan(
+		&i.ID,
+		&i.TargetID,
+		&i.ProviderType,
+		&i.Status,
+		&i.TriggerSource,
+		&i.PlanJobRunID,
+		&i.ApplyJobRunID,
+		&i.DesiredChecksum,
+		&i.RemoteChecksum,
+		&i.HasChanges,
+		&i.HasDrift,
+		&i.CreatesCount,
+		&i.UpdatesCount,
+		&i.DeletesCount,
+		&i.NoOpsCount,
+		&i.DriftsCount,
+		&i.UnmanagedCount,
+		&i.PlanJson,
+		&i.DesiredSnapshotJson,
+		&i.ApplyResultJson,
+		&i.StaleReason,
+		&i.CreatedByUserID,
+		&i.CreatedByName,
+		&i.AppliedByUserID,
+		&i.AppliedByName,
+		&i.CreatedAt,
+		&i.AppliedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getAutomationTargetByID = `-- name: GetAutomationTargetByID :one
 SELECT id, name, provider_type, config_json, enabled, auto_sync,
        last_test_status, last_test_message, last_tested_at,
@@ -129,6 +387,26 @@ func (q *Queries) GetAutomationTargetByID(ctx context.Context, id string) (Autom
 		&i.LastSyncedAt,
 		&i.Notes,
 		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getAutomationTargetState = `-- name: GetAutomationTargetState :one
+SELECT target_id, managed_state_json, desired_checksum, remote_checksum, last_plan_id, updated_at
+FROM automation_target_states
+WHERE target_id = ?
+`
+
+func (q *Queries) GetAutomationTargetState(ctx context.Context, targetID string) (AutomationTargetState, error) {
+	row := q.db.QueryRowContext(ctx, getAutomationTargetState, targetID)
+	var i AutomationTargetState
+	err := row.Scan(
+		&i.TargetID,
+		&i.ManagedStateJson,
+		&i.DesiredChecksum,
+		&i.RemoteChecksum,
+		&i.LastPlanID,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -215,6 +493,79 @@ func (q *Queries) ListAllTargetSecretMetadata(ctx context.Context) ([]ListAllTar
 	return items, nil
 }
 
+const listAutomationPlansByTargetID = `-- name: ListAutomationPlansByTargetID :many
+SELECT id, target_id, provider_type, status, trigger_source,
+       plan_job_run_id, apply_job_run_id,
+       desired_checksum, remote_checksum,
+       has_changes, has_drift,
+       creates_count, updates_count, deletes_count, no_ops_count, drifts_count, unmanaged_count,
+       plan_json, desired_snapshot_json, apply_result_json, stale_reason,
+       created_by_user_id, created_by_name, applied_by_user_id, applied_by_name,
+       created_at, applied_at, updated_at
+FROM automation_plans
+WHERE target_id = ?
+ORDER BY created_at DESC, id DESC
+LIMIT ? OFFSET ?
+`
+
+type ListAutomationPlansByTargetIDParams struct {
+	TargetID string `json:"target_id"`
+	Limit    int64  `json:"limit"`
+	Offset   int64  `json:"offset"`
+}
+
+func (q *Queries) ListAutomationPlansByTargetID(ctx context.Context, arg ListAutomationPlansByTargetIDParams) ([]AutomationPlan, error) {
+	rows, err := q.db.QueryContext(ctx, listAutomationPlansByTargetID, arg.TargetID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AutomationPlan{}
+	for rows.Next() {
+		var i AutomationPlan
+		if err := rows.Scan(
+			&i.ID,
+			&i.TargetID,
+			&i.ProviderType,
+			&i.Status,
+			&i.TriggerSource,
+			&i.PlanJobRunID,
+			&i.ApplyJobRunID,
+			&i.DesiredChecksum,
+			&i.RemoteChecksum,
+			&i.HasChanges,
+			&i.HasDrift,
+			&i.CreatesCount,
+			&i.UpdatesCount,
+			&i.DeletesCount,
+			&i.NoOpsCount,
+			&i.DriftsCount,
+			&i.UnmanagedCount,
+			&i.PlanJson,
+			&i.DesiredSnapshotJson,
+			&i.ApplyResultJson,
+			&i.StaleReason,
+			&i.CreatedByUserID,
+			&i.CreatedByName,
+			&i.AppliedByUserID,
+			&i.AppliedByName,
+			&i.CreatedAt,
+			&i.AppliedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTargetSecretsByTargetID = `-- name: ListTargetSecretsByTargetID :many
 SELECT target_id, secret_key, ciphertext, updated_at
 FROM target_secrets
@@ -250,6 +601,151 @@ func (q *Queries) ListTargetSecretsByTargetID(ctx context.Context, targetID stri
 	return items, nil
 }
 
+const markAutomationPlanApplying = `-- name: MarkAutomationPlanApplying :one
+UPDATE automation_plans
+SET apply_job_run_id = ?,
+    applied_by_user_id = ?,
+    applied_by_name = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING id, target_id, provider_type, status, trigger_source,
+          plan_job_run_id, apply_job_run_id,
+          desired_checksum, remote_checksum,
+          has_changes, has_drift,
+          creates_count, updates_count, deletes_count, no_ops_count, drifts_count, unmanaged_count,
+          plan_json, desired_snapshot_json, apply_result_json, stale_reason,
+          created_by_user_id, created_by_name, applied_by_user_id, applied_by_name,
+          created_at, applied_at, updated_at
+`
+
+type MarkAutomationPlanApplyingParams struct {
+	ApplyJobRunID   sql.NullString `json:"apply_job_run_id"`
+	AppliedByUserID sql.NullString `json:"applied_by_user_id"`
+	AppliedByName   string         `json:"applied_by_name"`
+	UpdatedAt       string         `json:"updated_at"`
+	ID              string         `json:"id"`
+}
+
+func (q *Queries) MarkAutomationPlanApplying(ctx context.Context, arg MarkAutomationPlanApplyingParams) (AutomationPlan, error) {
+	row := q.db.QueryRowContext(ctx, markAutomationPlanApplying,
+		arg.ApplyJobRunID,
+		arg.AppliedByUserID,
+		arg.AppliedByName,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i AutomationPlan
+	err := row.Scan(
+		&i.ID,
+		&i.TargetID,
+		&i.ProviderType,
+		&i.Status,
+		&i.TriggerSource,
+		&i.PlanJobRunID,
+		&i.ApplyJobRunID,
+		&i.DesiredChecksum,
+		&i.RemoteChecksum,
+		&i.HasChanges,
+		&i.HasDrift,
+		&i.CreatesCount,
+		&i.UpdatesCount,
+		&i.DeletesCount,
+		&i.NoOpsCount,
+		&i.DriftsCount,
+		&i.UnmanagedCount,
+		&i.PlanJson,
+		&i.DesiredSnapshotJson,
+		&i.ApplyResultJson,
+		&i.StaleReason,
+		&i.CreatedByUserID,
+		&i.CreatedByName,
+		&i.AppliedByUserID,
+		&i.AppliedByName,
+		&i.CreatedAt,
+		&i.AppliedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const markAutomationPlanStale = `-- name: MarkAutomationPlanStale :one
+UPDATE automation_plans
+SET status = 'stale',
+    stale_reason = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING id, target_id, provider_type, status, trigger_source,
+          plan_job_run_id, apply_job_run_id,
+          desired_checksum, remote_checksum,
+          has_changes, has_drift,
+          creates_count, updates_count, deletes_count, no_ops_count, drifts_count, unmanaged_count,
+          plan_json, desired_snapshot_json, apply_result_json, stale_reason,
+          created_by_user_id, created_by_name, applied_by_user_id, applied_by_name,
+          created_at, applied_at, updated_at
+`
+
+type MarkAutomationPlanStaleParams struct {
+	StaleReason string `json:"stale_reason"`
+	UpdatedAt   string `json:"updated_at"`
+	ID          string `json:"id"`
+}
+
+func (q *Queries) MarkAutomationPlanStale(ctx context.Context, arg MarkAutomationPlanStaleParams) (AutomationPlan, error) {
+	row := q.db.QueryRowContext(ctx, markAutomationPlanStale, arg.StaleReason, arg.UpdatedAt, arg.ID)
+	var i AutomationPlan
+	err := row.Scan(
+		&i.ID,
+		&i.TargetID,
+		&i.ProviderType,
+		&i.Status,
+		&i.TriggerSource,
+		&i.PlanJobRunID,
+		&i.ApplyJobRunID,
+		&i.DesiredChecksum,
+		&i.RemoteChecksum,
+		&i.HasChanges,
+		&i.HasDrift,
+		&i.CreatesCount,
+		&i.UpdatesCount,
+		&i.DeletesCount,
+		&i.NoOpsCount,
+		&i.DriftsCount,
+		&i.UnmanagedCount,
+		&i.PlanJson,
+		&i.DesiredSnapshotJson,
+		&i.ApplyResultJson,
+		&i.StaleReason,
+		&i.CreatedByUserID,
+		&i.CreatedByName,
+		&i.AppliedByUserID,
+		&i.AppliedByName,
+		&i.CreatedAt,
+		&i.AppliedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const supersedePendingAutomationPlans = `-- name: SupersedePendingAutomationPlans :exec
+UPDATE automation_plans
+SET status = 'superseded',
+    updated_at = ?
+WHERE target_id = ?
+  AND status = 'pending'
+  AND id != ?
+`
+
+type SupersedePendingAutomationPlansParams struct {
+	UpdatedAt string `json:"updated_at"`
+	TargetID  string `json:"target_id"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) SupersedePendingAutomationPlans(ctx context.Context, arg SupersedePendingAutomationPlansParams) error {
+	_, err := q.db.ExecContext(ctx, supersedePendingAutomationPlans, arg.UpdatedAt, arg.TargetID, arg.ID)
+	return err
+}
+
 const updateAutomationTarget = `-- name: UpdateAutomationTarget :one
 UPDATE automation_targets
 SET name = ?, config_json = ?, enabled = ?, auto_sync = ?, notes = ?, updated_at = ?
@@ -276,6 +772,51 @@ func (q *Queries) UpdateAutomationTarget(ctx context.Context, arg UpdateAutomati
 		arg.Enabled,
 		arg.AutoSync,
 		arg.Notes,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i AutomationTarget
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ProviderType,
+		&i.ConfigJson,
+		&i.Enabled,
+		&i.AutoSync,
+		&i.LastTestStatus,
+		&i.LastTestMessage,
+		&i.LastTestedAt,
+		&i.LastSyncStatus,
+		&i.LastSyncedAt,
+		&i.Notes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateAutomationTargetSyncStatus = `-- name: UpdateAutomationTargetSyncStatus :one
+UPDATE automation_targets
+SET last_sync_status = ?,
+    last_synced_at = COALESCE(?, last_synced_at),
+    updated_at = ?
+WHERE id = ?
+RETURNING id, name, provider_type, config_json, enabled, auto_sync,
+          last_test_status, last_test_message, last_tested_at,
+          last_sync_status, last_synced_at, notes, created_at, updated_at
+`
+
+type UpdateAutomationTargetSyncStatusParams struct {
+	LastSyncStatus string         `json:"last_sync_status"`
+	LastSyncedAt   sql.NullString `json:"last_synced_at"`
+	UpdatedAt      string         `json:"updated_at"`
+	ID             string         `json:"id"`
+}
+
+func (q *Queries) UpdateAutomationTargetSyncStatus(ctx context.Context, arg UpdateAutomationTargetSyncStatusParams) (AutomationTarget, error) {
+	row := q.db.QueryRowContext(ctx, updateAutomationTargetSyncStatus,
+		arg.LastSyncStatus,
+		arg.LastSyncedAt,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -339,6 +880,50 @@ func (q *Queries) UpdateAutomationTargetTestStatus(ctx context.Context, arg Upda
 		&i.LastSyncedAt,
 		&i.Notes,
 		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertAutomationTargetState = `-- name: UpsertAutomationTargetState :one
+INSERT INTO automation_target_states (
+    target_id, managed_state_json, desired_checksum, remote_checksum, last_plan_id, updated_at
+)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(target_id) DO UPDATE SET
+    managed_state_json = excluded.managed_state_json,
+    desired_checksum = excluded.desired_checksum,
+    remote_checksum = excluded.remote_checksum,
+    last_plan_id = excluded.last_plan_id,
+    updated_at = excluded.updated_at
+RETURNING target_id, managed_state_json, desired_checksum, remote_checksum, last_plan_id, updated_at
+`
+
+type UpsertAutomationTargetStateParams struct {
+	TargetID         string         `json:"target_id"`
+	ManagedStateJson string         `json:"managed_state_json"`
+	DesiredChecksum  string         `json:"desired_checksum"`
+	RemoteChecksum   string         `json:"remote_checksum"`
+	LastPlanID       sql.NullString `json:"last_plan_id"`
+	UpdatedAt        string         `json:"updated_at"`
+}
+
+func (q *Queries) UpsertAutomationTargetState(ctx context.Context, arg UpsertAutomationTargetStateParams) (AutomationTargetState, error) {
+	row := q.db.QueryRowContext(ctx, upsertAutomationTargetState,
+		arg.TargetID,
+		arg.ManagedStateJson,
+		arg.DesiredChecksum,
+		arg.RemoteChecksum,
+		arg.LastPlanID,
+		arg.UpdatedAt,
+	)
+	var i AutomationTargetState
+	err := row.Scan(
+		&i.TargetID,
+		&i.ManagedStateJson,
+		&i.DesiredChecksum,
+		&i.RemoteChecksum,
+		&i.LastPlanID,
 		&i.UpdatedAt,
 	)
 	return i, err

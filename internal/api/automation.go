@@ -9,6 +9,7 @@ import (
 
 	"homa/internal/auth"
 	"homa/internal/automation"
+	"homa/internal/jobs"
 )
 
 type listAutomationProvidersOutput struct {
@@ -69,6 +70,28 @@ type automationTargetOutput struct {
 
 type testAutomationTargetOutput struct {
 	Body automation.ConnectionTestResult
+}
+
+type listAutomationPlansInput struct {
+	ID       string `path:"id" doc:"Automation Target ID"`
+	Page     int    `query:"page" default:"1" minimum:"1" doc:"1-indexed page number"`
+	PageSize int    `query:"page_size" default:"20" minimum:"1" maximum:"100" doc:"Items per page"`
+}
+
+type listAutomationPlansOutput struct {
+	Body automation.PlanListResult
+}
+
+type automationPlanIDInput struct {
+	PlanID string `path:"planId" doc:"Automation Plan snapshot ID"`
+}
+
+type automationPlanOutput struct {
+	Body automation.Plan
+}
+
+type automationJobRunOutput struct {
+	Body jobs.JobRun
 }
 
 func registerAutomationRoutes(humaAPI huma.API, authSvc *auth.Service, autoSvc *automation.Service) {
@@ -225,15 +248,101 @@ func registerAutomationRoutes(humaAPI huma.API, authSvc *auth.Service, autoSvc *
 		}
 		return &testAutomationTargetOutput{Body: res}, nil
 	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID:   "plan-automation-target",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/automation/targets/{id}/plan",
+		Summary:       "Run Plan on automation target",
+		Description:   "Enqueues an asynchronous Plan job that inspects live remote state, compares it against Homa desired state, and persists an immutable diff snapshot without mutating remote infrastructure.",
+		Tags:          []string{"Automation"},
+		DefaultStatus: http.StatusAccepted,
+		Security:      protectedSecurity(auth.ScopeAutomation),
+		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeAutomation)},
+	}, func(ctx context.Context, input *automationTargetIDInput) (*automationJobRunOutput, error) {
+		run, err := autoSvc.TriggerPlan(ctx, input.ID, actorFromContext(ctx))
+		if err != nil {
+			return nil, mapAutomationError(err)
+		}
+		return &automationJobRunOutput{Body: run}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "list-automation-plans",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/automation/targets/{id}/plans",
+		Summary:     "List Plan snapshots for an automation target",
+		Description: "Returns persisted immutable Plan snapshots for an automation target ordered newest first.",
+		Tags:        []string{"Automation"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *listAutomationPlansInput) (*listAutomationPlansOutput, error) {
+		res, err := autoSvc.ListPlans(ctx, input.ID, input.Page, input.PageSize)
+		if err != nil {
+			return nil, mapAutomationError(err)
+		}
+		return &listAutomationPlansOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-automation-plan",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/automation/plans/{planId}",
+		Summary:     "Get Plan snapshot detail",
+		Description: "Returns an immutable Plan snapshot including structured resource diffs, unmanaged entries, drift flags, and apply outcome.",
+		Tags:        []string{"Automation"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *automationPlanIDInput) (*automationPlanOutput, error) {
+		plan, err := autoSvc.GetPlan(ctx, input.PlanID)
+		if err != nil {
+			return nil, mapAutomationError(err)
+		}
+		return &automationPlanOutput{Body: plan}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID:   "apply-automation-plan",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/automation/plans/{planId}/apply",
+		Summary:       "Apply a reviewed Plan snapshot",
+		Description:   "Verifies that neither Homa desired state nor live remote state changed since planning, rejects stale plans with 409 Conflict, and otherwise enqueues an asynchronous Apply job streaming live SSE execution logs.",
+		Tags:          []string{"Automation"},
+		DefaultStatus: http.StatusAccepted,
+		Security:      protectedSecurity(auth.ScopeAutomation),
+		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeAutomation)},
+	}, func(ctx context.Context, input *automationPlanIDInput) (*automationJobRunOutput, error) {
+		run, err := autoSvc.TriggerApply(ctx, input.PlanID, actorFromContext(ctx))
+		if err != nil {
+			return nil, mapAutomationError(err)
+		}
+		return &automationJobRunOutput{Body: run}, nil
+	})
+}
+
+func actorFromContext(ctx context.Context) automation.Actor {
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok {
+		return automation.Actor{}
+	}
+	uid := principal.User.ID
+	name := principal.User.DisplayName
+	if name == "" {
+		name = principal.User.Email
+	}
+	return automation.Actor{
+		UserID: &uid,
+		Name:   name,
+	}
 }
 
 func mapAutomationError(err error) error {
 	switch {
 	case errors.Is(err, automation.ErrNotFound):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, automation.ErrConflict):
+	case errors.Is(err, automation.ErrConflict), errors.Is(err, automation.ErrPlanStale), errors.Is(err, automation.ErrJobOverlap):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, automation.ErrValidation):
+	case errors.Is(err, automation.ErrValidation), errors.Is(err, automation.ErrTargetDisabled), errors.Is(err, automation.ErrNotImplemented):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, automation.ErrVaultUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())

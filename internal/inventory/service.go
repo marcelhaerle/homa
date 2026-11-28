@@ -58,8 +58,9 @@ type UpdateTagInput struct {
 
 // Service manages hierarchical nodes, shared tags, and Markdown notes.
 type Service struct {
-	repo db.InventoryRepository
-	now  func() time.Time
+	repo          db.InventoryRepository
+	now           func() time.Time
+	dnsChangeHook func(ctx context.Context, targetID, reason string)
 }
 
 // NewService constructs an inventory Service backed by repo.
@@ -68,6 +69,19 @@ func NewService(repo db.InventoryRepository) *Service {
 		repo: repo,
 		now:  func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// SetDNSChangeHook registers a callback invoked whenever managed DNS inventory state changes
+// for a zone linked to an Automation Target (used to trigger per-target Auto-Sync).
+func (s *Service) SetDNSChangeHook(fn func(ctx context.Context, targetID, reason string)) {
+	s.dnsChangeHook = fn
+}
+
+func (s *Service) notifyDNSChange(ctx context.Context, targetID *string, reason string) {
+	if s.dnsChangeHook == nil || targetID == nil || strings.TrimSpace(*targetID) == "" {
+		return
+	}
+	s.dnsChangeHook(ctx, strings.TrimSpace(*targetID), reason)
 }
 
 // CreateTag validates and persists a new shared tag.

@@ -148,6 +148,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automation/plans/{planId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plan snapshot detail
+         * @description Returns an immutable Plan snapshot including structured resource diffs, unmanaged entries, drift flags, and apply outcome.
+         */
+        get: operations["get-automation-plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/plans/{planId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a reviewed Plan snapshot
+         * @description Verifies that neither Homa desired state nor live remote state changed since planning, rejects stale plans with 409 Conflict, and otherwise enqueues an asynchronous Apply job streaming live SSE execution logs.
+         */
+        post: operations["apply-automation-plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/automation/providers": {
         parameters: {
             query?: never;
@@ -218,6 +258,46 @@ export interface paths {
          * @description Updates target configuration, enabled state, or Auto-Sync without re-entering stored credentials, or rotates/clears specific secrets.
          */
         patch: operations["update-automation-target"];
+        trace?: never;
+    };
+    "/api/v1/automation/targets/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Plan on automation target
+         * @description Enqueues an asynchronous Plan job that inspects live remote state, compares it against Homa desired state, and persists an immutable diff snapshot without mutating remote infrastructure.
+         */
+        post: operations["plan-automation-target"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/targets/{id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Plan snapshots for an automation target
+         * @description Returns persisted immutable Plan snapshots for an automation target ordered newest first.
+         */
+        get: operations["list-automation-plans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/automation/targets/{id}/test": {
@@ -919,6 +999,14 @@ export interface components {
              * @description Number of actively running jobs
              */
             running: number;
+        };
+        ApplyResult: {
+            /** Format: int64 */
+            applied: number;
+            changes: components["schemas"]["ResourceChange"][] | null;
+            /** Format: int64 */
+            failed: number;
+            remote_checksum?: string;
         };
         AuthSessionResponse: {
             /**
@@ -2258,6 +2346,113 @@ export interface components {
             /** @description Top-level nodes with recursively nested children */
             roots: components["schemas"]["NodeTreeItem"][] | null;
         };
+        Plan: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Plan.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the plan was applied
+             */
+            applied_at?: string;
+            /** @description Operator or system actor who applied the plan */
+            applied_by_name?: string;
+            /** @description Job run ID that applied this plan, if any */
+            apply_job_run_id?: string;
+            /** @description Execution outcome once applied */
+            apply_result?: components["schemas"]["ApplyResult"];
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the plan snapshot was persisted
+             */
+            created_at: string;
+            /** @description Operator or system actor who generated the plan */
+            created_by_name?: string;
+            /** @description Canonical SHA-256 checksum of Homa desired state at plan time */
+            desired_checksum: string;
+            /** @description Unique immutable plan snapshot identifier */
+            id: string;
+            /** @description Structured diff snapshot detailing creates, updates, deletes, no-ops, drift, and unmanaged entries */
+            plan: components["schemas"]["PlanResult"];
+            /** @description Job run ID that generated this plan */
+            plan_job_run_id?: string;
+            /** @description Automation provider type */
+            provider_type: string;
+            /** @description Canonical SHA-256 checksum of live remote state at plan time */
+            remote_checksum: string;
+            /** @description Actionable reason when plan status is stale */
+            stale_reason?: string;
+            /** @description Plan lifecycle status (pending, no_changes, applied, stale, superseded, failed) */
+            status: string;
+            /** @description Automation target identifier */
+            target_id: string;
+            /** @description Human-readable automation target name */
+            target_name: string;
+            /** @description How this plan was created (manual, auto_sync, schedule) */
+            trigger_source: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        PlanListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/PlanListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Persisted plan snapshots ordered newest first */
+            items: components["schemas"]["Plan"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total number of persisted plans for this target
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total number of available pages
+             */
+            total_pages: number;
+        };
+        PlanResult: {
+            changes: components["schemas"]["ResourceChange"][] | null;
+            desired_checksum: string;
+            has_changes: boolean;
+            has_drift: boolean;
+            remote_checksum: string;
+            summary: components["schemas"]["PlanSummary"];
+            unified_diff?: string;
+            unmanaged?: components["schemas"]["ResourceChange"][] | null;
+        };
+        PlanSummary: {
+            /** Format: int64 */
+            creates: number;
+            /** Format: int64 */
+            deletes: number;
+            /** Format: int64 */
+            drifts: number;
+            /** Format: int64 */
+            no_ops: number;
+            /** Format: int64 */
+            unmanaged: number;
+            /** Format: int64 */
+            updates: number;
+        };
         Principal: {
             /**
              * Format: uri
@@ -2303,6 +2498,19 @@ export interface components {
             vault_configured: boolean;
             /** @description Actionable guidance when the secrets vault is not ready */
             vault_error?: string;
+        };
+        ResourceChange: {
+            action: string;
+            after?: {
+                [key: string]: unknown;
+            };
+            before?: {
+                [key: string]: unknown;
+            };
+            external_drift: boolean;
+            resource_key: string;
+            resource_type: string;
+            summary: string;
         };
         ReverseProxyRoute: {
             /**
@@ -3388,6 +3596,70 @@ export interface operations {
             };
         };
     };
+    "get-automation-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation Plan snapshot ID */
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plan"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "apply-automation-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation Plan snapshot ID */
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-automation-providers": {
         parameters: {
             query?: never;
@@ -3581,6 +3853,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Target"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "plan-automation-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation Target ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-automation-plans": {
+        parameters: {
+            query?: {
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Automation Target ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanListResult"];
                 };
             };
             /** @description Error */

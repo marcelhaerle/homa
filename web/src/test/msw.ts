@@ -25,6 +25,9 @@ export type AutomationProvider = components["schemas"]["ProviderDescriptor"];
 export type AutomationProvidersResponse = components["schemas"]["ProvidersResponse"];
 export type AutomationTarget = components["schemas"]["Target"];
 export type ConnectionTestResult = components["schemas"]["ConnectionTestResult"];
+export type AutomationPlan = components["schemas"]["Plan"];
+export type PlanResult = components["schemas"]["PlanResult"];
+export type ResourceChange = components["schemas"]["ResourceChange"];
 export type JobRun = components["schemas"]["JobRun"];
 export type JobLogEntry = components["schemas"]["JobLogEntry"];
 export type JobRunDetail = components["schemas"]["JobRunDetail"];
@@ -313,6 +316,15 @@ export const handlers = [
       total: 0,
       page: 1,
       page_size: 25,
+      total_pages: 0,
+    });
+  }),
+  http.get("/api/v1/automation/targets/:id/plans", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 20,
       total_pages: 0,
     });
   }),

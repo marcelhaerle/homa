@@ -72,6 +72,66 @@ export function testStatusLabel(status: string): string {
   return "Untested";
 }
 
+export function syncStatusTone(status: string): "ok" | "warn" | "err" | "neutral" {
+  switch (status) {
+    case "ok":
+      return "ok";
+    case "drift":
+      return "warn";
+    case "error":
+      return "err";
+    default:
+      return "neutral";
+  }
+}
+
+export function syncStatusLabel(status: string): string {
+  switch (status) {
+    case "ok":
+      return "In Sync";
+    case "drift":
+      return "Drift Detected";
+    case "error":
+      return "Sync Failed";
+    default:
+      return "Never Synced";
+  }
+}
+
+export function planStatusTone(status: string): "ok" | "warn" | "err" | "neutral" {
+  switch (status) {
+    case "applied":
+    case "no_changes":
+      return "ok";
+    case "pending":
+    case "stale":
+      return "warn";
+    case "failed":
+      return "err";
+    default:
+      return "neutral";
+  }
+}
+
+export function planStatusLabel(status: string): string {
+  switch (status) {
+    case "pending":
+      return "Pending Review";
+    case "no_changes":
+      return "In Sync";
+    case "applied":
+      return "Applied";
+    case "stale":
+      return "Stale";
+    case "superseded":
+      return "Superseded";
+    case "failed":
+      return "Failed";
+    default:
+      return status;
+  }
+}
+
 export function formatShortTimestamp(iso?: string): string {
   if (!iso) {
     return "";

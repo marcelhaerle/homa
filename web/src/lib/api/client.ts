@@ -105,6 +105,15 @@ export type ListAutomationTargetsQuery = NonNullable<
   paths["/api/v1/automation/targets"]["get"]["parameters"]["query"]
 >;
 export type ConnectionTestResult = components["schemas"]["ConnectionTestResult"];
+export type AutomationPlan = components["schemas"]["Plan"];
+export type AutomationPlanListResult = components["schemas"]["PlanListResult"];
+export type PlanResult = components["schemas"]["PlanResult"];
+export type PlanSummary = components["schemas"]["PlanSummary"];
+export type ResourceChange = components["schemas"]["ResourceChange"];
+export type ApplyResult = components["schemas"]["ApplyResult"];
+export type ListAutomationPlansQuery = NonNullable<
+  paths["/api/v1/automation/targets/{id}/plans"]["get"]["parameters"]["query"]
+>;
 export type JobRun = components["schemas"]["JobRun"];
 export type JobLogEntry = components["schemas"]["JobLogEntry"];
 export type JobRunDetail = components["schemas"]["JobRunDetail"];
@@ -729,12 +738,74 @@ export async function deleteAutomationTarget(id: string): Promise<void> {
   }
 }
 
+export class APIError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "APIError";
+    this.status = status;
+  }
+}
+
 export async function testAutomationTargetConnection(id: string): Promise<ConnectionTestResult> {
   const { data, error } = await apiClient.POST("/api/v1/automation/targets/{id}/test", {
     params: { path: { id } },
   });
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to test automation target connection"));
+  }
+  return data;
+}
+
+export async function triggerAutomationPlan(targetId: string): Promise<JobRun> {
+  const { data, error, response } = await apiClient.POST("/api/v1/automation/targets/{id}/plan", {
+    params: { path: { id: targetId } },
+  });
+  if (error || !data) {
+    throw new APIError(
+      extractErrorMessage(error, "Failed to start Plan job"),
+      response?.status ?? 500,
+    );
+  }
+  return data;
+}
+
+export async function listAutomationPlans(
+  targetId: string,
+  query: ListAutomationPlansQuery = {},
+): Promise<AutomationPlanListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/automation/targets/{id}/plans", {
+    params: { path: { id: targetId }, query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load automation plans"));
+  }
+  return data;
+}
+
+export async function getAutomationPlan(planId: string): Promise<AutomationPlan> {
+  const { data, error } = await apiClient.GET("/api/v1/automation/plans/{planId}", {
+    params: { path: { planId } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load automation plan"));
+  }
+  return data;
+}
+
+export async function applyAutomationPlan(planId: string): Promise<JobRun> {
+  const { data, error, response } = await apiClient.POST(
+    "/api/v1/automation/plans/{planId}/apply",
+    {
+      params: { path: { planId } },
+    },
+  );
+  if (error || !data) {
+    throw new APIError(
+      extractErrorMessage(error, "Failed to apply automation plan"),
+      response?.status ?? 500,
+    );
   }
   return data;
 }
