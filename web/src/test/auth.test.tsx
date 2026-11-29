@@ -228,4 +228,183 @@ describe("Homa authentication and API tokens UI", () => {
 
     expect(await screen.findByRole("heading", { name: /sign in to homa/i })).toBeInTheDocument();
   });
+
+  it("renders the SSO sign-in button on login when OIDC is enabled while keeping local login available", async () => {
+    server.use(
+      http.get("/api/v1/auth/status", () => {
+        return HttpResponse.json({
+          initialized: true,
+          authenticated: false,
+          oidc: {
+            enabled: true,
+            display_name: "Pocket ID",
+            login_url: "/api/v1/auth/oidc/login",
+          },
+        });
+      }),
+    );
+
+    render(<App initialPath="/login" />);
+
+    const ssoLink = await screen.findByRole("link", { name: /sign in with pocket id/i });
+    expect(ssoLink).toBeInTheDocument();
+    expect(ssoLink).toHaveAttribute("href", "/api/v1/auth/oidc/login");
+
+    // Local email/password fallback stays available alongside SSO.
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^sign in$/i })).toBeInTheDocument();
+  });
+
+  it("omits the SSO button on login when OIDC is disabled and surfaces sso_error query parameter", async () => {
+    server.use(
+      http.get("/api/v1/auth/status", () => {
+        return HttpResponse.json({
+          initialized: true,
+          authenticated: false,
+          oidc: {
+            enabled: false,
+            display_name: "SSO",
+          },
+        });
+      }),
+    );
+
+    render(<App initialPath="/login?sso_error=state+validation+failed" />);
+
+    expect(await screen.findByRole("heading", { name: /sign in to homa/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /sign in with/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/state validation failed/i);
+  });
+
+  it("configures OIDC SSO and Forward-Auth settings from the Settings Authentication tab", async () => {
+    const user = userEvent.setup();
+    let oidcPayload: Record<string, unknown> | null = null;
+    let forwardAuthPayload: Record<string, unknown> | null = null;
+
+    let currentSettings = {
+      vault_configured: true,
+      oidc: {
+        enabled: false,
+        display_name: "SSO",
+        issuer_url: "",
+        client_id: "",
+        client_secret_configured: false,
+        scopes: "openid profile email",
+        auto_provision: true,
+        default_role: "user",
+      },
+      forward_auth: {
+        enabled: false,
+        user_header: "Remote-User",
+        email_header: "Remote-Email",
+        name_header: "Remote-Name",
+        trusted_proxy_cidrs: [] as string[],
+        auto_provision: true,
+        default_role: "user",
+      },
+    };
+
+    server.use(
+      http.get("/api/v1/auth/settings", () => {
+        return HttpResponse.json(currentSettings);
+      }),
+      http.put("/api/v1/auth/settings/oidc", async ({ request }) => {
+        oidcPayload = (await request.json()) as Record<string, unknown>;
+        currentSettings = {
+          ...currentSettings,
+          oidc: {
+            enabled: Boolean(oidcPayload.enabled),
+            display_name: String(oidcPayload.display_name || "SSO"),
+            issuer_url: String(oidcPayload.issuer_url || ""),
+            client_id: String(oidcPayload.client_id || ""),
+            client_secret_configured: Boolean(oidcPayload.client_secret),
+            scopes: String(oidcPayload.scopes || "openid profile email"),
+            auto_provision: Boolean(oidcPayload.auto_provision),
+            default_role: String(oidcPayload.default_role || "user"),
+          },
+        };
+        return HttpResponse.json(currentSettings.oidc);
+      }),
+      http.put("/api/v1/auth/settings/forward-auth", async ({ request }) => {
+        forwardAuthPayload = (await request.json()) as Record<string, unknown>;
+        currentSettings = {
+          ...currentSettings,
+          forward_auth: {
+            enabled: Boolean(forwardAuthPayload.enabled),
+            user_header: String(forwardAuthPayload.user_header || "Remote-User"),
+            email_header: String(forwardAuthPayload.email_header || "Remote-Email"),
+            name_header: String(forwardAuthPayload.name_header || "Remote-Name"),
+            trusted_proxy_cidrs: (forwardAuthPayload.trusted_proxy_cidrs as string[]) ?? [],
+            auto_provision: Boolean(forwardAuthPayload.auto_provision),
+            default_role: String(forwardAuthPayload.default_role || "user"),
+          },
+        };
+        return HttpResponse.json(currentSettings.forward_auth);
+      }),
+    );
+
+    render(<App initialPath="/settings" />);
+
+    await user.click(await screen.findByRole("tab", { name: /authentication/i }));
+
+    expect(
+      await screen.findByRole("heading", { name: /openid connect \(oidc\)/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /forward-auth headers/i })).toBeInTheDocument();
+
+    // Configure OIDC provider
+    await user.click(screen.getByRole("switch", { name: /enable oidc sso/i }));
+    const displayNameInput = screen.getByLabelText(/provider display name/i);
+    await user.clear(displayNameInput);
+    await user.type(displayNameInput, "Authentik");
+    await user.type(
+      screen.getByLabelText(/issuer url/i),
+      "https://auth.homelab.local/application/o/homa",
+    );
+    await user.type(screen.getByLabelText(/client id/i), "homa-web");
+    await user.type(screen.getByLabelText(/client secret/i), "oidc-top-secret");
+    await user.click(screen.getByRole("button", { name: /save oidc settings/i }));
+
+    await waitFor(() => {
+      expect(oidcPayload).toEqual({
+        enabled: true,
+        display_name: "Authentik",
+        issuer_url: "https://auth.homelab.local/application/o/homa",
+        client_id: "homa-web",
+        client_secret: "oidc-top-secret",
+        clear_client_secret: false,
+        scopes: "openid profile email",
+        auto_provision: true,
+        default_role: "user",
+      });
+    });
+
+    expect(await screen.findByText(/oidc settings saved/i)).toBeInTheDocument();
+
+    // Configure Forward-Auth headers and trusted proxy CIDRs
+    await user.click(screen.getByRole("switch", { name: /enable forward-auth/i }));
+    const userHeaderInput = screen.getByLabelText(/user header/i);
+    await user.clear(userHeaderInput);
+    await user.type(userHeaderInput, "X-authentik-username");
+    const emailHeaderInput = screen.getByLabelText(/email header/i);
+    await user.clear(emailHeaderInput);
+    await user.type(emailHeaderInput, "X-authentik-email");
+    await user.type(screen.getByLabelText(/trusted proxy cidrs/i), "172.18.0.0/16\n10.0.10.3/32");
+    await user.click(screen.getByRole("button", { name: /save forward-auth settings/i }));
+
+    await waitFor(() => {
+      expect(forwardAuthPayload).toEqual({
+        enabled: true,
+        user_header: "X-authentik-username",
+        email_header: "X-authentik-email",
+        name_header: "Remote-Name",
+        trusted_proxy_cidrs: ["172.18.0.0/16", "10.0.10.3/32"],
+        auto_provision: true,
+        default_role: "user",
+      });
+    });
+
+    expect(await screen.findByText(/forward-auth settings saved/i)).toBeInTheDocument();
+  });
 });

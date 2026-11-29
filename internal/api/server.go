@@ -85,7 +85,7 @@ func NewServer(deps Dependencies) *Server {
 		return &healthOutput{Body: health}, nil
 	})
 
-	registerAuthRoutes(humaAPI, deps.Auth)
+	registerAuthRoutes(router, humaAPI, deps.Auth)
 	registerInventoryRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerIPAMRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerServiceRoutes(humaAPI, deps.Auth, deps.Inventory)

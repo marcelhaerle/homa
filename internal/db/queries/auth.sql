@@ -24,6 +24,18 @@ SELECT *
 FROM users
 WHERE email = ?;
 
+-- name: GetUserByExternalSubject :one
+SELECT *
+FROM users
+WHERE external_subject = ?;
+
+-- name: UpdateUserExternalIdentity :one
+UPDATE users
+SET external_subject = COALESCE(external_subject, ?),
+    updated_at = ?
+WHERE id = ?
+RETURNING *;
+
 -- name: CreateSession :one
 INSERT INTO sessions (
     id,
@@ -127,3 +139,87 @@ WHERE id = ?;
 UPDATE api_tokens
 SET revoked_at = ?
 WHERE id = ? AND user_id = ? AND revoked_at IS NULL;
+
+-- name: GetOIDCConfig :one
+SELECT *
+FROM auth_oidc_config
+WHERE id = 1;
+
+-- name: UpsertOIDCConfig :one
+INSERT INTO auth_oidc_config (
+    id,
+    enabled,
+    display_name,
+    issuer_url,
+    client_id,
+    client_secret_ciphertext,
+    client_secret_updated_at,
+    scopes,
+    auto_provision,
+    default_role,
+    updated_at
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    enabled = excluded.enabled,
+    display_name = excluded.display_name,
+    issuer_url = excluded.issuer_url,
+    client_id = excluded.client_id,
+    client_secret_ciphertext = excluded.client_secret_ciphertext,
+    client_secret_updated_at = excluded.client_secret_updated_at,
+    scopes = excluded.scopes,
+    auto_provision = excluded.auto_provision,
+    default_role = excluded.default_role,
+    updated_at = excluded.updated_at
+RETURNING *;
+
+-- name: CreateOIDCState :exec
+INSERT INTO auth_oidc_states (
+    state_hash,
+    nonce,
+    code_verifier,
+    redirect_uri,
+    return_to,
+    expires_at,
+    created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetOIDCStateByHash :one
+SELECT *
+FROM auth_oidc_states
+WHERE state_hash = ?;
+
+-- name: DeleteOIDCStateByHash :execrows
+DELETE FROM auth_oidc_states
+WHERE state_hash = ?;
+
+-- name: DeleteExpiredOIDCStates :exec
+DELETE FROM auth_oidc_states
+WHERE expires_at <= ?;
+
+-- name: GetForwardAuthConfig :one
+SELECT *
+FROM auth_forward_auth_config
+WHERE id = 1;
+
+-- name: UpsertForwardAuthConfig :one
+INSERT INTO auth_forward_auth_config (
+    id,
+    enabled,
+    user_header,
+    email_header,
+    name_header,
+    trusted_proxy_cidrs_json,
+    auto_provision,
+    default_role,
+    updated_at
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    enabled = excluded.enabled,
+    user_header = excluded.user_header,
+    email_header = excluded.email_header,
+    name_header = excluded.name_header,
+    trusted_proxy_cidrs_json = excluded.trusted_proxy_cidrs_json,
+    auto_provision = excluded.auto_provision,
+    default_role = excluded.default_role,
+    updated_at = excluded.updated_at
+RETURNING *;

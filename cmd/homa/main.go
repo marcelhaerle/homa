@@ -83,14 +83,14 @@ func run() error {
 
 	repo := db.NewSQLiteSystemRepository(conn)
 	systemSvc := system.NewService(repo, version)
-	authRepo := db.NewSQLiteAuthRepository(conn)
-	authSvc := auth.NewService(authRepo)
-	invRepo := db.NewSQLiteInventoryRepository(conn)
-	invSvc := inventory.NewService(invRepo)
 	vault := secrets.NewVaultFromEnv()
 	if !vault.Configured() {
-		slog.Warn("secrets vault is not configured; automation credentials cannot be stored until HOMA_MASTER_KEY is set", "error", vault.Err())
+		slog.Warn("secrets vault is not configured; encrypted credentials cannot be stored until HOMA_MASTER_KEY is set", "error", vault.Err())
 	}
+	authRepo := db.NewSQLiteAuthRepository(conn)
+	authSvc := auth.NewService(authRepo, auth.WithVault(vault))
+	invRepo := db.NewSQLiteInventoryRepository(conn)
+	invSvc := inventory.NewService(invRepo)
 	autoRepo := db.NewSQLiteAutomationRepository(conn)
 	autoSvc := automation.NewService(autoRepo, vault, automation.DefaultRegistry(nil))
 	jobRepo := db.NewSQLiteJobRepository(conn)

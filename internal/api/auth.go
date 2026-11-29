@@ -2,14 +2,17 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
 
 	"homa/internal/auth"
 )
@@ -91,12 +94,55 @@ type revokeAPITokenInput struct {
 	ID string `path:"id" doc:"API token ID to revoke"`
 }
 
+type authSettingsOutput struct {
+	Body auth.Settings
+}
+
+type updateOIDCBody struct {
+	Enabled           bool   `json:"enabled" doc:"Enable or disable OIDC authorization-code SSO"`
+	DisplayName       string `json:"display_name,omitempty" maxLength:"80" doc:"Button label shown on the login screen (e.g. Pocket ID, Authentik, SSO)"`
+	IssuerURL         string `json:"issuer_url,omitempty" maxLength:"500" doc:"OIDC provider issuer URL"`
+	ClientID          string `json:"client_id,omitempty" maxLength:"256" doc:"OAuth2/OIDC client ID"`
+	ClientSecret      string `json:"client_secret,omitempty" maxLength:"1024" doc:"Write-only OIDC client secret; omit to preserve existing secret"`
+	ClearClientSecret bool   `json:"clear_client_secret,omitempty" doc:"Set true to remove the stored client secret"`
+	Scopes            string `json:"scopes,omitempty" maxLength:"256" doc:"Space-separated OIDC scopes (must include openid)"`
+	AutoProvision     bool   `json:"auto_provision" doc:"Automatically create Homa users on first OIDC login"`
+	DefaultRole       string `json:"default_role,omitempty" enum:",user,admin" doc:"Role assigned to auto-provisioned OIDC users (user or admin)"`
+}
+
+type updateOIDCRequest struct {
+	Body updateOIDCBody
+}
+
+type oidcConfigOutput struct {
+	Body auth.OIDCConfig
+}
+
+type updateForwardAuthBody struct {
+	Enabled           bool     `json:"enabled" doc:"Enable or disable trusted reverse-proxy forward-auth header authentication"`
+	UserHeader        string   `json:"user_header,omitempty" maxLength:"80" doc:"HTTP header supplying the authenticated username (e.g. Remote-User)"`
+	EmailHeader       string   `json:"email_header,omitempty" maxLength:"80" doc:"HTTP header supplying the authenticated email (e.g. Remote-Email)"`
+	NameHeader        string   `json:"name_header,omitempty" maxLength:"80" doc:"Optional HTTP header supplying the display name (e.g. Remote-Name)"`
+	TrustedProxyCIDRs []string `json:"trusted_proxy_cidrs" doc:"Explicit list of trusted proxy IPv4/IPv6 CIDRs"`
+	AutoProvision     bool     `json:"auto_provision" doc:"Automatically create Homa users when a trusted forward-auth identity is unseen"`
+	DefaultRole       string   `json:"default_role,omitempty" enum:",user,admin" doc:"Role assigned to auto-provisioned forward-auth users (user or admin)"`
+}
+
+type updateForwardAuthRequest struct {
+	Body updateForwardAuthBody
+}
+
+type forwardAuthConfigOutput struct {
+	Body auth.ForwardAuthConfig
+}
+
 type requestMetaKey struct{}
 type principalKey struct{}
 
 type requestMeta struct {
 	remoteIP string
 	isSecure bool
+	headers  http.Header
 }
 
 func withRequestMeta(next http.Handler) http.Handler {
@@ -104,6 +150,7 @@ func withRequestMeta(next http.Handler) http.Handler {
 		meta := requestMeta{
 			remoteIP: extractRemoteIP(r),
 			isSecure: isSecureRequest(r),
+			headers:  r.Header,
 		}
 		ctx := context.WithValue(r.Context(), requestMetaKey{}, meta)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -168,6 +215,62 @@ func buildClearedSessionCookie(secure bool) http.Cookie {
 	}
 }
 
+func buildOIDCStateCookie(state string, expiresAt time.Time, secure bool) http.Cookie {
+	maxAge := int(time.Until(expiresAt).Seconds())
+	if maxAge < 0 {
+		maxAge = 0
+	}
+	return http.Cookie{
+		Name:     auth.OIDCStateCookieName,
+		Value:    state,
+		Path:     "/api/v1/auth/oidc/callback",
+		Expires:  expiresAt,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+func buildClearedOIDCStateCookie(secure bool) http.Cookie {
+	return http.Cookie{
+		Name:     auth.OIDCStateCookieName,
+		Value:    "",
+		Path:     "/api/v1/auth/oidc/callback",
+		Expires:  time.Unix(0, 0).UTC(),
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+func buildOIDCRedirectURI(r *http.Request) string {
+	scheme := "http"
+	if isSecureRequest(r) {
+		scheme = "https"
+	}
+	host := r.Host
+	if host == "" {
+		host = "localhost"
+	}
+	return scheme + "://" + host + "/api/v1/auth/oidc/callback"
+}
+
+func writeOIDCError(w http.ResponseWriter, r *http.Request, status int, detail string) {
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		http.Redirect(w, r, "/login?sso_error="+url.QueryEscape(detail), http.StatusFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status": status,
+		"title":  http.StatusText(status),
+		"detail": detail,
+	})
+}
+
 func protectedSecurity(scope string) []map[string][]string {
 	bearerScopes := []string{}
 	if scope != "" {
@@ -189,26 +292,37 @@ func authenticateHTTPRequest(ctx context.Context, authSvc *auth.Service, r *http
 		err       error
 	)
 
+	meta := getRequestMeta(ctx)
+	remoteIP := meta.remoteIP
+	if remoteIP == "" {
+		remoteIP = extractRemoteIP(r)
+	}
+
 	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
 	if authHeader != "" {
 		scheme, rawSecret, ok := strings.Cut(authHeader, " ")
 		if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(rawSecret) == "" {
 			return auth.Principal{}, http.StatusUnauthorized, "invalid bearer authorization header"
 		}
-		meta := getRequestMeta(ctx)
-		principal, err = authSvc.AuthenticateBearerToken(ctx, strings.TrimSpace(rawSecret), meta.remoteIP)
+		principal, err = authSvc.AuthenticateBearerToken(ctx, strings.TrimSpace(rawSecret), remoteIP)
 		if err != nil {
 			return auth.Principal{}, http.StatusUnauthorized, "invalid or revoked API token"
 		}
 	} else {
-		cookie, cookieErr := r.Cookie(auth.SessionCookieName)
-		if cookieErr != nil || strings.TrimSpace(cookie.Value) == "" {
-			return auth.Principal{}, http.StatusUnauthorized, "authentication required"
+		authenticated := false
+		if cookie, cookieErr := r.Cookie(auth.SessionCookieName); cookieErr == nil && strings.TrimSpace(cookie.Value) != "" {
+			if p, sessErr := authSvc.AuthenticateSession(ctx, cookie.Value); sessErr == nil {
+				principal = p
+				authenticated = true
+			}
 		}
 
-		principal, err = authSvc.AuthenticateSession(ctx, cookie.Value)
-		if err != nil {
-			return auth.Principal{}, http.StatusUnauthorized, "authentication required"
+		if !authenticated {
+			p, fwErr := authSvc.AuthenticateForwardAuth(ctx, remoteIP, r.Header)
+			if fwErr != nil {
+				return auth.Principal{}, http.StatusUnauthorized, "authentication required"
+			}
+			principal = p
 		}
 	}
 
@@ -233,16 +347,17 @@ func requireAuthMiddleware(humaAPI huma.API, authSvc *auth.Service, requiredScop
 	}
 }
 
-func registerAuthRoutes(humaAPI huma.API, authSvc *auth.Service) {
+func registerAuthRoutes(router chi.Router, humaAPI huma.API, authSvc *auth.Service) {
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "get-auth-status",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/auth/status",
 		Summary:     "Get authentication status",
-		Description: "Reports whether Homa has completed first-run setup and whether the caller holds a valid session.",
+		Description: "Reports whether Homa has completed first-run setup, whether the caller holds a valid session or trusted forward-auth identity, and public OIDC SSO availability.",
 		Tags:        []string{"Authentication"},
 	}, func(ctx context.Context, input *authStatusInput) (*authStatusOutput, error) {
-		status, err := authSvc.Status(ctx, input.SessionCookie.Value)
+		meta := getRequestMeta(ctx)
+		status, err := authSvc.Status(ctx, input.SessionCookie.Value, meta.remoteIP, meta.headers)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("failed to inspect authentication status", err)
 		}
@@ -406,23 +521,155 @@ func registerAuthRoutes(humaAPI huma.API, authSvc *auth.Service) {
 		}
 		return nil, nil
 	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-auth-settings",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/auth/settings",
+		Summary:     "Get SSO and Forward-Auth settings",
+		Description: "Returns configured OIDC SSO provider settings (without secrets) and Forward-Auth proxy settings.",
+		Tags:        []string{"Authentication"},
+		Security:    protectedSecurity(auth.ScopeAdmin),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeAdmin)},
+	}, func(ctx context.Context, _ *struct{}) (*authSettingsOutput, error) {
+		settings, err := authSvc.GetSettings(ctx)
+		if err != nil {
+			return nil, mapAuthError(err)
+		}
+		return &authSettingsOutput{Body: settings}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "update-oidc-settings",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/auth/settings/oidc",
+		Summary:     "Update OIDC SSO settings",
+		Description: "Configures OpenID Connect provider settings and encrypts the write-only client secret at rest.",
+		Tags:        []string{"Authentication"},
+		Security:    protectedSecurity(auth.ScopeAdmin),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeAdmin)},
+	}, func(ctx context.Context, input *updateOIDCRequest) (*oidcConfigOutput, error) {
+		updated, err := authSvc.UpdateOIDCConfig(ctx, auth.UpdateOIDCConfigInput{
+			Enabled:           input.Body.Enabled,
+			DisplayName:       input.Body.DisplayName,
+			IssuerURL:         input.Body.IssuerURL,
+			ClientID:          input.Body.ClientID,
+			ClientSecret:      input.Body.ClientSecret,
+			ClearClientSecret: input.Body.ClearClientSecret,
+			Scopes:            input.Body.Scopes,
+			AutoProvision:     input.Body.AutoProvision,
+			DefaultRole:       input.Body.DefaultRole,
+		})
+		if err != nil {
+			return nil, mapAuthError(err)
+		}
+		return &oidcConfigOutput{Body: updated}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "update-forward-auth-settings",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/auth/settings/forward-auth",
+		Summary:     "Update Forward-Auth header settings",
+		Description: "Configures reverse-proxy forward-auth identity headers and explicit trusted proxy CIDRs.",
+		Tags:        []string{"Authentication"},
+		Security:    protectedSecurity(auth.ScopeAdmin),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeAdmin)},
+	}, func(ctx context.Context, input *updateForwardAuthRequest) (*forwardAuthConfigOutput, error) {
+		updated, err := authSvc.UpdateForwardAuthConfig(ctx, auth.UpdateForwardAuthConfigInput{
+			Enabled:           input.Body.Enabled,
+			UserHeader:        input.Body.UserHeader,
+			EmailHeader:       input.Body.EmailHeader,
+			NameHeader:        input.Body.NameHeader,
+			TrustedProxyCIDRs: input.Body.TrustedProxyCIDRs,
+			AutoProvision:     input.Body.AutoProvision,
+			DefaultRole:       input.Body.DefaultRole,
+		})
+		if err != nil {
+			return nil, mapAuthError(err)
+		}
+		return &forwardAuthConfigOutput{Body: updated}, nil
+	})
+
+	if router != nil {
+		router.Get("/api/v1/auth/oidc/login", func(w http.ResponseWriter, r *http.Request) {
+			meta := getRequestMeta(r.Context())
+			redirectURI := buildOIDCRedirectURI(r)
+			returnTo := r.URL.Query().Get("return_to")
+
+			start, err := authSvc.StartOIDCLogin(r.Context(), redirectURI, returnTo)
+			if err != nil {
+				writeOIDCError(w, r, authErrorHTTPStatus(err), err.Error())
+				return
+			}
+
+			stateCookie := buildOIDCStateCookie(start.State, start.ExpiresAt, meta.isSecure)
+			http.SetCookie(w, &stateCookie)
+			http.Redirect(w, r, start.AuthorizationURL, http.StatusFound)
+		})
+
+		router.Get("/api/v1/auth/oidc/callback", func(w http.ResponseWriter, r *http.Request) {
+			meta := getRequestMeta(r.Context())
+			clearedState := buildClearedOIDCStateCookie(meta.isSecure)
+			http.SetCookie(w, &clearedState)
+
+			if providerErr := strings.TrimSpace(r.URL.Query().Get("error")); providerErr != "" {
+				desc := strings.TrimSpace(r.URL.Query().Get("error_description"))
+				msg := "OIDC provider rejected sign-in: " + providerErr
+				if desc != "" {
+					msg += " (" + desc + ")"
+				}
+				writeOIDCError(w, r, http.StatusUnauthorized, msg)
+				return
+			}
+
+			stateCookieVal := ""
+			if c, err := r.Cookie(auth.OIDCStateCookieName); err == nil {
+				stateCookieVal = c.Value
+			}
+
+			res, err := authSvc.CompleteOIDCLogin(r.Context(), auth.CompleteOIDCLoginInput{
+				Code:        r.URL.Query().Get("code"),
+				State:       r.URL.Query().Get("state"),
+				StateCookie: stateCookieVal,
+				IPAddress:   meta.remoteIP,
+				UserAgent:   r.UserAgent(),
+			})
+			if err != nil {
+				writeOIDCError(w, r, authErrorHTTPStatus(err), err.Error())
+				return
+			}
+
+			sessionCookie := buildSessionCookie(res.Session.SessionToken, res.Session.ExpiresAt, meta.isSecure)
+			http.SetCookie(w, &sessionCookie)
+			http.Redirect(w, r, res.ReturnTo, http.StatusFound)
+		})
+	}
+}
+
+func authErrorHTTPStatus(err error) int {
+	switch {
+	case errors.Is(err, auth.ErrBootstrapLocked), errors.Is(err, auth.ErrOIDCDisabled):
+		return http.StatusConflict
+	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrUnauthorized), errors.Is(err, auth.ErrOIDCFailed):
+		return http.StatusUnauthorized
+	case errors.Is(err, auth.ErrForbidden), errors.Is(err, auth.ErrAutoProvisionDisabled):
+		return http.StatusForbidden
+	case errors.Is(err, auth.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, auth.ErrVaultUnavailable):
+		return http.StatusServiceUnavailable
+	case errors.Is(err, auth.ErrValidation):
+		return http.StatusUnprocessableEntity
+	default:
+		return http.StatusInternalServerError
+	}
 }
 
 func mapAuthError(err error) error {
-	switch {
-	case errors.Is(err, auth.ErrBootstrapLocked):
-		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, auth.ErrInvalidCredentials):
-		return huma.Error401Unauthorized(err.Error())
-	case errors.Is(err, auth.ErrUnauthorized):
-		return huma.Error401Unauthorized(err.Error())
-	case errors.Is(err, auth.ErrForbidden):
-		return huma.Error403Forbidden(err.Error())
-	case errors.Is(err, auth.ErrNotFound):
-		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, auth.ErrValidation):
-		return huma.Error422UnprocessableEntity(err.Error())
-	default:
+	status := authErrorHTTPStatus(err)
+	if status == http.StatusInternalServerError {
 		return huma.Error500InternalServerError("authentication operation failed", err)
 	}
+	return huma.NewError(status, err.Error())
 }

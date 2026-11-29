@@ -1,3 +1,4 @@
+import { AuthenticationSection } from "@/components/settings/AuthenticationSection";
 import { WebhooksSection } from "@/components/settings/WebhooksSection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,7 +14,7 @@ import {
 } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
+import { Bell, Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 
 const SCOPE_OPTIONS = [
@@ -45,7 +46,7 @@ function resolveTokenStatus(token: APIToken): {
   return { label: "Active", tone: "ok", active: true };
 }
 
-type SettingsTab = "tokens" | "webhooks";
+type SettingsTab = "tokens" | "auth" | "webhooks";
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
@@ -155,6 +156,22 @@ export function SettingsPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === "auth"}
+          onClick={() => setActiveTab("auth")}
+          className={cn(
+            "-mb-px flex cursor-pointer items-center gap-2 border-b-2 pb-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+            activeTab === "auth"
+              ? "border-accent text-ink"
+              : "border-transparent text-ink-muted hover:text-ink",
+          )}
+        >
+          <ShieldCheck size={16} strokeWidth={1.5} />
+          <span>Authentication</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === "webhooks"}
           onClick={() => setActiveTab("webhooks")}
           className={cn(
@@ -169,7 +186,9 @@ export function SettingsPage() {
         </button>
       </div>
 
-      {activeTab === "webhooks" ? (
+      {activeTab === "auth" ? (
+        <AuthenticationSection />
+      ) : activeTab === "webhooks" ? (
         <WebhooksSection />
       ) : (
         <div className="space-y-8">

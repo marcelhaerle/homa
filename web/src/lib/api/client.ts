@@ -4,6 +4,15 @@ import type { components, paths } from "./schema";
 export type SystemHealth = components["schemas"]["Health"];
 export type AuthStatus = components["schemas"]["Status"];
 export type AuthUser = components["schemas"]["User"];
+export type OIDCStatus = components["schemas"]["OIDCStatus"];
+export type AuthSettings = components["schemas"]["Settings"];
+export type OIDCConfig = components["schemas"]["OIDCConfig"];
+export type ForwardAuthConfig = components["schemas"]["ForwardAuthConfig"];
+export type UpdateOIDCConfigPayload = Omit<components["schemas"]["UpdateOIDCBody"], "$schema">;
+export type UpdateForwardAuthConfigPayload = Omit<
+  components["schemas"]["UpdateForwardAuthBody"],
+  "$schema"
+>;
 export type BootstrapPayload = Omit<components["schemas"]["BootstrapBody"], "$schema">;
 export type LoginPayload = Omit<components["schemas"]["LoginBody"], "$schema">;
 export type APIToken = components["schemas"]["APIToken"];
@@ -283,6 +292,36 @@ export async function revokeAPIToken(id: string): Promise<void> {
   if (error) {
     throw new Error(extractErrorMessage(error, "Failed to revoke API token"));
   }
+}
+
+export async function fetchAuthSettings(): Promise<AuthSettings> {
+  const { data, error } = await apiClient.GET("/api/v1/auth/settings");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load authentication settings"));
+  }
+  return data;
+}
+
+export async function updateOIDCSettings(payload: UpdateOIDCConfigPayload): Promise<OIDCConfig> {
+  const { data, error } = await apiClient.PUT("/api/v1/auth/settings/oidc", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to save OIDC settings"));
+  }
+  return data;
+}
+
+export async function updateForwardAuthSettings(
+  payload: UpdateForwardAuthConfigPayload,
+): Promise<ForwardAuthConfig> {
+  const { data, error } = await apiClient.PUT("/api/v1/auth/settings/forward-auth", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to save Forward-Auth settings"));
+  }
+  return data;
 }
 
 export async function listTags(): Promise<InventoryTag[]> {

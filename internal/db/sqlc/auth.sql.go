@@ -83,6 +83,41 @@ func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) 
 	return i, err
 }
 
+const createOIDCState = `-- name: CreateOIDCState :exec
+INSERT INTO auth_oidc_states (
+    state_hash,
+    nonce,
+    code_verifier,
+    redirect_uri,
+    return_to,
+    expires_at,
+    created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type CreateOIDCStateParams struct {
+	StateHash    string `json:"state_hash"`
+	Nonce        string `json:"nonce"`
+	CodeVerifier string `json:"code_verifier"`
+	RedirectUri  string `json:"redirect_uri"`
+	ReturnTo     string `json:"return_to"`
+	ExpiresAt    string `json:"expires_at"`
+	CreatedAt    string `json:"created_at"`
+}
+
+func (q *Queries) CreateOIDCState(ctx context.Context, arg CreateOIDCStateParams) error {
+	_, err := q.db.ExecContext(ctx, createOIDCState,
+		arg.StateHash,
+		arg.Nonce,
+		arg.CodeVerifier,
+		arg.RedirectUri,
+		arg.ReturnTo,
+		arg.ExpiresAt,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const createSession = `-- name: CreateSession :one
 INSERT INTO sessions (
     id,
@@ -185,6 +220,29 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const deleteExpiredOIDCStates = `-- name: DeleteExpiredOIDCStates :exec
+DELETE FROM auth_oidc_states
+WHERE expires_at <= ?
+`
+
+func (q *Queries) DeleteExpiredOIDCStates(ctx context.Context, expiresAt string) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredOIDCStates, expiresAt)
+	return err
+}
+
+const deleteOIDCStateByHash = `-- name: DeleteOIDCStateByHash :execrows
+DELETE FROM auth_oidc_states
+WHERE state_hash = ?
+`
+
+func (q *Queries) DeleteOIDCStateByHash(ctx context.Context, stateHash string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOIDCStateByHash, stateHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteSessionByID = `-- name: DeleteSessionByID :exec
@@ -306,6 +364,75 @@ func (q *Queries) GetAPITokenWithUserByHash(ctx context.Context, tokenHash strin
 	return i, err
 }
 
+const getForwardAuthConfig = `-- name: GetForwardAuthConfig :one
+SELECT id, enabled, user_header, email_header, name_header, trusted_proxy_cidrs_json, auto_provision, default_role, updated_at
+FROM auth_forward_auth_config
+WHERE id = 1
+`
+
+func (q *Queries) GetForwardAuthConfig(ctx context.Context) (AuthForwardAuthConfig, error) {
+	row := q.db.QueryRowContext(ctx, getForwardAuthConfig)
+	var i AuthForwardAuthConfig
+	err := row.Scan(
+		&i.ID,
+		&i.Enabled,
+		&i.UserHeader,
+		&i.EmailHeader,
+		&i.NameHeader,
+		&i.TrustedProxyCidrsJson,
+		&i.AutoProvision,
+		&i.DefaultRole,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getOIDCConfig = `-- name: GetOIDCConfig :one
+SELECT id, enabled, display_name, issuer_url, client_id, client_secret_ciphertext, client_secret_updated_at, scopes, auto_provision, default_role, updated_at
+FROM auth_oidc_config
+WHERE id = 1
+`
+
+func (q *Queries) GetOIDCConfig(ctx context.Context) (AuthOidcConfig, error) {
+	row := q.db.QueryRowContext(ctx, getOIDCConfig)
+	var i AuthOidcConfig
+	err := row.Scan(
+		&i.ID,
+		&i.Enabled,
+		&i.DisplayName,
+		&i.IssuerUrl,
+		&i.ClientID,
+		&i.ClientSecretCiphertext,
+		&i.ClientSecretUpdatedAt,
+		&i.Scopes,
+		&i.AutoProvision,
+		&i.DefaultRole,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getOIDCStateByHash = `-- name: GetOIDCStateByHash :one
+SELECT state_hash, nonce, code_verifier, redirect_uri, return_to, expires_at, created_at
+FROM auth_oidc_states
+WHERE state_hash = ?
+`
+
+func (q *Queries) GetOIDCStateByHash(ctx context.Context, stateHash string) (AuthOidcState, error) {
+	row := q.db.QueryRowContext(ctx, getOIDCStateByHash, stateHash)
+	var i AuthOidcState
+	err := row.Scan(
+		&i.StateHash,
+		&i.Nonce,
+		&i.CodeVerifier,
+		&i.RedirectUri,
+		&i.ReturnTo,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getSessionWithUserByTokenHash = `-- name: GetSessionWithUserByTokenHash :one
 SELECT
     s.id AS session_id,
@@ -368,6 +495,29 @@ WHERE email = ?
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
 	row := q.db.QueryRowContext(ctx, getUserByEmail, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Role,
+		&i.AuthSource,
+		&i.ExternalSubject,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getUserByExternalSubject = `-- name: GetUserByExternalSubject :one
+SELECT id, email, display_name, password_hash, role, auth_source, external_subject, created_at, updated_at
+FROM users
+WHERE external_subject = ?
+`
+
+func (q *Queries) GetUserByExternalSubject(ctx context.Context, externalSubject sql.NullString) (User, error) {
+	row := q.db.QueryRowContext(ctx, getUserByExternalSubject, externalSubject)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -486,4 +636,167 @@ type TouchSessionParams struct {
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.ExecContext(ctx, touchSession, arg.LastSeenAt, arg.ID)
 	return err
+}
+
+const updateUserExternalIdentity = `-- name: UpdateUserExternalIdentity :one
+UPDATE users
+SET external_subject = COALESCE(external_subject, ?),
+    updated_at = ?
+WHERE id = ?
+RETURNING id, email, display_name, password_hash, role, auth_source, external_subject, created_at, updated_at
+`
+
+type UpdateUserExternalIdentityParams struct {
+	ExternalSubject sql.NullString `json:"external_subject"`
+	UpdatedAt       string         `json:"updated_at"`
+	ID              string         `json:"id"`
+}
+
+func (q *Queries) UpdateUserExternalIdentity(ctx context.Context, arg UpdateUserExternalIdentityParams) (User, error) {
+	row := q.db.QueryRowContext(ctx, updateUserExternalIdentity, arg.ExternalSubject, arg.UpdatedAt, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Role,
+		&i.AuthSource,
+		&i.ExternalSubject,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertForwardAuthConfig = `-- name: UpsertForwardAuthConfig :one
+INSERT INTO auth_forward_auth_config (
+    id,
+    enabled,
+    user_header,
+    email_header,
+    name_header,
+    trusted_proxy_cidrs_json,
+    auto_provision,
+    default_role,
+    updated_at
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    enabled = excluded.enabled,
+    user_header = excluded.user_header,
+    email_header = excluded.email_header,
+    name_header = excluded.name_header,
+    trusted_proxy_cidrs_json = excluded.trusted_proxy_cidrs_json,
+    auto_provision = excluded.auto_provision,
+    default_role = excluded.default_role,
+    updated_at = excluded.updated_at
+RETURNING id, enabled, user_header, email_header, name_header, trusted_proxy_cidrs_json, auto_provision, default_role, updated_at
+`
+
+type UpsertForwardAuthConfigParams struct {
+	Enabled               int64  `json:"enabled"`
+	UserHeader            string `json:"user_header"`
+	EmailHeader           string `json:"email_header"`
+	NameHeader            string `json:"name_header"`
+	TrustedProxyCidrsJson string `json:"trusted_proxy_cidrs_json"`
+	AutoProvision         int64  `json:"auto_provision"`
+	DefaultRole           string `json:"default_role"`
+	UpdatedAt             string `json:"updated_at"`
+}
+
+func (q *Queries) UpsertForwardAuthConfig(ctx context.Context, arg UpsertForwardAuthConfigParams) (AuthForwardAuthConfig, error) {
+	row := q.db.QueryRowContext(ctx, upsertForwardAuthConfig,
+		arg.Enabled,
+		arg.UserHeader,
+		arg.EmailHeader,
+		arg.NameHeader,
+		arg.TrustedProxyCidrsJson,
+		arg.AutoProvision,
+		arg.DefaultRole,
+		arg.UpdatedAt,
+	)
+	var i AuthForwardAuthConfig
+	err := row.Scan(
+		&i.ID,
+		&i.Enabled,
+		&i.UserHeader,
+		&i.EmailHeader,
+		&i.NameHeader,
+		&i.TrustedProxyCidrsJson,
+		&i.AutoProvision,
+		&i.DefaultRole,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertOIDCConfig = `-- name: UpsertOIDCConfig :one
+INSERT INTO auth_oidc_config (
+    id,
+    enabled,
+    display_name,
+    issuer_url,
+    client_id,
+    client_secret_ciphertext,
+    client_secret_updated_at,
+    scopes,
+    auto_provision,
+    default_role,
+    updated_at
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    enabled = excluded.enabled,
+    display_name = excluded.display_name,
+    issuer_url = excluded.issuer_url,
+    client_id = excluded.client_id,
+    client_secret_ciphertext = excluded.client_secret_ciphertext,
+    client_secret_updated_at = excluded.client_secret_updated_at,
+    scopes = excluded.scopes,
+    auto_provision = excluded.auto_provision,
+    default_role = excluded.default_role,
+    updated_at = excluded.updated_at
+RETURNING id, enabled, display_name, issuer_url, client_id, client_secret_ciphertext, client_secret_updated_at, scopes, auto_provision, default_role, updated_at
+`
+
+type UpsertOIDCConfigParams struct {
+	Enabled                int64          `json:"enabled"`
+	DisplayName            string         `json:"display_name"`
+	IssuerUrl              string         `json:"issuer_url"`
+	ClientID               string         `json:"client_id"`
+	ClientSecretCiphertext string         `json:"client_secret_ciphertext"`
+	ClientSecretUpdatedAt  sql.NullString `json:"client_secret_updated_at"`
+	Scopes                 string         `json:"scopes"`
+	AutoProvision          int64          `json:"auto_provision"`
+	DefaultRole            string         `json:"default_role"`
+	UpdatedAt              string         `json:"updated_at"`
+}
+
+func (q *Queries) UpsertOIDCConfig(ctx context.Context, arg UpsertOIDCConfigParams) (AuthOidcConfig, error) {
+	row := q.db.QueryRowContext(ctx, upsertOIDCConfig,
+		arg.Enabled,
+		arg.DisplayName,
+		arg.IssuerUrl,
+		arg.ClientID,
+		arg.ClientSecretCiphertext,
+		arg.ClientSecretUpdatedAt,
+		arg.Scopes,
+		arg.AutoProvision,
+		arg.DefaultRole,
+		arg.UpdatedAt,
+	)
+	var i AuthOidcConfig
+	err := row.Scan(
+		&i.ID,
+		&i.Enabled,
+		&i.DisplayName,
+		&i.IssuerUrl,
+		&i.ClientID,
+		&i.ClientSecretCiphertext,
+		&i.ClientSecretUpdatedAt,
+		&i.Scopes,
+		&i.AutoProvision,
+		&i.DefaultRole,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

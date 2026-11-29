@@ -84,6 +84,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get SSO and Forward-Auth settings
+         * @description Returns configured OIDC SSO provider settings (without secrets) and Forward-Auth proxy settings.
+         */
+        get: operations["get-auth-settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/settings/forward-auth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Forward-Auth header settings
+         * @description Configures reverse-proxy forward-auth identity headers and explicit trusted proxy CIDRs.
+         */
+        put: operations["update-forward-auth-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/settings/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update OIDC SSO settings
+         * @description Configures OpenID Connect provider settings and encrypts the write-only client secret at rest.
+         */
+        put: operations["update-oidc-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/status": {
         parameters: {
             query?: never;
@@ -93,7 +153,7 @@ export interface paths {
         };
         /**
          * Get authentication status
-         * @description Reports whether Homa has completed first-run setup and whether the caller holds a valid session.
+         * @description Reports whether Homa has completed first-run setup, whether the caller holds a valid session or trusted forward-auth identity, and public OIDC SSO availability.
          */
         get: operations["get-auth-status"];
         put?: never;
@@ -2289,6 +2349,33 @@ export interface components {
             /** @description Machine-readable option value */
             value: string;
         };
+        ForwardAuthConfig: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ForwardAuthConfig.json
+             */
+            readonly $schema?: string;
+            /** @description Automatically create Homa users when a trusted forward-auth identity is unseen */
+            auto_provision: boolean;
+            /** @description Role assigned to auto-provisioned forward-auth users (user or admin) */
+            default_role: string;
+            /** @description HTTP header supplying the authenticated user email (e.g. Remote-Email) */
+            email_header: string;
+            /** @description Whether trusted reverse-proxy forward-auth header authentication is enabled */
+            enabled: boolean;
+            /** @description Optional HTTP header supplying the display name (e.g. Remote-Name) */
+            name_header: string;
+            /** @description Explicit list of IPv4/IPv6 proxy CIDRs allowed to assert forward-auth headers */
+            trusted_proxy_cidrs: string[] | null;
+            /**
+             * Format: date-time
+             * @description Last configuration update timestamp
+             */
+            updated_at?: string;
+            /** @description HTTP header supplying the authenticated username (e.g. Remote-User) */
+            user_header: string;
+        };
         GlobalSearchResult: {
             /**
              * Format: uri
@@ -3317,6 +3404,48 @@ export interface components {
             /** @description Top-level nodes with recursively nested children */
             roots: components["schemas"]["NodeTreeItem"][] | null;
         };
+        OIDCConfig: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/OIDCConfig.json
+             */
+            readonly $schema?: string;
+            /** @description Automatically create Homa users on first OIDC login */
+            auto_provision: boolean;
+            /** @description OAuth2/OIDC client identifier */
+            client_id: string;
+            /** @description True when an encrypted OIDC client secret is stored */
+            client_secret_configured: boolean;
+            /**
+             * Format: date-time
+             * @description Timestamp when the client secret was last updated
+             */
+            client_secret_updated_at?: string;
+            /** @description Role assigned to newly auto-provisioned OIDC users (user or admin) */
+            default_role: string;
+            /** @description Display label shown on the login screen (e.g. Pocket ID, Authentik, SSO) */
+            display_name: string;
+            /** @description Whether OIDC authorization-code SSO is enabled */
+            enabled: boolean;
+            /** @description OIDC provider issuer URL (base for /.well-known/openid-configuration) */
+            issuer_url: string;
+            /** @description Space-separated OIDC scopes requested during login */
+            scopes: string;
+            /**
+             * Format: date-time
+             * @description Last configuration update timestamp
+             */
+            updated_at?: string;
+        };
+        OIDCStatus: {
+            /** @description Button label shown on the login screen */
+            display_name: string;
+            /** @description True when OIDC SSO login is enabled */
+            enabled: boolean;
+            /** @description Relative URL to initiate OIDC authorization-code login */
+            login_url?: string;
+        };
         Plan: {
             /**
              * Format: uri
@@ -3443,7 +3572,7 @@ export interface components {
              * @example https://example.com/api/schemas/Principal.json
              */
             readonly $schema?: string;
-            /** @description Authentication mechanism (session or api_token) */
+            /** @description Authentication mechanism (session, api_token, or forward_auth) */
             auth_method: string;
             /** @description Effective permission scopes for this request */
             scopes: string[] | null;
@@ -4144,6 +4273,22 @@ export interface components {
              */
             total_pages: number;
         };
+        Settings: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Settings.json
+             */
+            readonly $schema?: string;
+            /** @description Reverse-proxy forward-auth header configuration */
+            forward_auth: components["schemas"]["ForwardAuthConfig"];
+            /** @description OpenID Connect SSO provider configuration */
+            oidc: components["schemas"]["OIDCConfig"];
+            /** @description True when HOMA_MASTER_KEY is configured for encrypting OIDC client secrets */
+            vault_configured: boolean;
+            /** @description Actionable vault configuration error when vault_configured is false */
+            vault_error?: string;
+        };
         Status: {
             /**
              * Format: uri
@@ -4151,10 +4296,14 @@ export interface components {
              * @example https://example.com/api/schemas/Status.json
              */
             readonly $schema?: string;
-            /** @description True when the request carries a valid browser session cookie */
+            /** @description Authentication mechanism when authenticated (session or forward_auth) */
+            auth_method?: string;
+            /** @description True when the request carries a valid session cookie or trusted forward-auth identity */
             authenticated: boolean;
             /** @description True once the initial administrator account exists */
             initialized: boolean;
+            /** @description Public OIDC SSO sign-in metadata */
+            oidc?: components["schemas"]["OIDCStatus"];
             /** @description Currently authenticated user, if signed in */
             user?: components["schemas"]["User"];
         };
@@ -4495,6 +4644,31 @@ export interface components {
             /** @description Updated target identifier, or empty string to clear */
             target_id?: string;
         };
+        UpdateForwardAuthBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateForwardAuthBody.json
+             */
+            readonly $schema?: string;
+            /** @description Automatically create Homa users when a trusted forward-auth identity is unseen */
+            auto_provision: boolean;
+            /**
+             * @description Role assigned to auto-provisioned forward-auth users (user or admin)
+             * @enum {string}
+             */
+            default_role?: "" | "user" | "admin";
+            /** @description HTTP header supplying the authenticated email (e.g. Remote-Email) */
+            email_header?: string;
+            /** @description Enable or disable trusted reverse-proxy forward-auth header authentication */
+            enabled: boolean;
+            /** @description Optional HTTP header supplying the display name (e.g. Remote-Name) */
+            name_header?: string;
+            /** @description Explicit list of trusted proxy IPv4/IPv6 CIDRs */
+            trusted_proxy_cidrs: string[] | null;
+            /** @description HTTP header supplying the authenticated username (e.g. Remote-User) */
+            user_header?: string;
+        };
         UpdateIPAllocationBody: {
             /**
              * Format: uri
@@ -4568,6 +4742,35 @@ export interface components {
             status?: "active" | "planned" | "maintenance" | "offline" | "decommissioned";
             /** @description Complete replacement list of assigned tag IDs */
             tag_ids?: string[];
+        };
+        UpdateOIDCBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateOIDCBody.json
+             */
+            readonly $schema?: string;
+            /** @description Automatically create Homa users on first OIDC login */
+            auto_provision: boolean;
+            /** @description Set true to remove the stored client secret */
+            clear_client_secret?: boolean;
+            /** @description OAuth2/OIDC client ID */
+            client_id?: string;
+            /** @description Write-only OIDC client secret; omit to preserve existing secret */
+            client_secret?: string;
+            /**
+             * @description Role assigned to auto-provisioned OIDC users (user or admin)
+             * @enum {string}
+             */
+            default_role?: "" | "user" | "admin";
+            /** @description Button label shown on the login screen (e.g. Pocket ID, Authentik, SSO) */
+            display_name?: string;
+            /** @description Enable or disable OIDC authorization-code SSO */
+            enabled: boolean;
+            /** @description OIDC provider issuer URL */
+            issuer_url?: string;
+            /** @description Space-separated OIDC scopes (must include openid) */
+            scopes?: string;
         };
         UpdateProxyRouteBody: {
             /**
@@ -5051,6 +5254,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Principal"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-auth-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-forward-auth-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateForwardAuthBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardAuthConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-oidc-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOIDCBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCConfig"];
                 };
             };
             /** @description Error */

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/mail"
 	"strings"
 	"time"
@@ -11,11 +12,15 @@ import (
 	"github.com/google/uuid"
 
 	"homa/internal/db"
+	"homa/internal/secrets"
 )
 
 const (
 	// SessionCookieName is the HTTP-only cookie carrying the active browser session token.
 	SessionCookieName = "homa_session"
+
+	// OIDCStateCookieName is the short-lived HTTP-only cookie binding an OIDC login flow to the initiating browser.
+	OIDCStateCookieName = "homa_oidc_state"
 
 	// DefaultSessionTTL is the default validity window for browser sessions.
 	DefaultSessionTTL = 7 * 24 * time.Hour
@@ -26,6 +31,8 @@ const (
 	AuthMethodSession = "session"
 	// AuthMethodAPIToken indicates authentication via an Authorization Bearer API token.
 	AuthMethodAPIToken = "api_token"
+	// AuthMethodForwardAuth indicates authentication via trusted reverse-proxy forward-auth headers.
+	AuthMethodForwardAuth = "forward_auth"
 
 	// ScopeRead grants read-only API access.
 	ScopeRead = "read"
@@ -59,7 +66,44 @@ var (
 	ErrNotFound = errors.New("resource not found")
 	// ErrValidation indicates invalid caller-supplied input.
 	ErrValidation = errors.New("validation failed")
+	// ErrVaultUnavailable indicates HOMA_MASTER_KEY is missing or invalid when storing/reading encrypted secrets.
+	ErrVaultUnavailable = errors.New("secrets vault is unavailable")
+	// ErrOIDCDisabled indicates OIDC SSO login is not enabled.
+	ErrOIDCDisabled = errors.New("OIDC authentication is not enabled")
+	// ErrOIDCFailed indicates an OIDC discovery, token exchange, state/nonce, or JWT verification failure.
+	ErrOIDCFailed = errors.New("OIDC authentication failed")
+	// ErrAutoProvisionDisabled indicates an external identity does not match an existing user and auto-provisioning is off.
+	ErrAutoProvisionDisabled = errors.New("automatic user provisioning is disabled")
 )
+
+// OIDCStatus exposes safe, public SSO metadata for the login screen.
+type OIDCStatus struct {
+	Enabled     bool   `json:"enabled" doc:"True when OIDC SSO login is enabled"`
+	DisplayName string `json:"display_name" doc:"Button label shown on the login screen"`
+	LoginURL    string `json:"login_url,omitempty" doc:"Relative URL to initiate OIDC authorization-code login"`
+}
+
+// OIDCConfig represents operator-facing OpenID Connect settings (client secret is write-only).
+type OIDCConfig struct {
+	Enabled                bool       `json:"enabled" doc:"Whether OIDC authorization-code SSO is enabled"`
+	DisplayName            string     `json:"display_name" doc:"Display label shown on the login screen (e.g. Pocket ID, Authentik, SSO)"`
+	IssuerURL              string     `json:"issuer_url" doc:"OIDC provider issuer URL (base for /.well-known/openid-configuration)"`
+	ClientID               string     `json:"client_id" doc:"OAuth2/OIDC client identifier"`
+	ClientSecretConfigured bool       `json:"client_secret_configured" doc:"True when an encrypted OIDC client secret is stored"`
+	ClientSecretUpdatedAt  *time.Time `json:"client_secret_updated_at,omitempty" doc:"Timestamp when the client secret was last updated"`
+	Scopes                 string     `json:"scopes" doc:"Space-separated OIDC scopes requested during login"`
+	AutoProvision          bool       `json:"auto_provision" doc:"Automatically create Homa users on first OIDC login"`
+	DefaultRole            string     `json:"default_role" doc:"Role assigned to newly auto-provisioned OIDC users (user or admin)"`
+	UpdatedAt              *time.Time `json:"updated_at,omitempty" doc:"Last configuration update timestamp"`
+}
+
+// Settings aggregates vault readiness, OIDC settings, and Forward-Auth settings for the Settings UI.
+type Settings struct {
+	VaultConfigured bool              `json:"vault_configured" doc:"True when HOMA_MASTER_KEY is configured for encrypting OIDC client secrets"`
+	VaultError      string            `json:"vault_error,omitempty" doc:"Actionable vault configuration error when vault_configured is false"`
+	OIDC            OIDCConfig        `json:"oidc" doc:"OpenID Connect SSO provider configuration"`
+	ForwardAuth     ForwardAuthConfig `json:"forward_auth" doc:"Reverse-proxy forward-auth header configuration"`
+}
 
 // User represents the public profile of a Homa user account.
 type User struct {
@@ -71,17 +115,19 @@ type User struct {
 	CreatedAt   time.Time `json:"created_at" doc:"UTC creation timestamp"`
 }
 
-// Status reports whether Homa has been initialized and whether the caller is authenticated.
+// Status reports whether Homa has been initialized, whether the caller is authenticated, and public SSO status.
 type Status struct {
-	Initialized   bool  `json:"initialized" doc:"True once the initial administrator account exists"`
-	Authenticated bool  `json:"authenticated" doc:"True when the request carries a valid browser session cookie"`
-	User          *User `json:"user,omitempty" doc:"Currently authenticated user, if signed in"`
+	Initialized   bool        `json:"initialized" doc:"True once the initial administrator account exists"`
+	Authenticated bool        `json:"authenticated" doc:"True when the request carries a valid session cookie or trusted forward-auth identity"`
+	AuthMethod    string      `json:"auth_method,omitempty" doc:"Authentication mechanism when authenticated (session or forward_auth)"`
+	User          *User       `json:"user,omitempty" doc:"Currently authenticated user, if signed in"`
+	OIDC          *OIDCStatus `json:"oidc,omitempty" doc:"Public OIDC SSO sign-in metadata"`
 }
 
 // Principal represents the verified identity attached to an authenticated request.
 type Principal struct {
 	User       User     `json:"user" doc:"Authenticated user profile"`
-	AuthMethod string   `json:"auth_method" doc:"Authentication mechanism (session or api_token)"`
+	AuthMethod string   `json:"auth_method" doc:"Authentication mechanism (session, api_token, or forward_auth)"`
 	Scopes     []string `json:"scopes" doc:"Effective permission scopes for this request"`
 	SessionID  string   `json:"-"`
 	TokenID    string   `json:"-"`
@@ -149,50 +195,168 @@ type CreateAPITokenInput struct {
 	Scopes []string
 }
 
-// Service coordinates local authentication, first-run bootstrap, sessions, and API tokens.
+// Option configures optional dependencies on auth.Service.
+type Option func(*Service)
+
+// WithVault injects the AES-256-GCM secrets vault used to encrypt OIDC client secrets.
+func WithVault(vault *secrets.Vault) Option {
+	return func(s *Service) {
+		s.vault = vault
+	}
+}
+
+// Service coordinates local authentication, first-run bootstrap, sessions, API tokens, OIDC SSO, and Forward-Auth.
 type Service struct {
 	repo       db.AuthRepository
+	vault      *secrets.Vault
+	httpClient *http.Client
 	sessionTTL time.Duration
 	now        func() time.Time
 }
 
 // NewService creates an auth Service backed by repo.
-func NewService(repo db.AuthRepository) *Service {
-	return &Service{
+func NewService(repo db.AuthRepository, opts ...Option) *Service {
+	s := &Service{
 		repo:       repo,
+		vault:      secrets.NewVault(""),
+		httpClient: &http.Client{Timeout: 10 * time.Second},
 		sessionTTL: DefaultSessionTTL,
 		now:        func() time.Time { return time.Now().UTC() },
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
 }
 
-// Status checks initialization state and optionally resolves the current session principal.
-func (s *Service) Status(ctx context.Context, sessionToken string) (Status, error) {
+// Status checks initialization state and optionally resolves the current session or trusted forward-auth principal.
+func (s *Service) Status(ctx context.Context, sessionToken string, remoteIP string, headers http.Header) (Status, error) {
 	initialized, err := s.repo.IsInitialized(ctx)
 	if err != nil {
 		return Status{}, err
 	}
+
+	oidcStatus := s.publicOIDCStatus(ctx)
 	if !initialized {
-		return Status{Initialized: false, Authenticated: false}, nil
+		return Status{Initialized: false, Authenticated: false, OIDC: oidcStatus}, nil
 	}
 
-	if sessionToken == "" {
-		return Status{Initialized: true, Authenticated: false}, nil
-	}
-
-	principal, err := s.AuthenticateSession(ctx, sessionToken)
-	if err != nil {
-		if errors.Is(err, ErrUnauthorized) {
-			return Status{Initialized: true, Authenticated: false}, nil
+	if sessionToken != "" {
+		principal, authErr := s.AuthenticateSession(ctx, sessionToken)
+		if authErr == nil {
+			user := principal.User
+			return Status{
+				Initialized:   true,
+				Authenticated: true,
+				AuthMethod:    principal.AuthMethod,
+				User:          &user,
+				OIDC:          oidcStatus,
+			}, nil
 		}
-		return Status{}, err
+		if !errors.Is(authErr, ErrUnauthorized) {
+			return Status{}, authErr
+		}
 	}
 
-	user := principal.User
-	return Status{
-		Initialized:   true,
-		Authenticated: true,
-		User:          &user,
+	if principal, fwErr := s.AuthenticateForwardAuth(ctx, remoteIP, headers); fwErr == nil {
+		user := principal.User
+		return Status{
+			Initialized:   true,
+			Authenticated: true,
+			AuthMethod:    principal.AuthMethod,
+			User:          &user,
+			OIDC:          oidcStatus,
+		}, nil
+	} else if !errors.Is(fwErr, ErrUnauthorized) {
+		return Status{}, fwErr
+	}
+
+	return Status{Initialized: true, Authenticated: false, OIDC: oidcStatus}, nil
+}
+
+// GetSettings returns the full OIDC and Forward-Auth settings for administrators.
+func (s *Service) GetSettings(ctx context.Context) (Settings, error) {
+	oidcCfg, err := s.GetOIDCConfig(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	forwardCfg, err := s.GetForwardAuthConfig(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	vaultConfigured := s.vault != nil && s.vault.Configured()
+	vaultErr := ""
+	if !vaultConfigured && s.vault != nil && s.vault.Err() != nil {
+		vaultErr = s.vault.Err().Error()
+	}
+	return Settings{
+		VaultConfigured: vaultConfigured,
+		VaultError:      vaultErr,
+		OIDC:            oidcCfg,
+		ForwardAuth:     forwardCfg,
 	}, nil
+}
+
+// GetOIDCConfig loads persisted OIDC provider settings or safe defaults.
+func (s *Service) GetOIDCConfig(ctx context.Context) (OIDCConfig, error) {
+	if s.repo == nil {
+		return defaultOIDCConfig(), nil
+	}
+	rec, err := s.repo.GetOIDCConfig(ctx)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return defaultOIDCConfig(), nil
+		}
+		return OIDCConfig{}, err
+	}
+	return toOIDCConfig(rec), nil
+}
+
+func defaultOIDCConfig() OIDCConfig {
+	return OIDCConfig{
+		Enabled:       false,
+		DisplayName:   "SSO",
+		Scopes:        "openid profile email",
+		AutoProvision: true,
+		DefaultRole:   defaultProvisionedRole,
+	}
+}
+
+func toOIDCConfig(rec db.OIDCConfigRecord) OIDCConfig {
+	updatedAt := rec.UpdatedAt
+	displayName := rec.DisplayName
+	if strings.TrimSpace(displayName) == "" {
+		displayName = "SSO"
+	}
+	return OIDCConfig{
+		Enabled:                rec.Enabled,
+		DisplayName:            displayName,
+		IssuerURL:              rec.IssuerURL,
+		ClientID:               rec.ClientID,
+		ClientSecretConfigured: rec.ClientSecretCiphertext != "",
+		ClientSecretUpdatedAt:  rec.ClientSecretUpdatedAt,
+		Scopes:                 rec.Scopes,
+		AutoProvision:          rec.AutoProvision,
+		DefaultRole:            rec.DefaultRole,
+		UpdatedAt:              &updatedAt,
+	}
+}
+
+func (s *Service) publicOIDCStatus(ctx context.Context) *OIDCStatus {
+	cfg, err := s.GetOIDCConfig(ctx)
+	if err != nil || !cfg.Enabled {
+		return &OIDCStatus{
+			Enabled:     false,
+			DisplayName: "SSO",
+		}
+	}
+	return &OIDCStatus{
+		Enabled:     true,
+		DisplayName: cfg.DisplayName,
+		LoginURL:    "/api/v1/auth/oidc/login",
+	}
 }
 
 // Bootstrap creates the initial administrator account and establishes a session.

@@ -71,11 +71,51 @@ type APITokenWithUser struct {
 	User  UserRecord
 }
 
-// AuthRepository abstracts persistence for users, sessions, and API tokens.
+// OIDCConfigRecord stores persisted OpenID Connect provider settings.
+type OIDCConfigRecord struct {
+	Enabled                bool
+	DisplayName            string
+	IssuerURL              string
+	ClientID               string
+	ClientSecretCiphertext string
+	ClientSecretUpdatedAt  *time.Time
+	Scopes                 string
+	AutoProvision          bool
+	DefaultRole            string
+	UpdatedAt              time.Time
+}
+
+// OIDCStateRecord stores a single-use authorization-code flow state and nonce.
+type OIDCStateRecord struct {
+	StateHash    string
+	Nonce        string
+	CodeVerifier string
+	RedirectURI  string
+	ReturnTo     string
+	ExpiresAt    time.Time
+	CreatedAt    time.Time
+}
+
+// ForwardAuthConfigRecord stores persisted reverse-proxy forward-auth settings.
+type ForwardAuthConfigRecord struct {
+	Enabled           bool
+	UserHeader        string
+	EmailHeader       string
+	NameHeader        string
+	TrustedProxyCIDRs []string
+	AutoProvision     bool
+	DefaultRole       string
+	UpdatedAt         time.Time
+}
+
+// AuthRepository abstracts persistence for users, sessions, API tokens, OIDC, and Forward-Auth settings.
 type AuthRepository interface {
 	IsInitialized(ctx context.Context) (bool, error)
 	BootstrapAdmin(ctx context.Context, user UserRecord) (UserRecord, error)
+	CreateUser(ctx context.Context, user UserRecord) (UserRecord, error)
 	GetUserByEmail(ctx context.Context, email string) (UserRecord, error)
+	GetUserByExternalSubject(ctx context.Context, subject string) (UserRecord, error)
+	LinkUserExternalSubject(ctx context.Context, id, externalSubject string, updatedAt time.Time) (UserRecord, error)
 	CreateSession(ctx context.Context, session SessionRecord) (SessionRecord, error)
 	GetSessionWithUserByTokenHash(ctx context.Context, tokenHash string) (SessionWithUser, error)
 	TouchSession(ctx context.Context, id string, lastSeenAt time.Time) error
@@ -87,6 +127,13 @@ type AuthRepository interface {
 	GetAPITokenWithUserByHash(ctx context.Context, tokenHash string) (APITokenWithUser, error)
 	TouchAPITokenUsage(ctx context.Context, id string, usedAt time.Time, ip string) error
 	RevokeAPIToken(ctx context.Context, id, userID string, revokedAt time.Time) (bool, error)
+	GetOIDCConfig(ctx context.Context) (OIDCConfigRecord, error)
+	UpsertOIDCConfig(ctx context.Context, cfg OIDCConfigRecord) (OIDCConfigRecord, error)
+	CreateOIDCState(ctx context.Context, state OIDCStateRecord) error
+	ConsumeOIDCState(ctx context.Context, stateHash string) (OIDCStateRecord, error)
+	DeleteExpiredOIDCStates(ctx context.Context, now time.Time) error
+	GetForwardAuthConfig(ctx context.Context) (ForwardAuthConfigRecord, error)
+	UpsertForwardAuthConfig(ctx context.Context, cfg ForwardAuthConfigRecord) (ForwardAuthConfigRecord, error)
 }
 
 // SQLiteAuthRepository implements AuthRepository against SQLite via sqlc.
@@ -168,6 +215,28 @@ func (r *SQLiteAuthRepository) BootstrapAdmin(ctx context.Context, user UserReco
 	return mapUserRow(row)
 }
 
+// CreateUser persists a new user account.
+func (r *SQLiteAuthRepository) CreateUser(ctx context.Context, user UserRecord) (UserRecord, error) {
+	row, err := r.queries.CreateUser(ctx, sqlc.CreateUserParams{
+		ID:              user.ID,
+		Email:           user.Email,
+		DisplayName:     user.DisplayName,
+		PasswordHash:    nullableString(user.PasswordHash),
+		Role:            user.Role,
+		AuthSource:      user.AuthSource,
+		ExternalSubject: nullableString(user.ExternalSubject),
+		CreatedAt:       user.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:       user.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		if isUniqueConstraintErr(err) {
+			return UserRecord{}, ErrConflict
+		}
+		return UserRecord{}, fmt.Errorf("create user: %w", err)
+	}
+	return mapUserRow(row)
+}
+
 // GetUserByEmail fetches a user account by normalized email address.
 func (r *SQLiteAuthRepository) GetUserByEmail(ctx context.Context, email string) (UserRecord, error) {
 	row, err := r.queries.GetUserByEmail(ctx, email)
@@ -176,6 +245,38 @@ func (r *SQLiteAuthRepository) GetUserByEmail(ctx context.Context, email string)
 			return UserRecord{}, ErrNotFound
 		}
 		return UserRecord{}, fmt.Errorf("get user by email: %w", err)
+	}
+	return mapUserRow(row)
+}
+
+// GetUserByExternalSubject fetches a user account by its external SSO/forward-auth subject identifier.
+func (r *SQLiteAuthRepository) GetUserByExternalSubject(ctx context.Context, subject string) (UserRecord, error) {
+	row, err := r.queries.GetUserByExternalSubject(ctx, nullableString(subject))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return UserRecord{}, ErrNotFound
+		}
+		return UserRecord{}, fmt.Errorf("get user by external subject: %w", err)
+	}
+	return mapUserRow(row)
+}
+
+// LinkUserExternalSubject records an external_subject on an existing user if not already set,
+// preserving existing password hash, role, and auth_source.
+func (r *SQLiteAuthRepository) LinkUserExternalSubject(ctx context.Context, id, externalSubject string, updatedAt time.Time) (UserRecord, error) {
+	row, err := r.queries.UpdateUserExternalIdentity(ctx, sqlc.UpdateUserExternalIdentityParams{
+		ExternalSubject: nullableString(externalSubject),
+		UpdatedAt:       updatedAt.UTC().Format(time.RFC3339Nano),
+		ID:              id,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return UserRecord{}, ErrNotFound
+		}
+		if isUniqueConstraintErr(err) {
+			return UserRecord{}, ErrConflict
+		}
+		return UserRecord{}, fmt.Errorf("link user external subject: %w", err)
 	}
 	return mapUserRow(row)
 }
@@ -387,6 +488,201 @@ func (r *SQLiteAuthRepository) RevokeAPIToken(ctx context.Context, id, userID st
 		return false, fmt.Errorf("revoke api token: %w", err)
 	}
 	return affected > 0, nil
+}
+
+// GetOIDCConfig loads persisted OIDC provider settings.
+func (r *SQLiteAuthRepository) GetOIDCConfig(ctx context.Context) (OIDCConfigRecord, error) {
+	row, err := r.queries.GetOIDCConfig(ctx)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return OIDCConfigRecord{}, ErrNotFound
+		}
+		return OIDCConfigRecord{}, fmt.Errorf("get oidc config: %w", err)
+	}
+	return mapOIDCConfigRow(row)
+}
+
+// UpsertOIDCConfig saves the singleton OIDC provider configuration.
+func (r *SQLiteAuthRepository) UpsertOIDCConfig(ctx context.Context, cfg OIDCConfigRecord) (OIDCConfigRecord, error) {
+	row, err := r.queries.UpsertOIDCConfig(ctx, sqlc.UpsertOIDCConfigParams{
+		Enabled:                boolToInt64(cfg.Enabled),
+		DisplayName:            cfg.DisplayName,
+		IssuerUrl:              cfg.IssuerURL,
+		ClientID:               cfg.ClientID,
+		ClientSecretCiphertext: cfg.ClientSecretCiphertext,
+		ClientSecretUpdatedAt:  nullableTime(cfg.ClientSecretUpdatedAt),
+		Scopes:                 cfg.Scopes,
+		AutoProvision:          boolToInt64(cfg.AutoProvision),
+		DefaultRole:            cfg.DefaultRole,
+		UpdatedAt:              cfg.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		return OIDCConfigRecord{}, fmt.Errorf("upsert oidc config: %w", err)
+	}
+	return mapOIDCConfigRow(row)
+}
+
+// CreateOIDCState persists a single-use OIDC authorization state record.
+func (r *SQLiteAuthRepository) CreateOIDCState(ctx context.Context, state OIDCStateRecord) error {
+	if err := r.queries.CreateOIDCState(ctx, sqlc.CreateOIDCStateParams{
+		StateHash:    state.StateHash,
+		Nonce:        state.Nonce,
+		CodeVerifier: state.CodeVerifier,
+		RedirectUri:  state.RedirectURI,
+		ReturnTo:     state.ReturnTo,
+		ExpiresAt:    state.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		CreatedAt:    state.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}); err != nil {
+		return fmt.Errorf("create oidc state: %w", err)
+	}
+	return nil
+}
+
+// ConsumeOIDCState atomically retrieves and deletes a single-use OIDC state record by hash.
+func (r *SQLiteAuthRepository) ConsumeOIDCState(ctx context.Context, stateHash string) (OIDCStateRecord, error) {
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return OIDCStateRecord{}, fmt.Errorf("begin oidc state consume tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	row, err := qtx.GetOIDCStateByHash(ctx, stateHash)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return OIDCStateRecord{}, ErrNotFound
+		}
+		return OIDCStateRecord{}, fmt.Errorf("get oidc state: %w", err)
+	}
+
+	deleted, err := qtx.DeleteOIDCStateByHash(ctx, stateHash)
+	if err != nil {
+		return OIDCStateRecord{}, fmt.Errorf("delete oidc state: %w", err)
+	}
+	if deleted == 0 {
+		return OIDCStateRecord{}, ErrNotFound
+	}
+
+	if err := tx.Commit(); err != nil {
+		return OIDCStateRecord{}, fmt.Errorf("commit oidc state consume tx: %w", err)
+	}
+	return mapOIDCStateRow(row)
+}
+
+// DeleteExpiredOIDCStates removes expired OIDC authorization state records.
+func (r *SQLiteAuthRepository) DeleteExpiredOIDCStates(ctx context.Context, now time.Time) error {
+	if err := r.queries.DeleteExpiredOIDCStates(ctx, now.UTC().Format(time.RFC3339Nano)); err != nil {
+		return fmt.Errorf("delete expired oidc states: %w", err)
+	}
+	return nil
+}
+
+// GetForwardAuthConfig loads persisted forward-auth settings.
+func (r *SQLiteAuthRepository) GetForwardAuthConfig(ctx context.Context) (ForwardAuthConfigRecord, error) {
+	row, err := r.queries.GetForwardAuthConfig(ctx)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ForwardAuthConfigRecord{}, ErrNotFound
+		}
+		return ForwardAuthConfigRecord{}, fmt.Errorf("get forward auth config: %w", err)
+	}
+	return mapForwardAuthConfigRow(row)
+}
+
+// UpsertForwardAuthConfig saves the singleton forward-auth configuration.
+func (r *SQLiteAuthRepository) UpsertForwardAuthConfig(ctx context.Context, cfg ForwardAuthConfigRecord) (ForwardAuthConfigRecord, error) {
+	cidrs := cfg.TrustedProxyCIDRs
+	if cidrs == nil {
+		cidrs = []string{}
+	}
+	cidrsJSON, err := json.Marshal(cidrs)
+	if err != nil {
+		return ForwardAuthConfigRecord{}, fmt.Errorf("marshal trusted proxy cidrs: %w", err)
+	}
+
+	row, err := r.queries.UpsertForwardAuthConfig(ctx, sqlc.UpsertForwardAuthConfigParams{
+		Enabled:               boolToInt64(cfg.Enabled),
+		UserHeader:            cfg.UserHeader,
+		EmailHeader:           cfg.EmailHeader,
+		NameHeader:            cfg.NameHeader,
+		TrustedProxyCidrsJson: string(cidrsJSON),
+		AutoProvision:         boolToInt64(cfg.AutoProvision),
+		DefaultRole:           cfg.DefaultRole,
+		UpdatedAt:             cfg.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		return ForwardAuthConfigRecord{}, fmt.Errorf("upsert forward auth config: %w", err)
+	}
+	return mapForwardAuthConfigRow(row)
+}
+
+func mapOIDCConfigRow(row sqlc.AuthOidcConfig) (OIDCConfigRecord, error) {
+	secretUpdatedAt, err := parseNullTimestamp(row.ClientSecretUpdatedAt)
+	if err != nil {
+		return OIDCConfigRecord{}, fmt.Errorf("parse oidc client_secret_updated_at: %w", err)
+	}
+	updatedAt, err := parseTimestamp(row.UpdatedAt)
+	if err != nil {
+		return OIDCConfigRecord{}, fmt.Errorf("parse oidc updated_at: %w", err)
+	}
+	return OIDCConfigRecord{
+		Enabled:                row.Enabled != 0,
+		DisplayName:            row.DisplayName,
+		IssuerURL:              row.IssuerUrl,
+		ClientID:               row.ClientID,
+		ClientSecretCiphertext: row.ClientSecretCiphertext,
+		ClientSecretUpdatedAt:  secretUpdatedAt,
+		Scopes:                 row.Scopes,
+		AutoProvision:          row.AutoProvision != 0,
+		DefaultRole:            row.DefaultRole,
+		UpdatedAt:              updatedAt,
+	}, nil
+}
+
+func mapOIDCStateRow(row sqlc.AuthOidcState) (OIDCStateRecord, error) {
+	expiresAt, err := parseTimestamp(row.ExpiresAt)
+	if err != nil {
+		return OIDCStateRecord{}, fmt.Errorf("parse oidc state expires_at: %w", err)
+	}
+	createdAt, err := parseTimestamp(row.CreatedAt)
+	if err != nil {
+		return OIDCStateRecord{}, fmt.Errorf("parse oidc state created_at: %w", err)
+	}
+	return OIDCStateRecord{
+		StateHash:    row.StateHash,
+		Nonce:        row.Nonce,
+		CodeVerifier: row.CodeVerifier,
+		RedirectURI:  row.RedirectUri,
+		ReturnTo:     row.ReturnTo,
+		ExpiresAt:    expiresAt,
+		CreatedAt:    createdAt,
+	}, nil
+}
+
+func mapForwardAuthConfigRow(row sqlc.AuthForwardAuthConfig) (ForwardAuthConfigRecord, error) {
+	var cidrs []string
+	if err := json.Unmarshal([]byte(row.TrustedProxyCidrsJson), &cidrs); err != nil {
+		return ForwardAuthConfigRecord{}, fmt.Errorf("unmarshal trusted_proxy_cidrs: %w", err)
+	}
+	if cidrs == nil {
+		cidrs = []string{}
+	}
+	updatedAt, err := parseTimestamp(row.UpdatedAt)
+	if err != nil {
+		return ForwardAuthConfigRecord{}, fmt.Errorf("parse forward auth updated_at: %w", err)
+	}
+	return ForwardAuthConfigRecord{
+		Enabled:           row.Enabled != 0,
+		UserHeader:        row.UserHeader,
+		EmailHeader:       row.EmailHeader,
+		NameHeader:        row.NameHeader,
+		TrustedProxyCIDRs: cidrs,
+		AutoProvision:     row.AutoProvision != 0,
+		DefaultRole:       row.DefaultRole,
+		UpdatedAt:         updatedAt,
+	}, nil
 }
 
 func mapUserRow(row sqlc.User) (UserRecord, error) {

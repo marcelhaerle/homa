@@ -1,7 +1,7 @@
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
-import { fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
+import { type AuthStatus, fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
 import { AutomationTargetsPage } from "@/routes/AutomationTargetsPage";
 import { DNSPage } from "@/routes/DNSPage";
 import { DNSZoneDetailPage } from "@/routes/DNSZoneDetailPage";
@@ -61,10 +61,11 @@ function RootLayout() {
 
   useEffect(() => {
     registerUnauthorizedHandler(() => {
-      queryClient.setQueryData(["auth", "status"], {
+      queryClient.setQueryData<AuthStatus>(["auth", "status"], (prev) => ({
         initialized: true,
         authenticated: false,
-      });
+        oidc: prev?.oidc,
+      }));
       void navigate({ to: "/login", replace: true });
     });
     return () => registerUnauthorizedHandler(null);
@@ -128,7 +129,7 @@ function RootLayout() {
   }
 
   if (!status.authenticated) {
-    return <LoginPage />;
+    return <LoginPage oidc={status.oidc} />;
   }
 
   if (pathname === "/setup" || pathname === "/login") {

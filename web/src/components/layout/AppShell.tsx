@@ -2,6 +2,7 @@ import { GlobalSearchPalette } from "@/components/search/GlobalSearchPalette";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
+  type AuthStatus,
   type AuthUser,
   getActiveJobsSummary,
   getDiscoveryInboxSummary,
@@ -91,11 +92,13 @@ export function AppShell({ children, user }: AppShellProps) {
   const logoutMutation = useMutation({
     mutationFn: logoutSession,
     onSuccess: async () => {
-      queryClient.setQueryData(["auth", "status"], {
+      queryClient.setQueryData<AuthStatus>(["auth", "status"], (prev) => ({
         initialized: true,
         authenticated: false,
-      });
+        oidc: prev?.oidc,
+      }));
       queryClient.removeQueries({ queryKey: ["auth", "tokens"] });
+      queryClient.removeQueries({ queryKey: ["auth", "settings"] });
       await navigate({ to: "/login", replace: true });
     },
   });

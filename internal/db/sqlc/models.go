@@ -22,6 +22,42 @@ type ApiToken struct {
 	CreatedAt   string         `json:"created_at"`
 }
 
+type AuthForwardAuthConfig struct {
+	ID                    int64  `json:"id"`
+	Enabled               int64  `json:"enabled"`
+	UserHeader            string `json:"user_header"`
+	EmailHeader           string `json:"email_header"`
+	NameHeader            string `json:"name_header"`
+	TrustedProxyCidrsJson string `json:"trusted_proxy_cidrs_json"`
+	AutoProvision         int64  `json:"auto_provision"`
+	DefaultRole           string `json:"default_role"`
+	UpdatedAt             string `json:"updated_at"`
+}
+
+type AuthOidcConfig struct {
+	ID                     int64          `json:"id"`
+	Enabled                int64          `json:"enabled"`
+	DisplayName            string         `json:"display_name"`
+	IssuerUrl              string         `json:"issuer_url"`
+	ClientID               string         `json:"client_id"`
+	ClientSecretCiphertext string         `json:"client_secret_ciphertext"`
+	ClientSecretUpdatedAt  sql.NullString `json:"client_secret_updated_at"`
+	Scopes                 string         `json:"scopes"`
+	AutoProvision          int64          `json:"auto_provision"`
+	DefaultRole            string         `json:"default_role"`
+	UpdatedAt              string         `json:"updated_at"`
+}
+
+type AuthOidcState struct {
+	StateHash    string `json:"state_hash"`
+	Nonce        string `json:"nonce"`
+	CodeVerifier string `json:"code_verifier"`
+	RedirectUri  string `json:"redirect_uri"`
+	ReturnTo     string `json:"return_to"`
+	ExpiresAt    string `json:"expires_at"`
+	CreatedAt    string `json:"created_at"`
+}
+
 type AutomationPlan struct {
 	ID                  string         `json:"id"`
 	TargetID            string         `json:"target_id"`

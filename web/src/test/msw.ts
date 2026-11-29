@@ -231,7 +231,35 @@ export const defaultUser: AuthUser = {
 export const defaultAuthStatusResponse: AuthStatusResponse = {
   initialized: true,
   authenticated: true,
+  auth_method: "session",
   user: defaultUser,
+  oidc: {
+    enabled: false,
+    display_name: "SSO",
+  },
+};
+
+export const defaultAuthSettingsResponse: components["schemas"]["Settings"] = {
+  vault_configured: true,
+  oidc: {
+    enabled: false,
+    display_name: "SSO",
+    issuer_url: "",
+    client_id: "",
+    client_secret_configured: false,
+    scopes: "openid profile email",
+    auto_provision: true,
+    default_role: "user",
+  },
+  forward_auth: {
+    enabled: false,
+    user_header: "Remote-User",
+    email_header: "Remote-Email",
+    name_header: "Remote-Name",
+    trusted_proxy_cidrs: [],
+    auto_provision: true,
+    default_role: "user",
+  },
 };
 
 export const defaultHealthResponse: HealthResponse = {
@@ -255,6 +283,9 @@ export const handlers = [
   }),
   http.get("/api/v1/auth/tokens", () => {
     return HttpResponse.json({ tokens: [] });
+  }),
+  http.get("/api/v1/auth/settings", () => {
+    return HttpResponse.json(defaultAuthSettingsResponse);
   }),
   http.get("/api/v1/tags", () => {
     return HttpResponse.json({ tags: [] });
