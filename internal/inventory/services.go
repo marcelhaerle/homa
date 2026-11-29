@@ -70,6 +70,8 @@ type HostedService struct {
 	Status         ServiceStatus      `json:"status" doc:"Operational status (active, planned, degraded, maintenance, offline, deprecated)"`
 	Tags           []Tag              `json:"tags" doc:"Shared tags assigned to this service"`
 	Notes          string             `json:"notes" doc:"Markdown documentation notes"`
+	Online         *bool              `json:"online,omitempty" doc:"Last scan-observed port reachability state (omitted if never scanned)"`
+	LastSeenAt     *time.Time         `json:"last_seen_at,omitempty" doc:"UTC timestamp when this service port was last observed live by a scan"`
 	DNSRecords     []LinkedDNSRecord  `json:"dns_records,omitempty" doc:"DNS records linked to this service or its IP allocation (populated on detail responses)"`
 	ProxyRoutes    []LinkedProxyRoute `json:"proxy_routes,omitempty" doc:"Reverse proxy routes targeting this service (populated on detail responses)"`
 	CreatedAt      time.Time          `json:"created_at" doc:"UTC creation timestamp"`
@@ -89,6 +91,8 @@ type NodeService struct {
 	Status         ServiceStatus   `json:"status" doc:"Operational status"`
 	Tags           []Tag           `json:"tags" doc:"Assigned shared tags"`
 	Notes          string          `json:"notes" doc:"Markdown documentation notes"`
+	Online         *bool           `json:"online,omitempty" doc:"Last scan-observed online state"`
+	LastSeenAt     *time.Time      `json:"last_seen_at,omitempty" doc:"UTC timestamp when last observed live"`
 }
 
 // ServiceListResult holds a paginated page of Services plus total counts and distinct app types.
@@ -605,6 +609,8 @@ func (s *Service) listNodeServices(ctx context.Context, nodeID string) ([]NodeSe
 			Status:         ServiceStatus(rec.Status),
 			Tags:           toTags(tagsByService[rec.ID]),
 			Notes:          rec.Notes,
+			Online:         rec.Online,
+			LastSeenAt:     rec.LastSeenAt,
 		})
 	}
 	return out, nil
@@ -733,6 +739,8 @@ func buildHostedService(rec db.ServiceRecord, enriched serviceEnrichment, tags [
 		Status:         ServiceStatus(rec.Status),
 		Tags:           tags,
 		Notes:          rec.Notes,
+		Online:         rec.Online,
+		LastSeenAt:     rec.LastSeenAt,
 		CreatedAt:      rec.CreatedAt,
 		UpdatedAt:      rec.UpdatedAt,
 	}

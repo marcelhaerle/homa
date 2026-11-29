@@ -58,6 +58,12 @@ SET name = ?,
 WHERE id = ?
 RETURNING *;
 
+-- name: UpdateServiceTelemetry :exec
+UPDATE services
+SET online = ?,
+    last_seen_at = COALESCE(?, last_seen_at)
+WHERE id = ?;
+
 -- name: DeleteService :execrows
 DELETE FROM services
 WHERE id = ?;

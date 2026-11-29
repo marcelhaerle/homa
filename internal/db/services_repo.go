@@ -23,6 +23,8 @@ type ServiceRecord struct {
 	AppType        string
 	Status         string
 	Notes          string
+	Online         *bool
+	LastSeenAt     *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }
@@ -190,7 +192,7 @@ func (r *SQLiteInventoryRepository) ListServicesPage(ctx context.Context, filter
 	offset := (filter.Page - 1) * filter.PageSize
 	pageArgs := append(append([]any{}, args...), filter.PageSize, offset)
 	querySQL := fmt.Sprintf(
-		"SELECT s.id, s.name, s.node_id, s.ip_allocation_id, s.port, s.protocol, s.url, s.app_type, s.status, s.notes, s.created_at, s.updated_at %s %s ORDER BY %s %s, s.id ASC LIMIT ? OFFSET ?",
+		"SELECT s.id, s.name, s.node_id, s.ip_allocation_id, s.port, s.protocol, s.url, s.app_type, s.status, s.notes, s.created_at, s.updated_at, s.online, s.last_seen_at %s %s ORDER BY %s %s, s.id ASC LIMIT ? OFFSET ?",
 		fromJoin,
 		whereClause,
 		orderExpr,
@@ -221,6 +223,8 @@ func (r *SQLiteInventoryRepository) ListServicesPage(ctx context.Context, filter
 			&raw.Notes,
 			&raw.CreatedAt,
 			&raw.UpdatedAt,
+			&raw.Online,
+			&raw.LastSeenAt,
 		); scanErr != nil {
 			return ServicePageResult{}, fmt.Errorf("scan service row: %w", scanErr)
 		}
@@ -284,6 +288,18 @@ func (r *SQLiteInventoryRepository) UpdateService(ctx context.Context, svc Servi
 		return ServiceRecord{}, fmt.Errorf("commit update service tx: %w", err)
 	}
 	return mapServiceRow(row)
+}
+
+// UpdateServiceTelemetry records scan-observed online state and last_seen_at without mutating operator fields.
+func (r *SQLiteInventoryRepository) UpdateServiceTelemetry(ctx context.Context, id string, online bool, lastSeenAt *time.Time) error {
+	if err := r.queries.UpdateServiceTelemetry(ctx, sqlc.UpdateServiceTelemetryParams{
+		Online:     sql.NullInt64{Int64: boolToInt64(online), Valid: true},
+		LastSeenAt: nullableTimePtr(lastSeenAt),
+		ID:         id,
+	}); err != nil {
+		return fmt.Errorf("update service telemetry: %w", err)
+	}
+	return nil
 }
 
 // DeleteService removes a service and its polymorphic entity_tags rows atomically.
@@ -353,6 +369,10 @@ func mapServiceRow(row sqlc.Service) (ServiceRecord, error) {
 		v := int(row.Port.Int64)
 		port = &v
 	}
+	lastSeenAt, err := parseOptionalTime(row.LastSeenAt)
+	if err != nil {
+		return ServiceRecord{}, fmt.Errorf("parse service last_seen_at: %w", err)
+	}
 	return ServiceRecord{
 		ID:             row.ID,
 		Name:           row.Name,
@@ -364,6 +384,8 @@ func mapServiceRow(row sqlc.Service) (ServiceRecord, error) {
 		AppType:        row.AppType,
 		Status:         row.Status,
 		Notes:          row.Notes,
+		Online:         nullInt64ToBoolPtr(row.Online),
+		LastSeenAt:     lastSeenAt,
 		CreatedAt:      createdAt,
 		UpdatedAt:      updatedAt,
 	}, nil

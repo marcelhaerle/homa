@@ -158,6 +158,8 @@ type IPAllocation struct {
 	NodeName         string                `json:"node_name,omitempty" doc:"Display name of linked Node, if any"`
 	InDHCPRange      bool                  `json:"in_dhcp_range" doc:"Whether this IP falls within the parent subnet's DHCP pool"`
 	Notes            string                `json:"notes" doc:"Optional notes about this allocation"`
+	Online           *bool                 `json:"online,omitempty" doc:"Last scan-observed online reachability state (omitted if never scanned)"`
+	LastSeenAt       *time.Time            `json:"last_seen_at,omitempty" doc:"UTC timestamp when this IP allocation was last observed live by a scan"`
 	DNSRecordCount   int                   `json:"dns_record_count,omitempty" doc:"Number of DNS records linked directly or via services to this IP"`
 	ImpactedDNSCount int                   `json:"impacted_dns_count,omitempty" doc:"Number of linked DNS records impacted by an IP change"`
 	Services         []IPAllocationService `json:"services,omitempty" doc:"Services bound to this IP allocation (populated on detail responses)"`
@@ -180,6 +182,8 @@ type NodeIPAllocation struct {
 	Status         AllocationStatus `json:"status" doc:"Operational status"`
 	InDHCPRange    bool             `json:"in_dhcp_range" doc:"Whether this IP falls within the parent subnet's DHCP pool"`
 	Notes          string           `json:"notes" doc:"Optional notes"`
+	Online         *bool            `json:"online,omitempty" doc:"Last scan-observed online state"`
+	LastSeenAt     *time.Time       `json:"last_seen_at,omitempty" doc:"UTC timestamp when last observed live"`
 }
 
 // IPAllocationListResult holds a paginated page of IP allocations plus total counts.
@@ -962,6 +966,8 @@ func (s *Service) listNodeIPAllocations(ctx context.Context, nodeID string) ([]N
 			Status:         AllocationStatus(rec.Status),
 			InDHCPRange:    isAddrInDHCPRange(rec.Address, sub.DHCPStart, sub.DHCPEnd),
 			Notes:          rec.Notes,
+			Online:         rec.Online,
+			LastSeenAt:     rec.LastSeenAt,
 		})
 	}
 	return out, nil
@@ -1104,6 +1110,8 @@ func buildIPAllocation(rec db.IPAllocationRecord, subnet db.SubnetRecord, nodeNa
 		NodeName:       nodeName,
 		InDHCPRange:    isAddrInDHCPRange(rec.Address, subnet.DHCPStart, subnet.DHCPEnd),
 		Notes:          rec.Notes,
+		Online:         rec.Online,
+		LastSeenAt:     rec.LastSeenAt,
 		CreatedAt:      rec.CreatedAt,
 		UpdatedAt:      rec.UpdatedAt,
 	}

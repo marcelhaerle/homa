@@ -95,6 +95,12 @@ SET address = ?,
 WHERE id = ?
 RETURNING *;
 
+-- name: UpdateIPAllocationTelemetry :exec
+UPDATE ip_allocations
+SET online = ?,
+    last_seen_at = COALESCE(?, last_seen_at)
+WHERE id = ?;
+
 -- name: DeleteIPAllocation :execrows
 DELETE FROM ip_allocations
 WHERE id = ?;

@@ -142,6 +142,17 @@ export type UpdateScanProfilePayload = Omit<
 export type ListScanRunsQuery = NonNullable<
   paths["/api/v1/discovery/runs"]["get"]["parameters"]["query"]
 >;
+export type InboxItem = components["schemas"]["InboxItem"];
+export type InboxCounts = components["schemas"]["InboxCounts"];
+export type InboxListResult = components["schemas"]["InboxListResult"];
+export type ListDiscoveryInboxQuery = NonNullable<
+  paths["/api/v1/discovery/inbox"]["get"]["parameters"]["query"]
+>;
+export type PromoteInboxPayload = Omit<components["schemas"]["PromoteInboxBody"], "$schema">;
+export type PromoteInboxResult = components["schemas"]["PromoteInboxResult"];
+export type MergeInboxPayload = Omit<components["schemas"]["MergeInboxBody"], "$schema">;
+export type MergeInboxResult = components["schemas"]["MergeInboxResult"];
+export type IgnoreInboxPayload = Omit<components["schemas"]["IgnoreInboxBody"], "$schema">;
 export type ActiveJobsSummary = components["schemas"]["ActiveJobsSummary"];
 export type JobSchedule = components["schemas"]["JobSchedule"];
 export type ListJobsQuery = NonNullable<paths["/api/v1/jobs"]["get"]["parameters"]["query"]>;
@@ -991,6 +1002,78 @@ export async function getScanRunDetail(id: string): Promise<ScanRunDetail> {
   });
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to load scan run details"));
+  }
+  return data;
+}
+
+export async function listDiscoveryInbox(
+  query?: ListDiscoveryInboxQuery,
+): Promise<InboxListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/discovery/inbox", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load Discovery Inbox"));
+  }
+  return data;
+}
+
+export async function getDiscoveryInboxSummary(): Promise<InboxCounts> {
+  const { data, error } = await apiClient.GET("/api/v1/discovery/inbox/summary");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load Discovery Inbox summary"));
+  }
+  return data;
+}
+
+export async function promoteDiscoveryInboxItem(
+  id: string,
+  payload: PromoteInboxPayload,
+): Promise<PromoteInboxResult> {
+  const { data, error } = await apiClient.POST("/api/v1/discovery/inbox/{id}/promote", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to promote Discovery Inbox item"));
+  }
+  return data;
+}
+
+export async function mergeDiscoveryInboxItem(
+  id: string,
+  payload: MergeInboxPayload,
+): Promise<MergeInboxResult> {
+  const { data, error } = await apiClient.POST("/api/v1/discovery/inbox/{id}/merge", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to merge Discovery Inbox item"));
+  }
+  return data;
+}
+
+export async function ignoreDiscoveryInboxItem(
+  id: string,
+  payload?: IgnoreInboxPayload,
+): Promise<InboxItem> {
+  const { data, error } = await apiClient.POST("/api/v1/discovery/inbox/{id}/ignore", {
+    params: { path: { id } },
+    body: payload ?? {},
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to ignore Discovery Inbox item"));
+  }
+  return data;
+}
+
+export async function unignoreDiscoveryInboxItem(id: string): Promise<InboxItem> {
+  const { data, error } = await apiClient.POST("/api/v1/discovery/inbox/{id}/unignore", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to restore Discovery Inbox item"));
   }
   return data;
 }

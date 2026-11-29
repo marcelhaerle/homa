@@ -24,7 +24,7 @@ INSERT INTO ip_allocations (
     created_at,
     updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at
+RETURNING id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at, online, last_seen_at
 `
 
 type CreateIPAllocationParams struct {
@@ -68,6 +68,8 @@ func (q *Queries) CreateIPAllocation(ctx context.Context, arg CreateIPAllocation
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -165,7 +167,7 @@ func (q *Queries) DeleteSubnet(ctx context.Context, id string) (int64, error) {
 }
 
 const getIPAllocationByID = `-- name: GetIPAllocationByID :one
-SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at
+SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at, online, last_seen_at
 FROM ip_allocations
 WHERE id = ?
 `
@@ -185,6 +187,8 @@ func (q *Queries) GetIPAllocationByID(ctx context.Context, id string) (IpAllocat
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -216,7 +220,7 @@ func (q *Queries) GetSubnetByID(ctx context.Context, id string) (Subnet, error) 
 }
 
 const listAllIPAllocations = `-- name: ListAllIPAllocations :many
-SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at
+SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at, online, last_seen_at
 FROM ip_allocations
 ORDER BY address_sort ASC, id ASC
 `
@@ -242,6 +246,8 @@ func (q *Queries) ListAllIPAllocations(ctx context.Context) ([]IpAllocation, err
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -299,7 +305,7 @@ func (q *Queries) ListAllSubnets(ctx context.Context) ([]Subnet, error) {
 }
 
 const listIPAllocationsByNode = `-- name: ListIPAllocationsByNode :many
-SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at
+SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at, online, last_seen_at
 FROM ip_allocations
 WHERE node_id = ?
 ORDER BY address_sort ASC, id ASC
@@ -326,6 +332,8 @@ func (q *Queries) ListIPAllocationsByNode(ctx context.Context, nodeID sql.NullSt
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -341,7 +349,7 @@ func (q *Queries) ListIPAllocationsByNode(ctx context.Context, nodeID sql.NullSt
 }
 
 const listIPAllocationsBySubnet = `-- name: ListIPAllocationsBySubnet :many
-SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at
+SELECT id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at, online, last_seen_at
 FROM ip_allocations
 WHERE subnet_id = ?
 ORDER BY address_sort ASC, id ASC
@@ -368,6 +376,8 @@ func (q *Queries) ListIPAllocationsBySubnet(ctx context.Context, subnetID string
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -393,7 +403,7 @@ SET address = ?,
     notes = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at
+RETURNING id, subnet_id, address, address_sort, mac_address, allocation_type, status, node_id, notes, created_at, updated_at, online, last_seen_at
 `
 
 type UpdateIPAllocationParams struct {
@@ -433,8 +443,28 @@ func (q *Queries) UpdateIPAllocation(ctx context.Context, arg UpdateIPAllocation
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
+}
+
+const updateIPAllocationTelemetry = `-- name: UpdateIPAllocationTelemetry :exec
+UPDATE ip_allocations
+SET online = ?,
+    last_seen_at = COALESCE(?, last_seen_at)
+WHERE id = ?
+`
+
+type UpdateIPAllocationTelemetryParams struct {
+	Online     sql.NullInt64  `json:"online"`
+	LastSeenAt sql.NullString `json:"last_seen_at"`
+	ID         string         `json:"id"`
+}
+
+func (q *Queries) UpdateIPAllocationTelemetry(ctx context.Context, arg UpdateIPAllocationTelemetryParams) error {
+	_, err := q.db.ExecContext(ctx, updateIPAllocationTelemetry, arg.Online, arg.LastSeenAt, arg.ID)
+	return err
 }
 
 const updateSubnet = `-- name: UpdateSubnet :one

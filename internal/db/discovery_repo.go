@@ -101,6 +101,14 @@ type DiscoveryRepository interface {
 
 	InsertScanFinding(ctx context.Context, finding ScanFindingRecord) (ScanFindingRecord, error)
 	ListScanFindingsByRunID(ctx context.Context, scanRunID string) ([]ScanFindingRecord, error)
+
+	CreateInboxItem(ctx context.Context, item DiscoveryInboxItemRecord) (DiscoveryInboxItemRecord, error)
+	GetInboxItemByID(ctx context.Context, id string) (DiscoveryInboxItemRecord, error)
+	GetInboxItemByDedupeKey(ctx context.Context, dedupeKey string) (DiscoveryInboxItemRecord, error)
+	FindHostInboxItemByIP(ctx context.Context, ipAddress string) (DiscoveryInboxItemRecord, error)
+	ListAllInboxItems(ctx context.Context) ([]DiscoveryInboxItemRecord, error)
+	UpdateInboxItemObservation(ctx context.Context, item DiscoveryInboxItemRecord) (DiscoveryInboxItemRecord, error)
+	UpdateInboxItemResolution(ctx context.Context, item DiscoveryInboxItemRecord) (DiscoveryInboxItemRecord, error)
 }
 
 // SQLiteDiscoveryRepository implements DiscoveryRepository backed by SQLite and sqlc.

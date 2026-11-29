@@ -56,6 +56,8 @@ type IPAllocationRecord struct {
 	Status         string
 	NodeID         *string
 	Notes          string
+	Online         *bool
+	LastSeenAt     *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }
@@ -426,7 +428,7 @@ func (r *SQLiteInventoryRepository) ListIPAllocationsPage(ctx context.Context, f
 	offset := (filter.Page - 1) * filter.PageSize
 	pageArgs := append(append([]any{}, args...), filter.PageSize, offset)
 	querySQL := fmt.Sprintf(
-		"SELECT a.id, a.subnet_id, a.address, a.address_sort, a.mac_address, a.allocation_type, a.status, a.node_id, a.notes, a.created_at, a.updated_at %s %s ORDER BY %s %s, a.id ASC LIMIT ? OFFSET ?",
+		"SELECT a.id, a.subnet_id, a.address, a.address_sort, a.mac_address, a.allocation_type, a.status, a.node_id, a.notes, a.created_at, a.updated_at, a.online, a.last_seen_at %s %s ORDER BY %s %s, a.id ASC LIMIT ? OFFSET ?",
 		fromJoin,
 		whereClause,
 		orderExpr,
@@ -456,6 +458,8 @@ func (r *SQLiteInventoryRepository) ListIPAllocationsPage(ctx context.Context, f
 			&raw.Notes,
 			&raw.CreatedAt,
 			&raw.UpdatedAt,
+			&raw.Online,
+			&raw.LastSeenAt,
 		); scanErr != nil {
 			return IPAllocationPageResult{}, fmt.Errorf("scan ip allocation row: %w", scanErr)
 		}
@@ -495,6 +499,18 @@ func (r *SQLiteInventoryRepository) UpdateIPAllocation(ctx context.Context, allo
 		return IPAllocationRecord{}, fmt.Errorf("update ip allocation: %w", err)
 	}
 	return mapIPAllocationRow(row)
+}
+
+// UpdateIPAllocationTelemetry records scan-observed online state and last_seen_at without mutating operator fields.
+func (r *SQLiteInventoryRepository) UpdateIPAllocationTelemetry(ctx context.Context, id string, online bool, lastSeenAt *time.Time) error {
+	if err := r.queries.UpdateIPAllocationTelemetry(ctx, sqlc.UpdateIPAllocationTelemetryParams{
+		Online:     sql.NullInt64{Int64: boolToInt64(online), Valid: true},
+		LastSeenAt: nullableTimePtr(lastSeenAt),
+		ID:         id,
+	}); err != nil {
+		return fmt.Errorf("update ip allocation telemetry: %w", err)
+	}
+	return nil
 }
 
 // DeleteIPAllocation removes an IP allocation by ID.
@@ -592,6 +608,10 @@ func mapIPAllocationRow(row sqlc.IpAllocation) (IPAllocationRecord, error) {
 		v := row.NodeID.String
 		nodeID = &v
 	}
+	lastSeenAt, err := parseOptionalTime(row.LastSeenAt)
+	if err != nil {
+		return IPAllocationRecord{}, fmt.Errorf("parse ip allocation last_seen_at: %w", err)
+	}
 	return IPAllocationRecord{
 		ID:             row.ID,
 		SubnetID:       row.SubnetID,
@@ -602,6 +622,8 @@ func mapIPAllocationRow(row sqlc.IpAllocation) (IPAllocationRecord, error) {
 		Status:         row.Status,
 		NodeID:         nodeID,
 		Notes:          row.Notes,
+		Online:         nullInt64ToBoolPtr(row.Online),
+		LastSeenAt:     lastSeenAt,
 		CreatedAt:      createdAt,
 		UpdatedAt:      updatedAt,
 	}, nil

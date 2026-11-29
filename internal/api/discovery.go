@@ -302,6 +302,8 @@ func registerDiscoveryRoutes(humaAPI huma.API, authSvc *auth.Service, svc *disco
 		}
 		return &scanRunDetailOutput{Body: detail}, nil
 	})
+
+	registerDiscoveryInboxRoutes(humaAPI, authSvc, svc)
 }
 
 func mapDiscoveryError(err error) error {

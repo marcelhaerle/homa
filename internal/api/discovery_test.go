@@ -781,6 +781,9 @@ func TestDiscoveryPrivilegedARPICMPAndScheduledExecutionAndRuntimeFallback(t *te
 	if scheduledRun.ID == "" {
 		t.Fatalf("timed out waiting for scheduled scan run to succeed")
 	}
+	if scheduledRun.JobRunID != nil {
+		waitForJobStatus(t, env.handler, env.cookie, *scheduledRun.JobRunID, jobs.StatusSucceeded)
+	}
 	if scheduledRun.TriggerSource != jobs.TriggerSchedule {
 		t.Fatalf("expected trigger_source=schedule, got %q", scheduledRun.TriggerSource)
 	}

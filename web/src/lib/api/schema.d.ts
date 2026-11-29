@@ -320,6 +320,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discovery/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Discovery Inbox items
+         * @description Returns filtered, paginated Discovery Inbox findings awaiting or having completed triage, along with global status counts.
+         */
+        get: operations["list-discovery-inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/inbox/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Discovery Inbox counts
+         * @description Returns Discovery Inbox counts by status for the navigation badge and operational overview.
+         */
+        get: operations["get-discovery-inbox-summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/inbox/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Discovery Inbox item
+         * @description Returns a single Discovery Inbox item by ID.
+         */
+        get: operations["get-discovery-inbox-item"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/inbox/{id}/ignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ignore Discovery Inbox item
+         * @description Marks a Discovery Inbox finding ignored so subsequent scans suppress it instead of re-creating inbox noise.
+         */
+        post: operations["ignore-discovery-inbox-item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/inbox/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Discovery Inbox item into existing asset
+         * @description Merges a discovered IP/MAC/service finding into an existing inventory Node or Service.
+         */
+        post: operations["merge-discovery-inbox-item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/inbox/{id}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote Discovery Inbox item
+         * @description Promotes a Discovery Inbox finding into a new Node, IP Allocation, and/or Service and marks the item promoted.
+         */
+        post: operations["promote-discovery-inbox-item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/inbox/{id}/unignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore ignored Discovery Inbox item
+         * @description Restores a previously ignored Discovery Inbox finding back to pending status.
+         */
+        post: operations["unignore-discovery-inbox-item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discovery/profiles": {
         parameters: {
             query?: never;
@@ -1939,6 +2079,11 @@ export interface components {
             ip_address?: string;
             /** @description Optional linked IP Allocation ID */
             ip_allocation_id?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when this service port was last observed live by a scan
+             */
+            last_seen_at?: string;
             /** @description Human-readable service or application name */
             name: string;
             /** @description Hosting inventory Node ID */
@@ -1947,6 +2092,8 @@ export interface components {
             node_name: string;
             /** @description Markdown documentation notes */
             notes: string;
+            /** @description Last scan-observed port reachability state (omitted if never scanned) */
+            online?: boolean;
             /**
              * Format: int64
              * @description Optional listening network port (1-65535)
@@ -2004,6 +2151,11 @@ export interface components {
             impacted_dns_count?: number;
             /** @description Whether this IP falls within the parent subnet's DHCP pool */
             in_dhcp_range: boolean;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when this IP allocation was last observed live by a scan
+             */
+            last_seen_at?: string;
             /** @description Normalized colon-separated MAC address, if recorded */
             mac_address?: string;
             /** @description Optional linked inventory Node ID */
@@ -2012,6 +2164,8 @@ export interface components {
             node_name?: string;
             /** @description Optional notes about this allocation */
             notes: string;
+            /** @description Last scan-observed online reachability state (omitted if never scanned) */
+            online?: boolean;
             /** @description Reverse proxy routes targeting services bound to this IP allocation (populated on detail responses) */
             proxy_routes?: components["schemas"]["LinkedProxyRoute"][] | null;
             /** @description Services bound to this IP allocation (populated on detail responses) */
@@ -2083,6 +2237,184 @@ export interface components {
             protocol: string;
             /** @description Operational status */
             status: string;
+        };
+        IgnoreInboxBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/IgnoreInboxBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional reason for ignoring this finding */
+            resolution_note?: string;
+        };
+        InboxCounts: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/InboxCounts.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Number of suppressed findings
+             */
+            ignored: number;
+            /**
+             * Format: int64
+             * @description Number of findings merged into existing inventory assets
+             */
+            merged: number;
+            /**
+             * Format: int64
+             * @description Number of unrecognized findings awaiting operator triage
+             */
+            pending: number;
+            /**
+             * Format: int64
+             * @description Number of findings promoted into new inventory assets
+             */
+            promoted: number;
+            /**
+             * Format: int64
+             * @description Total findings across all statuses
+             */
+            total: number;
+        };
+        InboxItem: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/InboxItem.json
+             */
+            readonly $schema?: string;
+            /** @description Human-readable fingerprinted application name */
+            app_name?: string;
+            /** @description Fingerprinted application slug (e.g. proxmox, grafana) */
+            app_type?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Stable deduplication key across repeat scans */
+            dedupe_key: string;
+            /** @description Concise summary of open ports and fingerprinted apps */
+            fingerprint_summary?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when first discovered
+             */
+            first_seen_at: string;
+            /** @description Primary discovered hostname */
+            hostname?: string;
+            /** @description All discovered hostnames (rDNS, mDNS, TLS SANs) */
+            hostnames: string[] | null;
+            /** @description Unique Discovery Inbox item identifier */
+            id: string;
+            /** @description Discovered IP address */
+            ip_address: string;
+            /** @description Finding category (host or service) */
+            item_type: string;
+            /** @description Most recent scan run that observed this finding */
+            last_scan_run_id?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when most recently discovered
+             */
+            last_seen_at: string;
+            /** @description Discovered lowercase MAC address, if observed */
+            mac_address?: string;
+            /** @description Existing IP Allocation ID matched by IP, if any */
+            matched_ip_allocation_id?: string;
+            /** @description Existing Node ID matched by IP or MAC, if any */
+            matched_node_id?: string;
+            /** @description Display name of matched existing Node, if any */
+            matched_node_name?: string;
+            /** @description Open TCP ports and fingerprints observed on this finding */
+            open_ports: components["schemas"]["DiscoveredPort"][] | null;
+            /**
+             * Format: int64
+             * @description Discovered TCP port (primary port for hosts, listening port for services)
+             */
+            port?: number;
+            /** @description Originating scan profile ID */
+            profile_id?: string;
+            /** @description Detected transport/application protocol (tcp, http, https) */
+            protocol?: string;
+            /** @description Discovery provider that observed this finding */
+            provider_type: string;
+            /** @description Optional operator note explaining ignore/merge/promote action */
+            resolution_note?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when promoted, merged, or ignored
+             */
+            resolved_at?: string;
+            /** @description Inventory IP Allocation ID created or merged into */
+            resolved_ip_allocation_id?: string;
+            /** @description Inventory Node ID created or merged into */
+            resolved_node_id?: string;
+            /** @description Display name of resolved Node, if still present */
+            resolved_node_name?: string;
+            /** @description Inventory Service ID created or merged into */
+            resolved_service_id?: string;
+            /** @description Display name of resolved Service, if still present */
+            resolved_service_name?: string;
+            /**
+             * Format: int64
+             * @description Number of scans that have observed this finding
+             */
+            seen_count: number;
+            /** @description Triage status (pending, promoted, merged, ignored) */
+            status: string;
+            /** @description Matched inventory subnet CIDR, if any */
+            subnet_cidr?: string;
+            /** @description Matched inventory subnet ID by CIDR containment, if any */
+            subnet_id?: string;
+            /** @description Matched inventory subnet name, if any */
+            subnet_name?: string;
+            /** @description Observed TLS certificate SANs */
+            tls_sans: string[] | null;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+            /** @description Detected HTTP/HTTPS URL, if any */
+            url?: string;
+        };
+        InboxListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/InboxListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Global inbox counts across pending, ignored, promoted, and merged statuses */
+            counts: components["schemas"]["InboxCounts"];
+            /** @description Discovery Inbox items on the requested page */
+            items: components["schemas"]["InboxItem"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total items matching active filters
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total pages available
+             */
+            total_pages: number;
         };
         JobLogEntry: {
             /**
@@ -2374,6 +2706,72 @@ export interface components {
             /** @description Account password */
             password: string;
         };
+        MergeInboxBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/MergeInboxBody.json
+             */
+            readonly $schema?: string;
+            /** @description IP address to attach (defaults to discovered IP) */
+            address?: string;
+            /** @description Allocation type when creating a new IP Allocation */
+            allocation_type?: string;
+            /** @description Application fingerprint slug */
+            app_type?: string;
+            /** @description Attach or create the discovered IP/MAC allocation on the target Node */
+            attach_ip?: boolean;
+            /** @description Create a new Service on the target Node for this discovered port/app */
+            create_service?: boolean;
+            /** @description MAC address to record (defaults to discovered MAC) */
+            mac_address?: string;
+            /**
+             * Format: int64
+             * @description Port when creating or updating a Service
+             */
+            port?: number;
+            /** @description Protocol (tcp, udp, http, https) */
+            protocol?: string;
+            /** @description Optional note recording why this finding was merged */
+            resolution_note?: string;
+            /** @description Service name when create_service=true */
+            service_name?: string;
+            /** @description Subnet ID when creating a new IP Allocation on the target Node */
+            subnet_id?: string;
+            /** @description Existing inventory Node ID (required when target_type=node) */
+            target_node_id?: string;
+            /** @description Existing inventory Service ID (required when target_type=service) */
+            target_service_id?: string;
+            /**
+             * @description Inventory entity type to merge into (node or service)
+             * @enum {string}
+             */
+            target_type: "node" | "service";
+            /** @description Update app_type on target Service from finding */
+            update_app_type?: boolean;
+            /** @description Update port/protocol on target Service from finding */
+            update_port?: boolean;
+            /** @description Update URL on target Service from finding */
+            update_url?: boolean;
+            /** @description Service URL */
+            url?: string;
+        };
+        MergeInboxResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/MergeInboxResult.json
+             */
+            readonly $schema?: string;
+            /** @description Attached or updated IP Allocation ID */
+            ip_allocation_id?: string;
+            /** @description Updated Discovery Inbox item marked merged */
+            item: components["schemas"]["InboxItem"];
+            /** @description Merged inventory Node ID */
+            node_id?: string;
+            /** @description Merged or created Service ID */
+            service_id?: string;
+        };
         NextAvailableIP: {
             /**
              * Format: uri
@@ -2401,12 +2799,19 @@ export interface components {
             created_at: string;
             /** @description Unique node identifier */
             id: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when this node was last observed live by a scan
+             */
+            last_seen_at?: string;
             /** @description Node hostname or display name */
             name: string;
             /** @description Node category (bare_metal, vm, lxc, network_device, appliance, other) */
             node_type: string;
             /** @description Markdown documentation notes */
             notes: string;
+            /** @description Last scan-observed online reachability state (omitted if never scanned) */
+            online?: boolean;
             /** @description Display name of parent node, if any */
             parent_name?: string;
             /** @description Optional parent node ID */
@@ -2446,12 +2851,19 @@ export interface components {
             id: string;
             /** @description IP addresses assigned to this node across all subnets */
             ip_allocations: components["schemas"]["NodeIPAllocation"][] | null;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when this node was last observed live by a scan
+             */
+            last_seen_at?: string;
             /** @description Node hostname or display name */
             name: string;
             /** @description Node category (bare_metal, vm, lxc, network_device, appliance, other) */
             node_type: string;
             /** @description Markdown documentation notes */
             notes: string;
+            /** @description Last scan-observed online reachability state (omitted if never scanned) */
+            online?: boolean;
             /** @description Display name of parent node, if any */
             parent_name?: string;
             /** @description Optional parent node ID */
@@ -2477,10 +2889,17 @@ export interface components {
             id: string;
             /** @description Whether this IP falls within the parent subnet's DHCP pool */
             in_dhcp_range: boolean;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when last observed live
+             */
+            last_seen_at?: string;
             /** @description Normalized MAC address, if recorded */
             mac_address?: string;
             /** @description Optional notes */
             notes: string;
+            /** @description Last scan-observed online state */
+            online?: boolean;
             /** @description Operational status */
             status: string;
             /** @description CIDR prefix of the parent subnet */
@@ -2544,10 +2963,17 @@ export interface components {
             ip_address?: string;
             /** @description Optional linked IP Allocation ID */
             ip_allocation_id?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when last observed live
+             */
+            last_seen_at?: string;
             /** @description Service name */
             name: string;
             /** @description Markdown documentation notes */
             notes: string;
+            /** @description Last scan-observed online state */
+            online?: boolean;
             /**
              * Format: int64
              * @description Optional network port (1-65535)
@@ -2720,6 +3146,73 @@ export interface components {
             scopes: string[] | null;
             /** @description Authenticated user profile */
             user: components["schemas"]["User"];
+        };
+        PromoteInboxBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/PromoteInboxBody.json
+             */
+            readonly $schema?: string;
+            /** @description IP address to allocate (defaults to discovered IP) */
+            address?: string;
+            /** @description Allocation type (static, dhcp, reserved, vip) */
+            allocation_type?: string;
+            /** @description Application type/fingerprint slug */
+            app_type?: string;
+            /** @description Create a new IP Allocation from this finding */
+            create_ip_allocation?: boolean;
+            /** @description Create a new inventory Node from this finding */
+            create_node?: boolean;
+            /** @description Create a new inventory Service from this finding */
+            create_service?: boolean;
+            /** @description Link newly created Service to an existing IP Allocation */
+            existing_ip_allocation_id?: string;
+            /** @description Attach newly created IP Allocation and/or Service to an existing Node instead of creating a new one */
+            existing_node_id?: string;
+            /** @description MAC address to record (defaults to discovered MAC) */
+            mac_address?: string;
+            /** @description Name for the new Node (defaults to discovered hostname or IP) */
+            node_name?: string;
+            /** @description Optional Markdown notes for the new Node */
+            node_notes?: string;
+            /** @description Node operational status (defaults to active) */
+            node_status?: string;
+            /** @description Node type (bare_metal, vm, lxc, network_device, appliance, other) */
+            node_type?: string;
+            /** @description Optional parent Node ID for hierarchy */
+            parent_node_id?: string;
+            /**
+             * Format: int64
+             * @description Listening TCP/UDP port
+             */
+            port?: number;
+            /** @description Protocol (tcp, udp, http, https) */
+            protocol?: string;
+            /** @description Name for the new Service */
+            service_name?: string;
+            /** @description Optional Markdown notes for the new Service */
+            service_notes?: string;
+            /** @description Target inventory Subnet ID for the new IP Allocation */
+            subnet_id?: string;
+            /** @description Service URL or relative path */
+            url?: string;
+        };
+        PromoteInboxResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/PromoteInboxResult.json
+             */
+            readonly $schema?: string;
+            /** @description Created or linked inventory IP Allocation ID */
+            ip_allocation_id?: string;
+            /** @description Updated Discovery Inbox item marked promoted */
+            item: components["schemas"]["InboxItem"];
+            /** @description Created or linked inventory Node ID */
+            node_id?: string;
+            /** @description Created inventory Service ID */
+            service_id?: string;
         };
         ProviderDescriptor: {
             /** @description Infrastructure category (dns, reverse_proxy) */
@@ -4532,6 +5025,247 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-discovery-inbox": {
+        parameters: {
+            query?: {
+                /** @description Filter inbox items by triage status */
+                status?: "pending" | "ignored" | "promoted" | "merged" | "all";
+                /** @description Optional filter by finding category (host or service) */
+                item_type?: "" | "host" | "service";
+                /** @description Case-insensitive search across IP, MAC, hostname, port, matched node, or application */
+                search?: string;
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-discovery-inbox-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCounts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-discovery-inbox-item": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Discovery Inbox item ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxItem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "ignore-discovery-inbox-item": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Discovery Inbox item ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IgnoreInboxBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxItem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "merge-discovery-inbox-item": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Discovery Inbox item ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeInboxBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeInboxResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "promote-discovery-inbox-item": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Discovery Inbox item ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteInboxBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromoteInboxResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unignore-discovery-inbox-item": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Discovery Inbox item ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxItem"];
                 };
             };
             /** @description Error */

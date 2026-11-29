@@ -25,7 +25,7 @@ INSERT INTO services (
     created_at,
     updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at
+RETURNING id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at, online, last_seen_at
 `
 
 type CreateServiceParams struct {
@@ -72,6 +72,8 @@ func (q *Queries) CreateService(ctx context.Context, arg CreateServiceParams) (S
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -90,7 +92,7 @@ func (q *Queries) DeleteService(ctx context.Context, id string) (int64, error) {
 }
 
 const getServiceByID = `-- name: GetServiceByID :one
-SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at
+SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at, online, last_seen_at
 FROM services
 WHERE id = ?
 `
@@ -111,12 +113,14 @@ func (q *Queries) GetServiceByID(ctx context.Context, id string) (Service, error
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
 
 const listAllServices = `-- name: ListAllServices :many
-SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at
+SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at, online, last_seen_at
 FROM services
 ORDER BY LOWER(name) ASC, id ASC
 `
@@ -143,6 +147,8 @@ func (q *Queries) ListAllServices(ctx context.Context) ([]Service, error) {
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -188,7 +194,7 @@ func (q *Queries) ListDistinctServiceAppTypes(ctx context.Context) ([]string, er
 }
 
 const listServicesByIPAllocation = `-- name: ListServicesByIPAllocation :many
-SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at
+SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at, online, last_seen_at
 FROM services
 WHERE ip_allocation_id = ?
 ORDER BY LOWER(name) ASC, id ASC
@@ -216,6 +222,8 @@ func (q *Queries) ListServicesByIPAllocation(ctx context.Context, ipAllocationID
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -231,7 +239,7 @@ func (q *Queries) ListServicesByIPAllocation(ctx context.Context, ipAllocationID
 }
 
 const listServicesByNode = `-- name: ListServicesByNode :many
-SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at
+SELECT id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at, online, last_seen_at
 FROM services
 WHERE node_id = ?
 ORDER BY LOWER(name) ASC, id ASC
@@ -259,6 +267,8 @@ func (q *Queries) ListServicesByNode(ctx context.Context, nodeID string) ([]Serv
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -286,7 +296,7 @@ SET name = ?,
     notes = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at
+RETURNING id, name, node_id, ip_allocation_id, port, protocol, url, app_type, status, notes, created_at, updated_at, online, last_seen_at
 `
 
 type UpdateServiceParams struct {
@@ -331,6 +341,26 @@ func (q *Queries) UpdateService(ctx context.Context, arg UpdateServiceParams) (S
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
+}
+
+const updateServiceTelemetry = `-- name: UpdateServiceTelemetry :exec
+UPDATE services
+SET online = ?,
+    last_seen_at = COALESCE(?, last_seen_at)
+WHERE id = ?
+`
+
+type UpdateServiceTelemetryParams struct {
+	Online     sql.NullInt64  `json:"online"`
+	LastSeenAt sql.NullString `json:"last_seen_at"`
+	ID         string         `json:"id"`
+}
+
+func (q *Queries) UpdateServiceTelemetry(ctx context.Context, arg UpdateServiceTelemetryParams) error {
+	_, err := q.db.ExecContext(ctx, updateServiceTelemetry, arg.Online, arg.LastSeenAt, arg.ID)
+	return err
 }

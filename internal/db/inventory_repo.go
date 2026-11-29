@@ -40,6 +40,8 @@ type NodeRecord struct {
 	Status       string
 	ParentNodeID *string
 	Notes        string
+	Online       *bool
+	LastSeenAt   *time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -77,6 +79,7 @@ type InventoryRepository interface {
 	ListChildNodes(ctx context.Context, parentID string) ([]NodeRecord, error)
 	ListNodesPage(ctx context.Context, filter NodeListFilter) (NodePageResult, error)
 	UpdateNode(ctx context.Context, node NodeRecord, tagIDs []string, replaceTags bool) (NodeRecord, error)
+	UpdateNodeTelemetry(ctx context.Context, id string, online bool, lastSeenAt *time.Time) error
 	DeleteNode(ctx context.Context, id string) (bool, error)
 
 	ListTagsForEntity(ctx context.Context, entityType, entityID string) ([]TagRecord, error)
@@ -96,6 +99,7 @@ type InventoryRepository interface {
 	ListAllIPAllocations(ctx context.Context) ([]IPAllocationRecord, error)
 	ListIPAllocationsPage(ctx context.Context, filter IPAllocationListFilter) (IPAllocationPageResult, error)
 	UpdateIPAllocation(ctx context.Context, alloc IPAllocationRecord) (IPAllocationRecord, error)
+	UpdateIPAllocationTelemetry(ctx context.Context, id string, online bool, lastSeenAt *time.Time) error
 	DeleteIPAllocation(ctx context.Context, id string) (bool, error)
 
 	CreateService(ctx context.Context, svc ServiceRecord, tagIDs []string) (ServiceRecord, error)
@@ -106,6 +110,7 @@ type InventoryRepository interface {
 	ListDistinctServiceAppTypes(ctx context.Context) ([]string, error)
 	ListServicesPage(ctx context.Context, filter ServiceListFilter) (ServicePageResult, error)
 	UpdateService(ctx context.Context, svc ServiceRecord, tagIDs []string, replaceTags bool) (ServiceRecord, error)
+	UpdateServiceTelemetry(ctx context.Context, id string, online bool, lastSeenAt *time.Time) error
 	DeleteService(ctx context.Context, id string) (bool, error)
 
 	CreateDNSZone(ctx context.Context, zone DNSZoneRecord, tagIDs []string) (DNSZoneRecord, error)
@@ -335,7 +340,7 @@ func (r *SQLiteInventoryRepository) ListNodesPage(ctx context.Context, filter No
 	offset := (filter.Page - 1) * filter.PageSize
 	pageArgs := append(append([]any{}, args...), filter.PageSize, offset)
 	querySQL := fmt.Sprintf(
-		"SELECT n.id, n.name, n.node_type, n.status, n.parent_node_id, n.notes, n.created_at, n.updated_at FROM nodes n %s ORDER BY %s %s, n.id ASC LIMIT ? OFFSET ?",
+		"SELECT n.id, n.name, n.node_type, n.status, n.parent_node_id, n.notes, n.created_at, n.updated_at, n.online, n.last_seen_at FROM nodes n %s ORDER BY %s %s, n.id ASC LIMIT ? OFFSET ?",
 		whereClause,
 		orderExpr,
 		orderDir,
@@ -361,6 +366,8 @@ func (r *SQLiteInventoryRepository) ListNodesPage(ctx context.Context, filter No
 			&raw.Notes,
 			&raw.CreatedAt,
 			&raw.UpdatedAt,
+			&raw.Online,
+			&raw.LastSeenAt,
 		); scanErr != nil {
 			return NodePageResult{}, fmt.Errorf("scan node row: %w", scanErr)
 		}
@@ -420,6 +427,18 @@ func (r *SQLiteInventoryRepository) UpdateNode(ctx context.Context, node NodeRec
 		return NodeRecord{}, fmt.Errorf("commit update node tx: %w", err)
 	}
 	return mapNodeRow(row)
+}
+
+// UpdateNodeTelemetry records scan-observed online state and last_seen_at without mutating operator fields.
+func (r *SQLiteInventoryRepository) UpdateNodeTelemetry(ctx context.Context, id string, online bool, lastSeenAt *time.Time) error {
+	if err := r.queries.UpdateNodeTelemetry(ctx, sqlc.UpdateNodeTelemetryParams{
+		Online:     sql.NullInt64{Int64: boolToInt64(online), Valid: true},
+		LastSeenAt: nullableTimePtr(lastSeenAt),
+		ID:         id,
+	}); err != nil {
+		return fmt.Errorf("update node telemetry: %w", err)
+	}
+	return nil
 }
 
 // DeleteNode removes a node and its polymorphic entity_tags rows atomically.
@@ -573,6 +592,10 @@ func mapNodeRow(row sqlc.Node) (NodeRecord, error) {
 		v := row.ParentNodeID.String
 		parentID = &v
 	}
+	lastSeenAt, err := parseOptionalTime(row.LastSeenAt)
+	if err != nil {
+		return NodeRecord{}, fmt.Errorf("parse node last_seen_at: %w", err)
+	}
 	return NodeRecord{
 		ID:           row.ID,
 		Name:         row.Name,
@@ -580,9 +603,19 @@ func mapNodeRow(row sqlc.Node) (NodeRecord, error) {
 		Status:       row.Status,
 		ParentNodeID: parentID,
 		Notes:        row.Notes,
+		Online:       nullInt64ToBoolPtr(row.Online),
+		LastSeenAt:   lastSeenAt,
 		CreatedAt:    createdAt,
 		UpdatedAt:    updatedAt,
 	}, nil
+}
+
+func nullInt64ToBoolPtr(v sql.NullInt64) *bool {
+	if !v.Valid {
+		return nil
+	}
+	b := v.Int64 != 0
+	return &b
 }
 
 func mapNodeRows(rows []sqlc.Node) ([]NodeRecord, error) {

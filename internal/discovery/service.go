@@ -158,6 +158,8 @@ type Service struct {
 
 	hooksMu        sync.RWMutex
 	onScanComplete []ScanCompleteHook
+
+	triageMu sync.Mutex
 }
 
 // NewService constructs a discovery Service backed by a DiscoveryRepository and provider Registry.
@@ -950,6 +952,26 @@ func (s *Service) runScanJob(ctx context.Context, rc *jobs.RunContext) (map[stri
 	scanRec.FinishedAt = &finishedAt
 	scanRec.UpdatedAt = finishedAt
 
+	// Reconcile findings against inventory & Discovery Inbox before marking the scan run terminal
+	// so callers polling scan_runs immediately observe updated telemetry and inbox items.
+	preCompleteRun := toScanRun(scanRec)
+	reconcileSummary, recErr := s.reconcileScanRun(ctx, preCompleteRun, finalFindings)
+	if recErr != nil {
+		slog.Warn("discovery reconciliation failed", "scan_run_id", scanRec.ID, "error", recErr)
+	} else {
+		_ = rc.Log(ctx, jobs.LogLevelInfo, fmt.Sprintf("Reconciled inventory telemetry (%d nodes online, %d offline; %d IPs online, %d offline; %d services online, %d offline) and Discovery Inbox (%d new, %d updated, %d suppressed).",
+			reconcileSummary.NodesOnline, reconcileSummary.NodesOffline,
+			reconcileSummary.IPsOnline, reconcileSummary.IPsOffline,
+			reconcileSummary.ServicesOnline, reconcileSummary.ServicesOffline,
+			reconcileSummary.InboxCreated, reconcileSummary.InboxUpdated, reconcileSummary.InboxSuppressed), map[string]any{
+			"phase":            "reconcile",
+			"scan_run_id":      scanRec.ID,
+			"inbox_created":    reconcileSummary.InboxCreated,
+			"inbox_updated":    reconcileSummary.InboxUpdated,
+			"inbox_suppressed": reconcileSummary.InboxSuppressed,
+		})
+	}
+
 	completedRec, err := s.repo.CompleteScanRun(ctx, scanRec)
 	if err == nil {
 		scanRec = completedRec
@@ -974,15 +996,18 @@ func (s *Service) runScanJob(ctx context.Context, rc *jobs.RunContext) (map[stri
 	s.notifyScanComplete(ctx, finalRun, finalFindings)
 
 	return map[string]any{
-		"scan_run_id":    scanRec.ID,
-		"profile_id":     profile.ID,
-		"discovery_mode": scanRec.DiscoveryMode,
-		"hosts_total":    scanRec.HostsTotal,
-		"hosts_checked":  scanRec.HostsChecked,
-		"live_hosts":     scanRec.LiveHosts,
-		"ports_checked":  scanRec.PortsChecked,
-		"open_ports":     scanRec.OpenPorts,
-		"findings_count": scanRec.FindingsCount,
+		"scan_run_id":      scanRec.ID,
+		"profile_id":       profile.ID,
+		"discovery_mode":   scanRec.DiscoveryMode,
+		"hosts_total":      scanRec.HostsTotal,
+		"hosts_checked":    scanRec.HostsChecked,
+		"live_hosts":       scanRec.LiveHosts,
+		"ports_checked":    scanRec.PortsChecked,
+		"open_ports":       scanRec.OpenPorts,
+		"findings_count":   scanRec.FindingsCount,
+		"inbox_created":    reconcileSummary.InboxCreated,
+		"inbox_updated":    reconcileSummary.InboxUpdated,
+		"inbox_suppressed": reconcileSummary.InboxSuppressed,
 	}, nil
 }
 

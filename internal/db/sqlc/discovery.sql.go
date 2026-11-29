@@ -93,6 +93,153 @@ func (q *Queries) CompleteScanRun(ctx context.Context, arg CompleteScanRunParams
 	return i, err
 }
 
+const createDiscoveryInboxItem = `-- name: CreateDiscoveryInboxItem :one
+INSERT INTO discovery_inbox_items (
+    id,
+    dedupe_key,
+    item_type,
+    status,
+    provider_type,
+    profile_id,
+    last_scan_run_id,
+    subnet_id,
+    ip_address,
+    mac_address,
+    hostname,
+    hostnames_json,
+    port,
+    protocol,
+    url,
+    app_type,
+    app_name,
+    tls_sans_json,
+    open_ports_json,
+    fingerprint_summary,
+    matched_node_id,
+    matched_ip_allocation_id,
+    resolved_node_id,
+    resolved_ip_allocation_id,
+    resolved_service_id,
+    resolution_note,
+    seen_count,
+    first_seen_at,
+    last_seen_at,
+    resolved_at,
+    created_at,
+    updated_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+) RETURNING id, dedupe_key, item_type, status, provider_type, profile_id, last_scan_run_id, subnet_id, ip_address, mac_address, hostname, hostnames_json, port, protocol, url, app_type, app_name, tls_sans_json, open_ports_json, fingerprint_summary, matched_node_id, matched_ip_allocation_id, resolved_node_id, resolved_ip_allocation_id, resolved_service_id, resolution_note, seen_count, first_seen_at, last_seen_at, resolved_at, created_at, updated_at
+`
+
+type CreateDiscoveryInboxItemParams struct {
+	ID                     string         `json:"id"`
+	DedupeKey              string         `json:"dedupe_key"`
+	ItemType               string         `json:"item_type"`
+	Status                 string         `json:"status"`
+	ProviderType           string         `json:"provider_type"`
+	ProfileID              sql.NullString `json:"profile_id"`
+	LastScanRunID          sql.NullString `json:"last_scan_run_id"`
+	SubnetID               sql.NullString `json:"subnet_id"`
+	IpAddress              string         `json:"ip_address"`
+	MacAddress             string         `json:"mac_address"`
+	Hostname               string         `json:"hostname"`
+	HostnamesJson          string         `json:"hostnames_json"`
+	Port                   sql.NullInt64  `json:"port"`
+	Protocol               string         `json:"protocol"`
+	Url                    string         `json:"url"`
+	AppType                string         `json:"app_type"`
+	AppName                string         `json:"app_name"`
+	TlsSansJson            string         `json:"tls_sans_json"`
+	OpenPortsJson          string         `json:"open_ports_json"`
+	FingerprintSummary     string         `json:"fingerprint_summary"`
+	MatchedNodeID          sql.NullString `json:"matched_node_id"`
+	MatchedIpAllocationID  sql.NullString `json:"matched_ip_allocation_id"`
+	ResolvedNodeID         sql.NullString `json:"resolved_node_id"`
+	ResolvedIpAllocationID sql.NullString `json:"resolved_ip_allocation_id"`
+	ResolvedServiceID      sql.NullString `json:"resolved_service_id"`
+	ResolutionNote         string         `json:"resolution_note"`
+	SeenCount              int64          `json:"seen_count"`
+	FirstSeenAt            string         `json:"first_seen_at"`
+	LastSeenAt             string         `json:"last_seen_at"`
+	ResolvedAt             sql.NullString `json:"resolved_at"`
+	CreatedAt              string         `json:"created_at"`
+	UpdatedAt              string         `json:"updated_at"`
+}
+
+func (q *Queries) CreateDiscoveryInboxItem(ctx context.Context, arg CreateDiscoveryInboxItemParams) (DiscoveryInboxItem, error) {
+	row := q.db.QueryRowContext(ctx, createDiscoveryInboxItem,
+		arg.ID,
+		arg.DedupeKey,
+		arg.ItemType,
+		arg.Status,
+		arg.ProviderType,
+		arg.ProfileID,
+		arg.LastScanRunID,
+		arg.SubnetID,
+		arg.IpAddress,
+		arg.MacAddress,
+		arg.Hostname,
+		arg.HostnamesJson,
+		arg.Port,
+		arg.Protocol,
+		arg.Url,
+		arg.AppType,
+		arg.AppName,
+		arg.TlsSansJson,
+		arg.OpenPortsJson,
+		arg.FingerprintSummary,
+		arg.MatchedNodeID,
+		arg.MatchedIpAllocationID,
+		arg.ResolvedNodeID,
+		arg.ResolvedIpAllocationID,
+		arg.ResolvedServiceID,
+		arg.ResolutionNote,
+		arg.SeenCount,
+		arg.FirstSeenAt,
+		arg.LastSeenAt,
+		arg.ResolvedAt,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var i DiscoveryInboxItem
+	err := row.Scan(
+		&i.ID,
+		&i.DedupeKey,
+		&i.ItemType,
+		&i.Status,
+		&i.ProviderType,
+		&i.ProfileID,
+		&i.LastScanRunID,
+		&i.SubnetID,
+		&i.IpAddress,
+		&i.MacAddress,
+		&i.Hostname,
+		&i.HostnamesJson,
+		&i.Port,
+		&i.Protocol,
+		&i.Url,
+		&i.AppType,
+		&i.AppName,
+		&i.TlsSansJson,
+		&i.OpenPortsJson,
+		&i.FingerprintSummary,
+		&i.MatchedNodeID,
+		&i.MatchedIpAllocationID,
+		&i.ResolvedNodeID,
+		&i.ResolvedIpAllocationID,
+		&i.ResolvedServiceID,
+		&i.ResolutionNote,
+		&i.SeenCount,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createScanProfile = `-- name: CreateScanProfile :one
 INSERT INTO scan_profiles (
     id,
@@ -308,6 +455,145 @@ func (q *Queries) DeleteScanProfile(ctx context.Context, id string) (int64, erro
 	return result.RowsAffected()
 }
 
+const findHostInboxItemByIP = `-- name: FindHostInboxItemByIP :one
+SELECT id, dedupe_key, item_type, status, provider_type, profile_id, last_scan_run_id, subnet_id, ip_address, mac_address, hostname, hostnames_json, port, protocol, url, app_type, app_name, tls_sans_json, open_ports_json, fingerprint_summary, matched_node_id, matched_ip_allocation_id, resolved_node_id, resolved_ip_allocation_id, resolved_service_id, resolution_note, seen_count, first_seen_at, last_seen_at, resolved_at, created_at, updated_at FROM discovery_inbox_items
+WHERE item_type = 'host' AND ip_address = ?
+ORDER BY updated_at DESC
+LIMIT 1
+`
+
+func (q *Queries) FindHostInboxItemByIP(ctx context.Context, ipAddress string) (DiscoveryInboxItem, error) {
+	row := q.db.QueryRowContext(ctx, findHostInboxItemByIP, ipAddress)
+	var i DiscoveryInboxItem
+	err := row.Scan(
+		&i.ID,
+		&i.DedupeKey,
+		&i.ItemType,
+		&i.Status,
+		&i.ProviderType,
+		&i.ProfileID,
+		&i.LastScanRunID,
+		&i.SubnetID,
+		&i.IpAddress,
+		&i.MacAddress,
+		&i.Hostname,
+		&i.HostnamesJson,
+		&i.Port,
+		&i.Protocol,
+		&i.Url,
+		&i.AppType,
+		&i.AppName,
+		&i.TlsSansJson,
+		&i.OpenPortsJson,
+		&i.FingerprintSummary,
+		&i.MatchedNodeID,
+		&i.MatchedIpAllocationID,
+		&i.ResolvedNodeID,
+		&i.ResolvedIpAllocationID,
+		&i.ResolvedServiceID,
+		&i.ResolutionNote,
+		&i.SeenCount,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getDiscoveryInboxItemByDedupeKey = `-- name: GetDiscoveryInboxItemByDedupeKey :one
+SELECT id, dedupe_key, item_type, status, provider_type, profile_id, last_scan_run_id, subnet_id, ip_address, mac_address, hostname, hostnames_json, port, protocol, url, app_type, app_name, tls_sans_json, open_ports_json, fingerprint_summary, matched_node_id, matched_ip_allocation_id, resolved_node_id, resolved_ip_allocation_id, resolved_service_id, resolution_note, seen_count, first_seen_at, last_seen_at, resolved_at, created_at, updated_at FROM discovery_inbox_items
+WHERE dedupe_key = ?
+LIMIT 1
+`
+
+func (q *Queries) GetDiscoveryInboxItemByDedupeKey(ctx context.Context, dedupeKey string) (DiscoveryInboxItem, error) {
+	row := q.db.QueryRowContext(ctx, getDiscoveryInboxItemByDedupeKey, dedupeKey)
+	var i DiscoveryInboxItem
+	err := row.Scan(
+		&i.ID,
+		&i.DedupeKey,
+		&i.ItemType,
+		&i.Status,
+		&i.ProviderType,
+		&i.ProfileID,
+		&i.LastScanRunID,
+		&i.SubnetID,
+		&i.IpAddress,
+		&i.MacAddress,
+		&i.Hostname,
+		&i.HostnamesJson,
+		&i.Port,
+		&i.Protocol,
+		&i.Url,
+		&i.AppType,
+		&i.AppName,
+		&i.TlsSansJson,
+		&i.OpenPortsJson,
+		&i.FingerprintSummary,
+		&i.MatchedNodeID,
+		&i.MatchedIpAllocationID,
+		&i.ResolvedNodeID,
+		&i.ResolvedIpAllocationID,
+		&i.ResolvedServiceID,
+		&i.ResolutionNote,
+		&i.SeenCount,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getDiscoveryInboxItemByID = `-- name: GetDiscoveryInboxItemByID :one
+SELECT id, dedupe_key, item_type, status, provider_type, profile_id, last_scan_run_id, subnet_id, ip_address, mac_address, hostname, hostnames_json, port, protocol, url, app_type, app_name, tls_sans_json, open_ports_json, fingerprint_summary, matched_node_id, matched_ip_allocation_id, resolved_node_id, resolved_ip_allocation_id, resolved_service_id, resolution_note, seen_count, first_seen_at, last_seen_at, resolved_at, created_at, updated_at FROM discovery_inbox_items
+WHERE id = ?
+LIMIT 1
+`
+
+func (q *Queries) GetDiscoveryInboxItemByID(ctx context.Context, id string) (DiscoveryInboxItem, error) {
+	row := q.db.QueryRowContext(ctx, getDiscoveryInboxItemByID, id)
+	var i DiscoveryInboxItem
+	err := row.Scan(
+		&i.ID,
+		&i.DedupeKey,
+		&i.ItemType,
+		&i.Status,
+		&i.ProviderType,
+		&i.ProfileID,
+		&i.LastScanRunID,
+		&i.SubnetID,
+		&i.IpAddress,
+		&i.MacAddress,
+		&i.Hostname,
+		&i.HostnamesJson,
+		&i.Port,
+		&i.Protocol,
+		&i.Url,
+		&i.AppType,
+		&i.AppName,
+		&i.TlsSansJson,
+		&i.OpenPortsJson,
+		&i.FingerprintSummary,
+		&i.MatchedNodeID,
+		&i.MatchedIpAllocationID,
+		&i.ResolvedNodeID,
+		&i.ResolvedIpAllocationID,
+		&i.ResolvedServiceID,
+		&i.ResolutionNote,
+		&i.SeenCount,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getScanProfileByID = `-- name: GetScanProfileByID :one
 SELECT id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at FROM scan_profiles
 WHERE id = ?
@@ -504,6 +790,67 @@ func (q *Queries) InsertScanFinding(ctx context.Context, arg InsertScanFindingPa
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAllDiscoveryInboxItems = `-- name: ListAllDiscoveryInboxItems :many
+SELECT id, dedupe_key, item_type, status, provider_type, profile_id, last_scan_run_id, subnet_id, ip_address, mac_address, hostname, hostnames_json, port, protocol, url, app_type, app_name, tls_sans_json, open_ports_json, fingerprint_summary, matched_node_id, matched_ip_allocation_id, resolved_node_id, resolved_ip_allocation_id, resolved_service_id, resolution_note, seen_count, first_seen_at, last_seen_at, resolved_at, created_at, updated_at FROM discovery_inbox_items
+ORDER BY last_seen_at DESC, id DESC
+`
+
+func (q *Queries) ListAllDiscoveryInboxItems(ctx context.Context) ([]DiscoveryInboxItem, error) {
+	rows, err := q.db.QueryContext(ctx, listAllDiscoveryInboxItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DiscoveryInboxItem{}
+	for rows.Next() {
+		var i DiscoveryInboxItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.DedupeKey,
+			&i.ItemType,
+			&i.Status,
+			&i.ProviderType,
+			&i.ProfileID,
+			&i.LastScanRunID,
+			&i.SubnetID,
+			&i.IpAddress,
+			&i.MacAddress,
+			&i.Hostname,
+			&i.HostnamesJson,
+			&i.Port,
+			&i.Protocol,
+			&i.Url,
+			&i.AppType,
+			&i.AppName,
+			&i.TlsSansJson,
+			&i.OpenPortsJson,
+			&i.FingerprintSummary,
+			&i.MatchedNodeID,
+			&i.MatchedIpAllocationID,
+			&i.ResolvedNodeID,
+			&i.ResolvedIpAllocationID,
+			&i.ResolvedServiceID,
+			&i.ResolutionNote,
+			&i.SeenCount,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.ResolvedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAllScanProfiles = `-- name: ListAllScanProfiles :many
@@ -759,6 +1106,200 @@ func (q *Queries) ListScanRunsByStatus(ctx context.Context, status string) ([]Sc
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateDiscoveryInboxItemObservation = `-- name: UpdateDiscoveryInboxItemObservation :one
+UPDATE discovery_inbox_items
+SET dedupe_key = ?,
+    status = ?,
+    provider_type = ?,
+    profile_id = ?,
+    last_scan_run_id = ?,
+    subnet_id = ?,
+    ip_address = ?,
+    mac_address = ?,
+    hostname = ?,
+    hostnames_json = ?,
+    port = ?,
+    protocol = ?,
+    url = ?,
+    app_type = ?,
+    app_name = ?,
+    tls_sans_json = ?,
+    open_ports_json = ?,
+    fingerprint_summary = ?,
+    matched_node_id = ?,
+    matched_ip_allocation_id = ?,
+    seen_count = ?,
+    last_seen_at = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING id, dedupe_key, item_type, status, provider_type, profile_id, last_scan_run_id, subnet_id, ip_address, mac_address, hostname, hostnames_json, port, protocol, url, app_type, app_name, tls_sans_json, open_ports_json, fingerprint_summary, matched_node_id, matched_ip_allocation_id, resolved_node_id, resolved_ip_allocation_id, resolved_service_id, resolution_note, seen_count, first_seen_at, last_seen_at, resolved_at, created_at, updated_at
+`
+
+type UpdateDiscoveryInboxItemObservationParams struct {
+	DedupeKey             string         `json:"dedupe_key"`
+	Status                string         `json:"status"`
+	ProviderType          string         `json:"provider_type"`
+	ProfileID             sql.NullString `json:"profile_id"`
+	LastScanRunID         sql.NullString `json:"last_scan_run_id"`
+	SubnetID              sql.NullString `json:"subnet_id"`
+	IpAddress             string         `json:"ip_address"`
+	MacAddress            string         `json:"mac_address"`
+	Hostname              string         `json:"hostname"`
+	HostnamesJson         string         `json:"hostnames_json"`
+	Port                  sql.NullInt64  `json:"port"`
+	Protocol              string         `json:"protocol"`
+	Url                   string         `json:"url"`
+	AppType               string         `json:"app_type"`
+	AppName               string         `json:"app_name"`
+	TlsSansJson           string         `json:"tls_sans_json"`
+	OpenPortsJson         string         `json:"open_ports_json"`
+	FingerprintSummary    string         `json:"fingerprint_summary"`
+	MatchedNodeID         sql.NullString `json:"matched_node_id"`
+	MatchedIpAllocationID sql.NullString `json:"matched_ip_allocation_id"`
+	SeenCount             int64          `json:"seen_count"`
+	LastSeenAt            string         `json:"last_seen_at"`
+	UpdatedAt             string         `json:"updated_at"`
+	ID                    string         `json:"id"`
+}
+
+func (q *Queries) UpdateDiscoveryInboxItemObservation(ctx context.Context, arg UpdateDiscoveryInboxItemObservationParams) (DiscoveryInboxItem, error) {
+	row := q.db.QueryRowContext(ctx, updateDiscoveryInboxItemObservation,
+		arg.DedupeKey,
+		arg.Status,
+		arg.ProviderType,
+		arg.ProfileID,
+		arg.LastScanRunID,
+		arg.SubnetID,
+		arg.IpAddress,
+		arg.MacAddress,
+		arg.Hostname,
+		arg.HostnamesJson,
+		arg.Port,
+		arg.Protocol,
+		arg.Url,
+		arg.AppType,
+		arg.AppName,
+		arg.TlsSansJson,
+		arg.OpenPortsJson,
+		arg.FingerprintSummary,
+		arg.MatchedNodeID,
+		arg.MatchedIpAllocationID,
+		arg.SeenCount,
+		arg.LastSeenAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i DiscoveryInboxItem
+	err := row.Scan(
+		&i.ID,
+		&i.DedupeKey,
+		&i.ItemType,
+		&i.Status,
+		&i.ProviderType,
+		&i.ProfileID,
+		&i.LastScanRunID,
+		&i.SubnetID,
+		&i.IpAddress,
+		&i.MacAddress,
+		&i.Hostname,
+		&i.HostnamesJson,
+		&i.Port,
+		&i.Protocol,
+		&i.Url,
+		&i.AppType,
+		&i.AppName,
+		&i.TlsSansJson,
+		&i.OpenPortsJson,
+		&i.FingerprintSummary,
+		&i.MatchedNodeID,
+		&i.MatchedIpAllocationID,
+		&i.ResolvedNodeID,
+		&i.ResolvedIpAllocationID,
+		&i.ResolvedServiceID,
+		&i.ResolutionNote,
+		&i.SeenCount,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateDiscoveryInboxItemResolution = `-- name: UpdateDiscoveryInboxItemResolution :one
+UPDATE discovery_inbox_items
+SET status = ?,
+    resolved_node_id = ?,
+    resolved_ip_allocation_id = ?,
+    resolved_service_id = ?,
+    resolution_note = ?,
+    resolved_at = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING id, dedupe_key, item_type, status, provider_type, profile_id, last_scan_run_id, subnet_id, ip_address, mac_address, hostname, hostnames_json, port, protocol, url, app_type, app_name, tls_sans_json, open_ports_json, fingerprint_summary, matched_node_id, matched_ip_allocation_id, resolved_node_id, resolved_ip_allocation_id, resolved_service_id, resolution_note, seen_count, first_seen_at, last_seen_at, resolved_at, created_at, updated_at
+`
+
+type UpdateDiscoveryInboxItemResolutionParams struct {
+	Status                 string         `json:"status"`
+	ResolvedNodeID         sql.NullString `json:"resolved_node_id"`
+	ResolvedIpAllocationID sql.NullString `json:"resolved_ip_allocation_id"`
+	ResolvedServiceID      sql.NullString `json:"resolved_service_id"`
+	ResolutionNote         string         `json:"resolution_note"`
+	ResolvedAt             sql.NullString `json:"resolved_at"`
+	UpdatedAt              string         `json:"updated_at"`
+	ID                     string         `json:"id"`
+}
+
+func (q *Queries) UpdateDiscoveryInboxItemResolution(ctx context.Context, arg UpdateDiscoveryInboxItemResolutionParams) (DiscoveryInboxItem, error) {
+	row := q.db.QueryRowContext(ctx, updateDiscoveryInboxItemResolution,
+		arg.Status,
+		arg.ResolvedNodeID,
+		arg.ResolvedIpAllocationID,
+		arg.ResolvedServiceID,
+		arg.ResolutionNote,
+		arg.ResolvedAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i DiscoveryInboxItem
+	err := row.Scan(
+		&i.ID,
+		&i.DedupeKey,
+		&i.ItemType,
+		&i.Status,
+		&i.ProviderType,
+		&i.ProfileID,
+		&i.LastScanRunID,
+		&i.SubnetID,
+		&i.IpAddress,
+		&i.MacAddress,
+		&i.Hostname,
+		&i.HostnamesJson,
+		&i.Port,
+		&i.Protocol,
+		&i.Url,
+		&i.AppType,
+		&i.AppName,
+		&i.TlsSansJson,
+		&i.OpenPortsJson,
+		&i.FingerprintSummary,
+		&i.MatchedNodeID,
+		&i.MatchedIpAllocationID,
+		&i.ResolvedNodeID,
+		&i.ResolvedIpAllocationID,
+		&i.ResolvedServiceID,
+		&i.ResolutionNote,
+		&i.SeenCount,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const updateScanProfile = `-- name: UpdateScanProfile :one

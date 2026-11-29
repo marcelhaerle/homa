@@ -414,6 +414,31 @@ export const handlers = [
       total_pages: 0,
     });
   }),
+  http.get("/api/v1/discovery/inbox/summary", () => {
+    return HttpResponse.json({
+      pending: 0,
+      ignored: 0,
+      promoted: 0,
+      merged: 0,
+      total: 0,
+    });
+  }),
+  http.get("/api/v1/discovery/inbox", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+      counts: {
+        pending: 0,
+        ignored: 0,
+        promoted: 0,
+        merged: 0,
+        total: 0,
+      },
+    });
+  }),
   http.get("/api/v1/search", ({ request }) => {
     const url = new URL(request.url);
     return HttpResponse.json({

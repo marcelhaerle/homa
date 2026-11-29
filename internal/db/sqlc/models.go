@@ -79,6 +79,41 @@ type AutomationTargetState struct {
 	UpdatedAt        string         `json:"updated_at"`
 }
 
+type DiscoveryInboxItem struct {
+	ID                     string         `json:"id"`
+	DedupeKey              string         `json:"dedupe_key"`
+	ItemType               string         `json:"item_type"`
+	Status                 string         `json:"status"`
+	ProviderType           string         `json:"provider_type"`
+	ProfileID              sql.NullString `json:"profile_id"`
+	LastScanRunID          sql.NullString `json:"last_scan_run_id"`
+	SubnetID               sql.NullString `json:"subnet_id"`
+	IpAddress              string         `json:"ip_address"`
+	MacAddress             string         `json:"mac_address"`
+	Hostname               string         `json:"hostname"`
+	HostnamesJson          string         `json:"hostnames_json"`
+	Port                   sql.NullInt64  `json:"port"`
+	Protocol               string         `json:"protocol"`
+	Url                    string         `json:"url"`
+	AppType                string         `json:"app_type"`
+	AppName                string         `json:"app_name"`
+	TlsSansJson            string         `json:"tls_sans_json"`
+	OpenPortsJson          string         `json:"open_ports_json"`
+	FingerprintSummary     string         `json:"fingerprint_summary"`
+	MatchedNodeID          sql.NullString `json:"matched_node_id"`
+	MatchedIpAllocationID  sql.NullString `json:"matched_ip_allocation_id"`
+	ResolvedNodeID         sql.NullString `json:"resolved_node_id"`
+	ResolvedIpAllocationID sql.NullString `json:"resolved_ip_allocation_id"`
+	ResolvedServiceID      sql.NullString `json:"resolved_service_id"`
+	ResolutionNote         string         `json:"resolution_note"`
+	SeenCount              int64          `json:"seen_count"`
+	FirstSeenAt            string         `json:"first_seen_at"`
+	LastSeenAt             string         `json:"last_seen_at"`
+	ResolvedAt             sql.NullString `json:"resolved_at"`
+	CreatedAt              string         `json:"created_at"`
+	UpdatedAt              string         `json:"updated_at"`
+}
+
 type DnsRecord struct {
 	ID                string         `json:"id"`
 	ZoneID            string         `json:"zone_id"`
@@ -123,6 +158,8 @@ type IpAllocation struct {
 	Notes          string         `json:"notes"`
 	CreatedAt      string         `json:"created_at"`
 	UpdatedAt      string         `json:"updated_at"`
+	Online         sql.NullInt64  `json:"online"`
+	LastSeenAt     sql.NullString `json:"last_seen_at"`
 }
 
 type JobLog struct {
@@ -182,6 +219,8 @@ type Node struct {
 	Notes        string         `json:"notes"`
 	CreatedAt    string         `json:"created_at"`
 	UpdatedAt    string         `json:"updated_at"`
+	Online       sql.NullInt64  `json:"online"`
+	LastSeenAt   sql.NullString `json:"last_seen_at"`
 }
 
 type ReverseProxyRoute struct {
@@ -279,6 +318,8 @@ type Service struct {
 	Notes          string         `json:"notes"`
 	CreatedAt      string         `json:"created_at"`
 	UpdatedAt      string         `json:"updated_at"`
+	Online         sql.NullInt64  `json:"online"`
+	LastSeenAt     sql.NullString `json:"last_seen_at"`
 }
 
 type Session struct {

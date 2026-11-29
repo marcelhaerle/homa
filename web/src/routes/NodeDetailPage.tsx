@@ -191,8 +191,20 @@ export function NodeDetailPage() {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-2xl font-semibold tracking-tight text-ink">{node.name}</h2>
             <StatusIndicator tone={status.tone} label={status.label} className="text-[13px]" />
+            {node.online !== undefined && (
+              <StatusIndicator
+                tone={node.online ? "ok" : "err"}
+                label={node.online ? "Scan: Online" : "Scan: Offline"}
+                className="text-[12px]"
+              />
+            )}
           </div>
-          <p className="font-mono text-[12px] text-ink-muted">{formatNodeType(node.node_type)}</p>
+          <p className="font-mono text-[12px] text-ink-muted">
+            {formatNodeType(node.node_type)}
+            {node.last_seen_at
+              ? ` · Last seen ${new Date(node.last_seen_at).toLocaleString()}`
+              : ""}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

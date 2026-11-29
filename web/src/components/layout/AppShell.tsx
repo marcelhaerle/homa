@@ -1,7 +1,12 @@
 import { GlobalSearchPalette } from "@/components/search/GlobalSearchPalette";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
-import { type AuthUser, getActiveJobsSummary, logoutSession } from "@/lib/api/client";
+import {
+  type AuthUser,
+  getActiveJobsSummary,
+  getDiscoveryInboxSummary,
+  logoutSession,
+} from "@/lib/api/client";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { allNavItems, navGroups } from "@/routes/nav";
@@ -74,6 +79,14 @@ export function AppShell({ children, user }: AppShellProps) {
 
   const runningCount = activeJobsQuery.data?.running ?? 0;
   const queuedCount = activeJobsQuery.data?.queued ?? 0;
+
+  const inboxSummaryQuery = useQuery({
+    queryKey: ["discovery", "inbox", "summary"],
+    queryFn: getDiscoveryInboxSummary,
+    retry: false,
+    refetchInterval: 30000,
+  });
+  const pendingInboxCount = inboxSummaryQuery.data?.pending ?? 0;
 
   const logoutMutation = useMutation({
     mutationFn: logoutSession,
@@ -152,7 +165,19 @@ export function AppShell({ children, user }: AppShellProps) {
                       )}
                     >
                       <Icon size={18} strokeWidth={1.5} className="shrink-0" />
-                      {!isCompact && <span className="truncate">{item.label}</span>}
+                      {!isCompact && (
+                        <>
+                          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                          {item.to === "/inbox" && pendingInboxCount > 0 && (
+                            <span
+                              aria-label={`${pendingInboxCount} pending discovery items`}
+                              className="bg-status-warn/15 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-status-warn"
+                            >
+                              {pendingInboxCount}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </Link>
                   </li>
                 );

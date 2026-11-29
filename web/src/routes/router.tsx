@@ -5,6 +5,7 @@ import { fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
 import { AutomationTargetsPage } from "@/routes/AutomationTargetsPage";
 import { DNSPage } from "@/routes/DNSPage";
 import { DNSZoneDetailPage } from "@/routes/DNSZoneDetailPage";
+import { DiscoveryInboxPage } from "@/routes/DiscoveryInboxPage";
 import { IPAllocationDetailPage } from "@/routes/IPAllocationDetailPage";
 import { JobsPage } from "@/routes/JobsPage";
 import { LoginPage } from "@/routes/LoginPage";
@@ -247,6 +248,12 @@ const scansRoute = createRoute({
   component: ScansPage,
 });
 
+const inboxRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/inbox",
+  component: DiscoveryInboxPage,
+});
+
 const childPlaceholderRoutes = allNavItems
   .filter(
     (item) =>
@@ -259,7 +266,8 @@ const childPlaceholderRoutes = allNavItems
       item.to !== "/proxy-routes" &&
       item.to !== "/targets" &&
       item.to !== "/jobs" &&
-      item.to !== "/scans",
+      item.to !== "/scans" &&
+      item.to !== "/inbox",
   )
   .map((item) =>
     createRoute({
@@ -286,6 +294,7 @@ const routeTree = rootRoute.addChildren([
   targetsRoute,
   jobsRoute,
   scansRoute,
+  inboxRoute,
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);

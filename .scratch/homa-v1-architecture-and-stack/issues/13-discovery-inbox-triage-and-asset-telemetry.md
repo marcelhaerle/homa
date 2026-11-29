@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Scan findings matching already-managed Nodes, IP Allocations, or Services (by MAC, IP, and port) automatically update `last_seen` timestamps and online/offline telemetry without mutating operator-authored fields or duplicating records.
-- [ ] Unrecognized devices, IPs, open ports, and fingerprinted applications are staged in a deduplicated Discovery Inbox queue rather than being auto-inserted into the main inventory.
-- [ ] From the Discovery Inbox UI, operators can **Promote** a finding into a new Node, IP Allocation, and/or Service (with discovered hostname, IP, MAC, port, URL, and app fingerprint pre-filled in the form).
-- [ ] From the Discovery Inbox UI, operators can **Merge** a discovered IP/MAC/service finding into an existing Node or Service (e.g., attaching a newly discovered interface or port to a known host).
-- [ ] From the Discovery Inbox UI, operators can **Ignore** a finding (with an option to view/un-ignore later) so subsequent scans suppress it instead of re-creating inbox noise.
-- [ ] HTTP-boundary Go tests verify reconciliation matching, known-asset telemetry updates, inbox deduplication, promote/merge/ignore transitions, and repeat-scan suppression of ignored items; frontend Vitest + MSW tests verify the Discovery Inbox triage workflows.
+- [x] Scan findings matching already-managed Nodes, IP Allocations, or Services (by MAC, IP, and port) automatically update `last_seen` timestamps and online/offline telemetry without mutating operator-authored fields or duplicating records.
+- [x] Unrecognized devices, IPs, open ports, and fingerprinted applications are staged in a deduplicated Discovery Inbox queue rather than being auto-inserted into the main inventory.
+- [x] From the Discovery Inbox UI, operators can **Promote** a finding into a new Node, IP Allocation, and/or Service (with discovered hostname, IP, MAC, port, URL, and app fingerprint pre-filled in the form).
+- [x] From the Discovery Inbox UI, operators can **Merge** a discovered IP/MAC/service finding into an existing Node or Service (e.g., attaching a newly discovered interface or port to a known host).
+- [x] From the Discovery Inbox UI, operators can **Ignore** a finding (with an option to view/un-ignore later) so subsequent scans suppress it instead of re-creating inbox noise.
+- [x] HTTP-boundary Go tests verify reconciliation matching, known-asset telemetry updates, inbox deduplication, promote/merge/ignore transitions, and repeat-scan suppression of ignored items; frontend Vitest + MSW tests verify the Discovery Inbox triage workflows.

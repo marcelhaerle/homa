@@ -63,6 +63,12 @@ SET name = ?,
 WHERE id = ?
 RETURNING *;
 
+-- name: UpdateNodeTelemetry :exec
+UPDATE nodes
+SET online = ?,
+    last_seen_at = COALESCE(?, last_seen_at)
+WHERE id = ?;
+
 -- name: DeleteNode :execrows
 DELETE FROM nodes
 WHERE id = ?;

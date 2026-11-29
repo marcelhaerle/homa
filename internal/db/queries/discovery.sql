@@ -179,3 +179,101 @@ INSERT INTO scan_findings (
 SELECT * FROM scan_findings
 WHERE scan_run_id = ?
 ORDER BY ip_address ASC, id ASC;
+
+-- name: CreateDiscoveryInboxItem :one
+INSERT INTO discovery_inbox_items (
+    id,
+    dedupe_key,
+    item_type,
+    status,
+    provider_type,
+    profile_id,
+    last_scan_run_id,
+    subnet_id,
+    ip_address,
+    mac_address,
+    hostname,
+    hostnames_json,
+    port,
+    protocol,
+    url,
+    app_type,
+    app_name,
+    tls_sans_json,
+    open_ports_json,
+    fingerprint_summary,
+    matched_node_id,
+    matched_ip_allocation_id,
+    resolved_node_id,
+    resolved_ip_allocation_id,
+    resolved_service_id,
+    resolution_note,
+    seen_count,
+    first_seen_at,
+    last_seen_at,
+    resolved_at,
+    created_at,
+    updated_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+) RETURNING *;
+
+-- name: GetDiscoveryInboxItemByID :one
+SELECT * FROM discovery_inbox_items
+WHERE id = ?
+LIMIT 1;
+
+-- name: GetDiscoveryInboxItemByDedupeKey :one
+SELECT * FROM discovery_inbox_items
+WHERE dedupe_key = ?
+LIMIT 1;
+
+-- name: FindHostInboxItemByIP :one
+SELECT * FROM discovery_inbox_items
+WHERE item_type = 'host' AND ip_address = ?
+ORDER BY updated_at DESC
+LIMIT 1;
+
+-- name: ListAllDiscoveryInboxItems :many
+SELECT * FROM discovery_inbox_items
+ORDER BY last_seen_at DESC, id DESC;
+
+-- name: UpdateDiscoveryInboxItemObservation :one
+UPDATE discovery_inbox_items
+SET dedupe_key = ?,
+    status = ?,
+    provider_type = ?,
+    profile_id = ?,
+    last_scan_run_id = ?,
+    subnet_id = ?,
+    ip_address = ?,
+    mac_address = ?,
+    hostname = ?,
+    hostnames_json = ?,
+    port = ?,
+    protocol = ?,
+    url = ?,
+    app_type = ?,
+    app_name = ?,
+    tls_sans_json = ?,
+    open_ports_json = ?,
+    fingerprint_summary = ?,
+    matched_node_id = ?,
+    matched_ip_allocation_id = ?,
+    seen_count = ?,
+    last_seen_at = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING *;
+
+-- name: UpdateDiscoveryInboxItemResolution :one
+UPDATE discovery_inbox_items
+SET status = ?,
+    resolved_node_id = ?,
+    resolved_ip_allocation_id = ?,
+    resolved_service_id = ?,
+    resolution_note = ?,
+    resolved_at = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING *;

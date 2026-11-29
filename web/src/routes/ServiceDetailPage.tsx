@@ -188,12 +188,25 @@ export function ServiceDetailPage() {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-2xl font-semibold tracking-tight text-ink">{service.name}</h2>
             <StatusIndicator tone={status.tone} label={status.label} className="text-[13px]" />
+            {service.online !== undefined && (
+              <StatusIndicator
+                tone={service.online ? "ok" : "err"}
+                label={service.online ? "Scan: Online" : "Scan: Offline"}
+                className="text-[12px]"
+              />
+            )}
             <span className="bg-surface px-2 py-0.5 font-mono text-[12px] uppercase text-ink-muted">
               {formatServiceProtocol(service.protocol)}
             </span>
           </div>
-          {service.app_type && (
-            <p className="font-mono text-[12px] text-ink-muted">{service.app_type}</p>
+          {(service.app_type || service.last_seen_at) && (
+            <p className="font-mono text-[12px] text-ink-muted">
+              {service.app_type}
+              {service.app_type && service.last_seen_at ? " · " : ""}
+              {service.last_seen_at
+                ? `Last seen ${new Date(service.last_seen_at).toLocaleString()}`
+                : ""}
+            </p>
           )}
         </div>
 

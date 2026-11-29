@@ -21,7 +21,7 @@ INSERT INTO nodes (
     created_at,
     updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, node_type, status, parent_node_id, notes, created_at, updated_at
+RETURNING id, name, node_type, status, parent_node_id, notes, created_at, updated_at, online, last_seen_at
 `
 
 type CreateNodeParams struct {
@@ -56,6 +56,8 @@ func (q *Queries) CreateNode(ctx context.Context, arg CreateNodeParams) (Node, e
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -138,7 +140,7 @@ func (q *Queries) DeleteTag(ctx context.Context, id string) (int64, error) {
 }
 
 const getNodeByID = `-- name: GetNodeByID :one
-SELECT id, name, node_type, status, parent_node_id, notes, created_at, updated_at
+SELECT id, name, node_type, status, parent_node_id, notes, created_at, updated_at, online, last_seen_at
 FROM nodes
 WHERE id = ?
 `
@@ -155,6 +157,8 @@ func (q *Queries) GetNodeByID(ctx context.Context, id string) (Node, error) {
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
 }
@@ -252,7 +256,7 @@ func (q *Queries) ListAllEntityTagsByType(ctx context.Context, entityType string
 }
 
 const listAllNodes = `-- name: ListAllNodes :many
-SELECT id, name, node_type, status, parent_node_id, notes, created_at, updated_at
+SELECT id, name, node_type, status, parent_node_id, notes, created_at, updated_at, online, last_seen_at
 FROM nodes
 ORDER BY LOWER(name) ASC, id ASC
 `
@@ -275,6 +279,8 @@ func (q *Queries) ListAllNodes(ctx context.Context) ([]Node, error) {
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -290,7 +296,7 @@ func (q *Queries) ListAllNodes(ctx context.Context) ([]Node, error) {
 }
 
 const listChildNodes = `-- name: ListChildNodes :many
-SELECT id, name, node_type, status, parent_node_id, notes, created_at, updated_at
+SELECT id, name, node_type, status, parent_node_id, notes, created_at, updated_at, online, last_seen_at
 FROM nodes
 WHERE parent_node_id = ?
 ORDER BY LOWER(name) ASC, id ASC
@@ -314,6 +320,8 @@ func (q *Queries) ListChildNodes(ctx context.Context, parentNodeID sql.NullStrin
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Online,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -416,7 +424,7 @@ SET name = ?,
     notes = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, name, node_type, status, parent_node_id, notes, created_at, updated_at
+RETURNING id, name, node_type, status, parent_node_id, notes, created_at, updated_at, online, last_seen_at
 `
 
 type UpdateNodeParams struct {
@@ -449,8 +457,28 @@ func (q *Queries) UpdateNode(ctx context.Context, arg UpdateNodeParams) (Node, e
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Online,
+		&i.LastSeenAt,
 	)
 	return i, err
+}
+
+const updateNodeTelemetry = `-- name: UpdateNodeTelemetry :exec
+UPDATE nodes
+SET online = ?,
+    last_seen_at = COALESCE(?, last_seen_at)
+WHERE id = ?
+`
+
+type UpdateNodeTelemetryParams struct {
+	Online     sql.NullInt64  `json:"online"`
+	LastSeenAt sql.NullString `json:"last_seen_at"`
+	ID         string         `json:"id"`
+}
+
+func (q *Queries) UpdateNodeTelemetry(ctx context.Context, arg UpdateNodeTelemetryParams) error {
+	_, err := q.db.ExecContext(ctx, updateNodeTelemetry, arg.Online, arg.LastSeenAt, arg.ID)
+	return err
 }
 
 const updateTag = `-- name: UpdateTag :one

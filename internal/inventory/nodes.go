@@ -73,6 +73,8 @@ type Node struct {
 	ChildCount   int        `json:"child_count" doc:"Number of direct child nodes"`
 	Tags         []Tag      `json:"tags" doc:"Shared tags assigned to this node"`
 	Notes        string     `json:"notes" doc:"Markdown documentation notes"`
+	Online       *bool      `json:"online,omitempty" doc:"Last scan-observed online reachability state (omitted if never scanned)"`
+	LastSeenAt   *time.Time `json:"last_seen_at,omitempty" doc:"UTC timestamp when this node was last observed live by a scan"`
 	CreatedAt    time.Time  `json:"created_at" doc:"UTC creation timestamp"`
 	UpdatedAt    time.Time  `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
@@ -245,6 +247,8 @@ func (s *Service) GetNode(ctx context.Context, id string) (NodeDetail, error) {
 			ChildCount:   len(children),
 			Tags:         toTags(tags),
 			Notes:        rec.Notes,
+			Online:       rec.Online,
+			LastSeenAt:   rec.LastSeenAt,
 			CreatedAt:    rec.CreatedAt,
 			UpdatedAt:    rec.UpdatedAt,
 		},
@@ -424,6 +428,8 @@ func (s *Service) ListNodes(ctx context.Context, input ListNodesInput) (NodeList
 			ChildCount:   childCountByParent[rec.ID],
 			Tags:         toTags(tagsByNode[rec.ID]),
 			Notes:        rec.Notes,
+			Online:       rec.Online,
+			LastSeenAt:   rec.LastSeenAt,
 			CreatedAt:    rec.CreatedAt,
 			UpdatedAt:    rec.UpdatedAt,
 		})
