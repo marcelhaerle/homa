@@ -118,6 +118,30 @@ export type JobRun = components["schemas"]["JobRun"];
 export type JobLogEntry = components["schemas"]["JobLogEntry"];
 export type JobRunDetail = components["schemas"]["JobRunDetail"];
 export type JobRunListResult = components["schemas"]["JobRunListResult"];
+export type ScanProviderDescriptor = components["schemas"]["ScanProviderDescriptor"];
+export type PortPreset = components["schemas"]["PortPreset"];
+export type ScanSubnetSummary = components["schemas"]["ScanSubnetSummary"];
+export type ScanProfile = components["schemas"]["ScanProfile"];
+export type ScanRun = components["schemas"]["ScanRun"];
+export type ScanFinding = components["schemas"]["ScanFinding"];
+export type DiscoveredPort = components["schemas"]["DiscoveredPort"];
+export type TLSInfo = components["schemas"]["TLSInfo"];
+export type HTTPInfo = components["schemas"]["HTTPInfo"];
+export type AppFingerprint = components["schemas"]["AppFingerprint"];
+export type ScanRunDetail = components["schemas"]["ScanRunDetail"];
+export type ScanRunListResult = components["schemas"]["ScanRunListResult"];
+export type TriggerScanResult = components["schemas"]["TriggerScanResult"];
+export type CreateScanProfilePayload = Omit<
+  components["schemas"]["CreateScanProfileBody"],
+  "$schema"
+>;
+export type UpdateScanProfilePayload = Omit<
+  components["schemas"]["UpdateScanProfileBody"],
+  "$schema"
+>;
+export type ListScanRunsQuery = NonNullable<
+  paths["/api/v1/discovery/runs"]["get"]["parameters"]["query"]
+>;
 export type ActiveJobsSummary = components["schemas"]["ActiveJobsSummary"];
 export type JobSchedule = components["schemas"]["JobSchedule"];
 export type ListJobsQuery = NonNullable<paths["/api/v1/jobs"]["get"]["parameters"]["query"]>;
@@ -890,4 +914,83 @@ export async function deleteJobSchedule(id: string): Promise<void> {
   if (error) {
     throw new Error(extractErrorMessage(error, "Failed to delete job schedule"));
   }
+}
+
+export async function listDiscoveryProviders(): Promise<ScanProviderDescriptor[]> {
+  const { data, error } = await apiClient.GET("/api/v1/discovery/providers");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load discovery providers"));
+  }
+  return data.providers ?? [];
+}
+
+export async function listScanProfiles(): Promise<ScanProfile[]> {
+  const { data, error } = await apiClient.GET("/api/v1/discovery/profiles");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load scan profiles"));
+  }
+  return data.profiles ?? [];
+}
+
+export async function createScanProfile(payload: CreateScanProfilePayload): Promise<ScanProfile> {
+  const { data, error } = await apiClient.POST("/api/v1/discovery/profiles", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create scan profile"));
+  }
+  return data;
+}
+
+export async function updateScanProfile(
+  id: string,
+  payload: UpdateScanProfilePayload,
+): Promise<ScanProfile> {
+  const { data, error } = await apiClient.PATCH("/api/v1/discovery/profiles/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update scan profile"));
+  }
+  return data;
+}
+
+export async function deleteScanProfile(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/discovery/profiles/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete scan profile"));
+  }
+}
+
+export async function triggerScanProfile(id: string): Promise<TriggerScanResult> {
+  const { data, error } = await apiClient.POST("/api/v1/discovery/profiles/{id}/run", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to trigger network scan"));
+  }
+  return data;
+}
+
+export async function listScanRuns(query?: ListScanRunsQuery): Promise<ScanRunListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/discovery/runs", {
+    params: { query },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load scan runs"));
+  }
+  return data;
+}
+
+export async function getScanRunDetail(id: string): Promise<ScanRunDetail> {
+  const { data, error } = await apiClient.GET("/api/v1/discovery/runs/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load scan run details"));
+  }
+  return data;
 }

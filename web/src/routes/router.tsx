@@ -13,6 +13,7 @@ import { NodeDetailPage } from "@/routes/NodeDetailPage";
 import { NodesPage } from "@/routes/NodesPage";
 import { OverviewPage } from "@/routes/OverviewPage";
 import { ProxyRoutesPage } from "@/routes/ProxyRoutesPage";
+import { ScansPage } from "@/routes/ScansPage";
 import { ServiceDetailPage } from "@/routes/ServiceDetailPage";
 import { ServicesPage } from "@/routes/ServicesPage";
 import { SettingsPage } from "@/routes/SettingsPage";
@@ -240,6 +241,12 @@ const jobsRoute = createRoute({
   component: JobsPage,
 });
 
+const scansRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/scans",
+  component: ScansPage,
+});
+
 const childPlaceholderRoutes = allNavItems
   .filter(
     (item) =>
@@ -251,7 +258,8 @@ const childPlaceholderRoutes = allNavItems
       item.to !== "/dns" &&
       item.to !== "/proxy-routes" &&
       item.to !== "/targets" &&
-      item.to !== "/jobs",
+      item.to !== "/jobs" &&
+      item.to !== "/scans",
   )
   .map((item) =>
     createRoute({
@@ -277,6 +285,7 @@ const routeTree = rootRoute.addChildren([
   proxyRoutesRoute,
   targetsRoute,
   jobsRoute,
+  scansRoute,
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);

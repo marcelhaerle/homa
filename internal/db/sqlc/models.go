@@ -198,6 +198,74 @@ type ReverseProxyRoute struct {
 	UpdatedAt        string         `json:"updated_at"`
 }
 
+type ScanFinding struct {
+	ID                 string         `json:"id"`
+	ScanRunID          string         `json:"scan_run_id"`
+	ProfileID          string         `json:"profile_id"`
+	ProviderType       string         `json:"provider_type"`
+	SubnetID           sql.NullString `json:"subnet_id"`
+	IpAddress          string         `json:"ip_address"`
+	MacAddress         string         `json:"mac_address"`
+	HostnamesJson      string         `json:"hostnames_json"`
+	ReverseDns         string         `json:"reverse_dns"`
+	MdnsHostname       string         `json:"mdns_hostname"`
+	DiscoveryMethod    string         `json:"discovery_method"`
+	RttMs              sql.NullInt64  `json:"rtt_ms"`
+	OpenPortsJson      string         `json:"open_ports_json"`
+	TlsSansJson        string         `json:"tls_sans_json"`
+	PrimaryApp         string         `json:"primary_app"`
+	FingerprintSummary string         `json:"fingerprint_summary"`
+	DiscoveredAt       string         `json:"discovered_at"`
+	CreatedAt          string         `json:"created_at"`
+}
+
+type ScanProfile struct {
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	ProviderType  string         `json:"provider_type"`
+	SubnetIdsJson string         `json:"subnet_ids_json"`
+	CidrsJson     string         `json:"cidrs_json"`
+	PortsJson     string         `json:"ports_json"`
+	Concurrency   int64          `json:"concurrency"`
+	TimeoutMs     int64          `json:"timeout_ms"`
+	CronExpr      string         `json:"cron_expr"`
+	Enabled       int64          `json:"enabled"`
+	ScheduleID    sql.NullString `json:"schedule_id"`
+	LastRunID     sql.NullString `json:"last_run_id"`
+	LastRunStatus string         `json:"last_run_status"`
+	LastRunAt     sql.NullString `json:"last_run_at"`
+	CreatedAt     string         `json:"created_at"`
+	UpdatedAt     string         `json:"updated_at"`
+}
+
+type ScanRun struct {
+	ID                  string         `json:"id"`
+	ProfileID           string         `json:"profile_id"`
+	ProfileName         string         `json:"profile_name"`
+	ProviderType        string         `json:"provider_type"`
+	JobRunID            sql.NullString `json:"job_run_id"`
+	Status              string         `json:"status"`
+	TriggerSource       string         `json:"trigger_source"`
+	TriggeredByName     string         `json:"triggered_by_name"`
+	DiscoveryMode       string         `json:"discovery_mode"`
+	DiscoveryModeReason string         `json:"discovery_mode_reason"`
+	TargetsJson         string         `json:"targets_json"`
+	PortsJson           string         `json:"ports_json"`
+	HostsTotal          int64          `json:"hosts_total"`
+	HostsChecked        int64          `json:"hosts_checked"`
+	LiveHosts           int64          `json:"live_hosts"`
+	PortsTotal          int64          `json:"ports_total"`
+	PortsChecked        int64          `json:"ports_checked"`
+	OpenPorts           int64          `json:"open_ports"`
+	FindingsCount       int64          `json:"findings_count"`
+	ErrorMessage        string         `json:"error_message"`
+	StartedAt           sql.NullString `json:"started_at"`
+	FinishedAt          sql.NullString `json:"finished_at"`
+	CreatedAt           string         `json:"created_at"`
+	UpdatedAt           string         `json:"updated_at"`
+}
+
 type Service struct {
 	ID             string         `json:"id"`
 	Name           string         `json:"name"`

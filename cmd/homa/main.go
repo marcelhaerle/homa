@@ -17,6 +17,7 @@ import (
 	"homa/internal/auth"
 	"homa/internal/automation"
 	"homa/internal/db"
+	"homa/internal/discovery"
 	"homa/internal/inventory"
 	"homa/internal/jobs"
 	"homa/internal/secrets"
@@ -44,6 +45,7 @@ func run() error {
 			Auth:       auth.NewService(nil),
 			Inventory:  inventory.NewService(nil),
 			Automation: automation.NewService(nil, secrets.NewVault(""), automation.DefaultRegistry(nil)),
+			Discovery:  discovery.NewService(nil, discovery.DefaultRegistry(nil)),
 			Jobs:       jobs.NewRunner(nil, jobs.Options{}),
 		})
 		specBytes, err := srv.OpenAPIJSON()
@@ -92,6 +94,12 @@ func run() error {
 	jobRepo := db.NewSQLiteJobRepository(conn)
 	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{})
 	autoSvc.ConfigureEngine(invSvc, jobRunner)
+	discRepo := db.NewSQLiteDiscoveryRepository(conn)
+	discSvc := discovery.NewService(discRepo, discovery.DefaultRegistry(nil))
+	discSvc.ConfigureEngine(invSvc, jobRunner)
+	if err := discSvc.RecoverInterrupted(ctx); err != nil {
+		return fmt.Errorf("recover interrupted scan runs: %w", err)
+	}
 	invSvc.SetDNSChangeHook(autoSvc.HandleDNSInventoryChange)
 	invSvc.SetProxyRouteChangeHook(autoSvc.HandleProxyInventoryChange)
 	if err := jobRunner.Start(ctx); err != nil {
@@ -104,6 +112,7 @@ func run() error {
 		Auth:       authSvc,
 		Inventory:  invSvc,
 		Automation: autoSvc,
+		Discovery:  discSvc,
 		Jobs:       jobRunner,
 		StaticFS:   distFS,
 	})

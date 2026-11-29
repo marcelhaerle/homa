@@ -15,6 +15,7 @@ import (
 
 	"homa/internal/auth"
 	"homa/internal/automation"
+	"homa/internal/discovery"
 	"homa/internal/inventory"
 	"homa/internal/jobs"
 	"homa/internal/system"
@@ -26,6 +27,7 @@ type Dependencies struct {
 	Auth       *auth.Service
 	Inventory  *inventory.Service
 	Automation *automation.Service
+	Discovery  *discovery.Service
 	Jobs       *jobs.Runner
 	StaticFS   fs.FS
 }
@@ -89,6 +91,7 @@ func NewServer(deps Dependencies) *Server {
 	registerProxyRouteRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerSearchRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerAutomationRoutes(humaAPI, deps.Auth, deps.Automation)
+	registerDiscoveryRoutes(humaAPI, deps.Auth, deps.Discovery)
 	registerJobRoutes(router, humaAPI, deps.Auth, deps.Jobs)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.

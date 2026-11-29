@@ -320,6 +320,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discovery/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scan profiles
+         * @description Returns all configured scan profiles with resolved inventory subnets, cron schedule info, and latest run status.
+         */
+        get: operations["list-scan-profiles"];
+        put?: never;
+        /**
+         * Create scan profile
+         * @description Creates a scan profile targeting one or more inventory subnets or explicit CIDRs with optional cron scheduling.
+         */
+        post: operations["create-scan-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get scan profile
+         * @description Returns a single scan profile by ID.
+         */
+        get: operations["get-scan-profile"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete scan profile
+         * @description Deletes a scan profile along with its linked cron schedule and run history.
+         */
+        delete: operations["delete-scan-profile"];
+        options?: never;
+        head?: never;
+        /**
+         * Update scan profile
+         * @description Updates targets, ports, concurrency, timeout, enabled state, or cron schedule for a scan profile.
+         */
+        patch: operations["update-scan-profile"];
+        trace?: never;
+    };
+    "/api/v1/discovery/profiles/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trigger on-demand network scan
+         * @description Enqueues an immediate network scan for the profile and returns both the scan run and background job run for SSE streaming.
+         */
+        post: operations["trigger-scan-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List discovery providers
+         * @description Returns compiled-in Discovery Providers, their capabilities, and default homelab port presets.
+         */
+        get: operations["list-discovery-providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scan runs
+         * @description Returns paginated scan execution history with host/port counters and discovery modes.
+         */
+        get: operations["list-scan-runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get scan run detail and findings
+         * @description Returns a persisted scan run along with all normalized host, port, TLS SAN, and application fingerprint findings.
+         */
+        get: operations["get-scan-run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dns/records": {
         parameters: {
             query?: never;
@@ -1000,6 +1132,18 @@ export interface components {
              */
             running: number;
         };
+        AppFingerprint: {
+            /** @description Human-readable application display name */
+            app_name: string;
+            /** @description Canonical application slug (e.g. proxmox, grafana, jellyfin) */
+            app_type: string;
+            /** @description Match confidence (high, medium, low) */
+            confidence: string;
+            /** @description Signals that matched this application signature */
+            evidence?: string[] | null;
+            /** @description Detected application version, if available */
+            version?: string;
+        };
         ApplyResult: {
             /** Format: int64 */
             applied: number;
@@ -1296,6 +1440,40 @@ export interface components {
             /** @description Optional explicit http(s) upstream URL (mutually exclusive with service_id) */
             upstream_url?: string;
         };
+        CreateScanProfileBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateScanProfileBody.json
+             */
+            readonly $schema?: string;
+            /** @description Explicit CIDR prefixes or single host IPs to scan */
+            cidrs?: string[] | null;
+            /**
+             * Format: int64
+             * @description Maximum concurrent probes (default 64)
+             */
+            concurrency?: number;
+            /** @description Optional 5-field cron schedule (empty for manual-only) */
+            cron_expr?: string;
+            /** @description Optional profile description */
+            description?: string;
+            /** @description Whether profile and cron schedule are enabled (defaults to true) */
+            enabled?: boolean;
+            /** @description Unique human-readable profile name */
+            name: string;
+            /** @description TCP ports to probe (defaults to curated homelab port set when omitted) */
+            ports?: number[] | null;
+            /** @description Discovery provider type (defaults to pure_go_active) */
+            provider_type?: string;
+            /** @description Inventory subnet IDs to scan */
+            subnet_ids?: string[] | null;
+            /**
+             * Format: int64
+             * @description Per-probe timeout in milliseconds (default 1500)
+             */
+            timeout_ms?: number;
+        };
         CreateServiceBody: {
             /**
              * Format: uri
@@ -1568,6 +1746,29 @@ export interface components {
             /** @description Database readiness status */
             status: string;
         };
+        DiscoveredPort: {
+            /** @description Matched homelab application fingerprint */
+            app_fingerprint?: components["schemas"]["AppFingerprint"];
+            /** @description Optional short TCP service banner (e.g. SSH) */
+            banner?: string;
+            /** @description Extracted HTTP headers, HTML title, and favicon hash */
+            http?: components["schemas"]["HTTPInfo"];
+            /**
+             * Format: int64
+             * @description Open TCP port number
+             */
+            port: number;
+            /** @description Transport protocol (tcp) */
+            protocol: string;
+            /** @description Application URL scheme (http or https) */
+            scheme?: string;
+            /** @description Well-known or detected protocol name */
+            service_name?: string;
+            /** @description Extracted TLS certificate details and SANs */
+            tls?: components["schemas"]["TLSInfo"];
+            /** @description Constructed service URL when HTTP/HTTPS was detected */
+            url?: string;
+        };
         EnqueueJobBody: {
             /**
              * Format: uri
@@ -1675,6 +1876,27 @@ export interface components {
              * @description Total number of returned hits across all groups
              */
             total: number;
+        };
+        HTTPInfo: {
+            /** @description HTTP Content-Type response header */
+            content_type?: string;
+            /** @description SHA-256 fingerprint of fetched favicon bytes */
+            favicon_hash?: string;
+            /** @description Selected fingerprinting response headers */
+            headers?: {
+                [key: string]: string;
+            };
+            /** @description Redirect Location header if present */
+            location?: string;
+            /** @description HTTP Server response header */
+            server?: string;
+            /**
+             * Format: int64
+             * @description HTTP response status code
+             */
+            status_code?: number;
+            /** @description Extracted HTML <title> text */
+            title?: string;
         };
         Health: {
             /**
@@ -2097,6 +2319,16 @@ export interface components {
             /** @description API tokens belonging to the authenticated user */
             tokens: components["schemas"]["APIToken"][] | null;
         };
+        ListDiscoveryProvidersResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ListDiscoveryProvidersResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Compiled-in discovery providers and their capabilities */
+            providers: components["schemas"]["ScanProviderDescriptor"][] | null;
+        };
         ListJobSchedulesResponse: {
             /**
              * Format: uri
@@ -2106,6 +2338,16 @@ export interface components {
             readonly $schema?: string;
             /** @description Configured recurring cron schedules */
             schedules: components["schemas"]["JobSchedule"][] | null;
+        };
+        ListScanProfilesResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ListScanProfilesResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Configured network scan profiles */
+            profiles: components["schemas"]["ScanProfile"][] | null;
         };
         ListTagsResponse: {
             /**
@@ -2455,6 +2697,16 @@ export interface components {
             /** Format: int64 */
             updates: number;
         };
+        PortPreset: {
+            /** @description Summary of services covered by this preset */
+            description: string;
+            /** @description Machine-readable preset identifier */
+            id: string;
+            /** @description Human-readable preset label */
+            label: string;
+            /** @description Sorted TCP ports included in the preset */
+            ports: number[] | null;
+        };
         Principal: {
             /**
              * Format: uri
@@ -2598,6 +2850,269 @@ export interface components {
              * @description Total number of pages
              */
             total_pages: number;
+        };
+        ScanFinding: {
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the host finding was recorded
+             */
+            discovered_at: string;
+            /** @description How the host was confirmed alive (arp, icmp, arp_icmp, tcp_connect) */
+            discovery_method: string;
+            /** @description Concise human-readable summary of detected services/apps */
+            fingerprint_summary?: string;
+            /** @description Deduplicated hostnames from reverse DNS, mDNS, and TLS SANs */
+            hostnames: string[] | null;
+            /** @description Unique persisted finding identifier */
+            id: string;
+            /** @description Discovered host IP address */
+            ip_address: string;
+            /** @description Normalized lowercase MAC address when observed */
+            mac_address?: string;
+            /** @description Hostname resolved via mDNS (.local) */
+            mdns_hostname?: string;
+            /** @description Open TCP ports and application fingerprints detected on this host */
+            open_ports: components["schemas"]["DiscoveredPort"][] | null;
+            /** @description Best fingerprinted application name on this host */
+            primary_app?: string;
+            /** @description Parent scan profile identifier */
+            profile_id: string;
+            /** @description Discovery provider that emitted this finding */
+            provider_type: string;
+            /** @description Primary reverse DNS PTR hostname */
+            reverse_dns?: string;
+            /**
+             * Format: int64
+             * @description Observed probe round-trip time in milliseconds
+             */
+            rtt_ms?: number;
+            /** @description Parent scan run identifier */
+            scan_run_id: string;
+            /** @description Linked inventory subnet ID when target came from an inventory subnet */
+            subnet_id?: string;
+            /** @description Deduplicated TLS certificate SANs observed across open ports */
+            tls_sans: string[] | null;
+        };
+        ScanProfile: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ScanProfile.json
+             */
+            readonly $schema?: string;
+            /** @description Explicit CIDR blocks targeted by this profile */
+            cidrs: string[] | null;
+            /**
+             * Format: int64
+             * @description Maximum concurrent probes
+             */
+            concurrency: number;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Optional 5-field cron schedule (empty for manual-only) */
+            cron_expr?: string;
+            /** @description Optional description of what this profile scans */
+            description?: string;
+            /** @description Whether this profile and its cron schedule are enabled */
+            enabled: boolean;
+            /** @description Unique scan profile identifier */
+            id: string;
+            /**
+             * Format: date-time
+             * @description Timestamp of most recent scan run
+             */
+            last_run_at?: string;
+            /** @description Most recent scan run ID */
+            last_run_id?: string;
+            /** @description Outcome of most recent scan run (never, queued, running, succeeded, failed, interrupted) */
+            last_run_status: string;
+            /** @description Unique human-readable scan profile name */
+            name: string;
+            /**
+             * Format: date-time
+             * @description Next scheduled UTC execution time when cron is enabled
+             */
+            next_run_at?: string;
+            /** @description TCP ports scanned on discovered hosts */
+            ports: number[] | null;
+            /** @description Discovery provider type (e.g. pure_go_active) */
+            provider_type: string;
+            /** @description Linked SQLite job_schedules ID when scheduled */
+            schedule_id?: string;
+            /** @description Linked inventory subnet IDs targeted by this profile */
+            subnet_ids: string[] | null;
+            /** @description Resolved inventory subnet metadata */
+            subnets: components["schemas"]["ScanSubnetSummary"][] | null;
+            /**
+             * Format: int64
+             * @description Per-probe timeout in milliseconds
+             */
+            timeout_ms: number;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        ScanProviderDescriptor: {
+            /** @description Supported discovery capabilities */
+            capabilities: string[] | null;
+            /**
+             * Format: int64
+             * @description Default worker concurrency
+             */
+            default_concurrency: number;
+            /** @description Default TCP port set for this provider */
+            default_ports: number[] | null;
+            /**
+             * Format: int64
+             * @description Default per-probe timeout in milliseconds
+             */
+            default_timeout_ms: number;
+            /** @description Summary of how this provider discovers assets */
+            description: string;
+            /** @description Human-readable provider name */
+            display_name: string;
+            /** @description Curated port presets offered in the UI */
+            port_presets: components["schemas"]["PortPreset"][] | null;
+            /** @description Unique discovery provider identifier */
+            type: string;
+        };
+        ScanRun: {
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Active host discovery mode used (arp_icmp, tcp_connect, etc.) */
+            discovery_mode?: string;
+            /** @description Explanation of active mode or unprivileged fallback */
+            discovery_mode_reason?: string;
+            /** @description Failure or interruption details */
+            error_message?: string;
+            /**
+             * Format: int64
+             * @description Total persisted host findings
+             */
+            findings_count: number;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when scan execution finished
+             */
+            finished_at?: string;
+            /**
+             * Format: int64
+             * @description Number of hosts probed so far
+             */
+            hosts_checked: number;
+            /**
+             * Format: int64
+             * @description Total expanded host addresses targeted
+             */
+            hosts_total: number;
+            /** @description Unique scan run identifier */
+            id: string;
+            /** @description Linked background Job Run ID for SSE streaming and audit logs */
+            job_run_id?: string;
+            /**
+             * Format: int64
+             * @description Number of live hosts discovered
+             */
+            live_hosts: number;
+            /**
+             * Format: int64
+             * @description Total open ports discovered across live hosts
+             */
+            open_ports: number;
+            /** @description TCP ports scanned in this run */
+            ports: number[] | null;
+            /**
+             * Format: int64
+             * @description Number of port probes completed
+             */
+            ports_checked: number;
+            /**
+             * Format: int64
+             * @description Total port probes scheduled
+             */
+            ports_total: number;
+            /** @description Parent scan profile ID */
+            profile_id: string;
+            /** @description Snapshot of scan profile name */
+            profile_name: string;
+            /** @description Discovery provider executed */
+            provider_type: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when scan execution began
+             */
+            started_at?: string;
+            /** @description Lifecycle status (queued, running, succeeded, failed, interrupted) */
+            status: string;
+            /** @description Resolved CIDR targets scanned in this run */
+            targets: string[] | null;
+            /** @description Trigger source (manual or schedule) */
+            trigger_source: string;
+            /** @description Operator or schedule name that initiated the run */
+            triggered_by_name?: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        ScanRunDetail: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ScanRunDetail.json
+             */
+            readonly $schema?: string;
+            /** @description Normalized discovered host and application findings */
+            findings: components["schemas"]["ScanFinding"][] | null;
+            /** @description Scan run metadata and progress counters */
+            run: components["schemas"]["ScanRun"];
+        };
+        ScanRunListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ScanRunListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Scan runs on the requested page */
+            items: components["schemas"]["ScanRun"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total matching scan runs
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total pages available
+             */
+            total_pages: number;
+        };
+        ScanSubnetSummary: {
+            /** @description Subnet CIDR prefix */
+            cidr: string;
+            /** @description Inventory subnet ID */
+            id: string;
+            /** @description Inventory subnet name */
+            name: string;
         };
         SearchDNSRecordHit: {
             /** @description Fully qualified domain name */
@@ -2948,6 +3463,21 @@ export interface components {
              */
             utilization_percent: number;
         };
+        TLSInfo: {
+            /** @description Certificate issuer Common Name or Organization */
+            issuer?: string;
+            /**
+             * Format: date-time
+             * @description Certificate expiration timestamp (UTC)
+             */
+            not_after?: string;
+            /** @description DNS and IP Subject Alternative Names */
+            sans?: string[] | null;
+            /** @description True when certificate subject matches issuer */
+            self_signed: boolean;
+            /** @description Certificate subject Common Name */
+            subject_cn?: string;
+        };
         Tag: {
             /**
              * Format: uri
@@ -3059,6 +3589,18 @@ export interface components {
              * @description Total number of available pages
              */
             total_pages: number;
+        };
+        TriggerScanResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/TriggerScanResult.json
+             */
+            readonly $schema?: string;
+            /** @description Linked background job run for /api/v1/jobs/{id}/events SSE streaming */
+            job_run: components["schemas"]["JobRun"];
+            /** @description Created scan run record */
+            scan_run: components["schemas"]["ScanRun"];
         };
         UpdateAutomationTargetBody: {
             /**
@@ -3239,6 +3781,40 @@ export interface components {
             tls_mode?: "auto" | "internal" | "off" | "custom";
             /** @description Updated explicit upstream URL, or empty string to clear */
             upstream_url?: string;
+        };
+        UpdateScanProfileBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateScanProfileBody.json
+             */
+            readonly $schema?: string;
+            /** @description Replacement list of explicit CIDRs */
+            cidrs?: string[];
+            /**
+             * Format: int64
+             * @description Updated worker concurrency
+             */
+            concurrency?: number;
+            /** @description Updated 5-field cron schedule (empty string clears schedule) */
+            cron_expr?: string;
+            /** @description Updated profile description */
+            description?: string;
+            /** @description Updated enabled state */
+            enabled?: boolean;
+            /** @description Updated profile name */
+            name?: string;
+            /** @description Replacement list of TCP ports */
+            ports?: number[];
+            /** @description Updated discovery provider type */
+            provider_type?: string;
+            /** @description Replacement list of inventory subnet IDs */
+            subnet_ids?: string[];
+            /**
+             * Format: int64
+             * @description Updated per-probe timeout in milliseconds
+             */
+            timeout_ms?: number;
         };
         UpdateServiceBody: {
             /**
@@ -3956,6 +4532,297 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-scan-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListScanProfilesResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-scan-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateScanProfileBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanProfile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-scan-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scan Profile ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanProfile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-scan-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scan Profile ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-scan-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scan Profile ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateScanProfileBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanProfile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "trigger-scan-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scan Profile ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerScanResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-discovery-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDiscoveryProvidersResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-scan-runs": {
+        parameters: {
+            query?: {
+                /** @description Optional filter by Scan Profile ID */
+                profile_id?: string;
+                /** @description Optional filter by run status */
+                status?: "" | "queued" | "running" | "succeeded" | "failed" | "interrupted";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanRunListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-scan-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scan Run ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanRunDetail"];
                 };
             };
             /** @description Error */

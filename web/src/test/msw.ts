@@ -364,6 +364,56 @@ export const handlers = [
   http.get("/api/v1/jobs/schedules", () => {
     return HttpResponse.json({ schedules: [] });
   }),
+  http.get("/api/v1/discovery/providers", () => {
+    return HttpResponse.json({
+      providers: [
+        {
+          type: "pure_go_active",
+          display_name: "Pure-Go Active Scanner",
+          description:
+            "Zero-binary active network scanner with ARP/ICMP host discovery and automatic TCP connect fallback.",
+          capabilities: [
+            "host_discovery",
+            "arp_icmp_with_tcp_fallback",
+            "port_scan",
+            "reverse_dns",
+            "mdns",
+            "tls_san_inspection",
+            "http_app_fingerprinting",
+          ],
+          default_ports: [22, 80, 443, 2019, 3000, 5380, 8006, 8096, 8123, 9000],
+          default_concurrency: 64,
+          default_timeout_ms: 1500,
+          port_presets: [
+            {
+              id: "homelab_default",
+              label: "Homelab Default",
+              description: "Common homelab infrastructure and web application ports.",
+              ports: [22, 80, 443, 2019, 3000, 5380, 8006, 8096, 8123, 9000],
+            },
+            {
+              id: "web_apps",
+              label: "Web & Reverse Proxies",
+              description: "HTTP/HTTPS and homelab web UIs.",
+              ports: [80, 443, 3000, 8006, 8096, 8123],
+            },
+          ],
+        },
+      ],
+    });
+  }),
+  http.get("/api/v1/discovery/profiles", () => {
+    return HttpResponse.json({ profiles: [] });
+  }),
+  http.get("/api/v1/discovery/runs", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      total_pages: 0,
+    });
+  }),
   http.get("/api/v1/search", ({ request }) => {
     const url = new URL(request.url);
     return HttpResponse.json({
