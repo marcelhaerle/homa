@@ -32,6 +32,9 @@ export type JobRun = components["schemas"]["JobRun"];
 export type JobLogEntry = components["schemas"]["JobLogEntry"];
 export type JobRunDetail = components["schemas"]["JobRunDetail"];
 export type ActiveJobsSummary = components["schemas"]["ActiveJobsSummary"];
+export type Webhook = components["schemas"]["Webhook"];
+export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
+export type DashboardSummary = components["schemas"]["DashboardSummary"];
 
 export const defaultAutomationProvidersResponse: AutomationProvidersResponse = {
   vault_configured: true,
@@ -437,6 +440,31 @@ export const handlers = [
         merged: 0,
         total: 0,
       },
+    });
+  }),
+  http.get("/api/v1/webhooks", () => {
+    return HttpResponse.json({
+      vault_configured: true,
+      webhooks: [],
+    });
+  }),
+  http.get("/api/v1/dashboard/summary", () => {
+    return HttpResponse.json({
+      generated_at: "2026-11-29T10:00:00Z",
+      nodes: { total: 0, online: 0, offline: 0, unknown: 0 },
+      services: { total: 0, online: 0, offline: 0, unknown: 0 },
+      subnets: [],
+      discovery: { pending_count: 0, ignored_count: 0, promoted_count: 0, merged_count: 0 },
+      automation: {
+        total_targets: 0,
+        in_sync_count: 0,
+        drift_count: 0,
+        error_count: 0,
+        never_synced_count: 0,
+        targets: [],
+      },
+      recent_jobs: [],
+      active_jobs: { running: 0, queued: 0, active_runs: [] },
     });
   }),
   http.get("/api/v1/search", ({ request }) => {

@@ -320,6 +320,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get operational dashboard summary
+         * @description Aggregates live Node/Service online health, per-subnet IPAM utilization, pending Discovery Inbox counts, Automation Target sync/drift cards, and recent Job History activity.
+         */
+        get: operations["get-dashboard-summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discovery/inbox": {
         parameters: {
             query?: never;
@@ -1216,6 +1236,98 @@ export interface paths {
         patch: operations["update-tag"];
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List outgoing webhooks
+         * @description Returns all configured outgoing HTTP webhooks with write-only masked secret status and vault readiness.
+         */
+        get: operations["list-webhooks"];
+        put?: never;
+        /**
+         * Create outgoing webhook
+         * @description Creates an outgoing HTTP webhook subscription with optional AES-256-GCM encrypted secret/auth header.
+         */
+        post: operations["create-webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get outgoing webhook
+         * @description Returns a single outgoing webhook subscription with masked secret status.
+         */
+        get: operations["get-webhook"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete outgoing webhook
+         * @description Permanently deletes an outgoing webhook subscription and its delivery history.
+         */
+        delete: operations["delete-webhook"];
+        options?: never;
+        head?: never;
+        /**
+         * Update outgoing webhook
+         * @description Updates webhook URL, payload format, subscribed events, enabled state, or encrypted secret.
+         */
+        patch: operations["update-webhook"];
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List deliveries for a webhook
+         * @description Returns paginated delivery audit history for a specific outgoing webhook.
+         */
+        get: operations["list-webhook-deliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test-fire outgoing webhook
+         * @description Sends a single bounded-timeout test notification to the webhook endpoint and records the outcome in delivery history.
+         */
+        post: operations["test-webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1692,6 +1804,42 @@ export interface components {
             /** @description Tag label */
             name: string;
         };
+        CreateWebhookBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateWebhookBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional custom HTTP header name carrying the secret (e.g. Authorization, X-Webhook-Token) */
+            auth_header_name?: string;
+            /** @description Whether deliveries are enabled (defaults to true) */
+            enabled?: boolean;
+            /** @description Subscribed event types (discovery.new_items, automation.drift_detected, automation.apply_succeeded, automation.apply_failed) */
+            events: string[] | null;
+            /**
+             * Format: int64
+             * @description Maximum retry attempts on transient failure (0-5, default 3)
+             */
+            max_retries?: number;
+            /** @description Unique human-readable webhook name */
+            name: string;
+            /**
+             * @description Payload format (generic_json, ntfy, discord, gotify)
+             * @default generic_json
+             * @enum {string}
+             */
+            payload_format: "generic_json" | "ntfy" | "discord" | "gotify";
+            /** @description Optional write-only secret or auth token encrypted at rest with AES-256-GCM */
+            secret?: string;
+            /**
+             * Format: int64
+             * @description Per-attempt HTTP delivery timeout in seconds (1-30, default 10)
+             */
+            timeout_seconds?: number;
+            /** @description Destination HTTP or HTTPS endpoint URL */
+            url: string;
+        };
         CreatedAPIToken: {
             /**
              * Format: uri
@@ -1873,6 +2021,139 @@ export interface components {
              */
             total_pages: number;
         };
+        DashboardAutomationSummary: {
+            /**
+             * Format: int64
+             * @description Targets with pending changes or detected drift
+             */
+            drift_count: number;
+            /**
+             * Format: int64
+             * @description Targets whose most recent apply failed
+             */
+            error_count: number;
+            /**
+             * Format: int64
+             * @description Targets currently in sync (ok)
+             */
+            in_sync_count: number;
+            /**
+             * Format: int64
+             * @description Targets never synced yet
+             */
+            never_synced_count: number;
+            /** @description Per-target sync and drift summary cards */
+            targets: components["schemas"]["DashboardAutomationTarget"][] | null;
+            /**
+             * Format: int64
+             * @description Total configured automation targets
+             */
+            total_targets: number;
+        };
+        DashboardAutomationTarget: {
+            /** @description Whether Auto-Sync is enabled */
+            auto_sync: boolean;
+            /** @description Provider category (dns, reverse_proxy) */
+            category: string;
+            /** @description Whether target automation is enabled */
+            enabled: boolean;
+            /** @description Automation target identifier */
+            id: string;
+            /** @description Latest sync/drift posture (never, ok, drift, error) */
+            last_sync_status: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of most recent successful sync
+             */
+            last_synced_at?: string;
+            /** @description Latest connectivity test status (untested, ok, error) */
+            last_test_status: string;
+            /** @description Human-readable target name */
+            name: string;
+            /** @description Human-readable provider name */
+            provider_display_name: string;
+            /** @description Provider identifier (technitium_dns, caddy) */
+            provider_type: string;
+        };
+        DashboardDiscoverySummary: {
+            /**
+             * Format: int64
+             * @description Suppressed Discovery Inbox items
+             */
+            ignored_count: number;
+            /** @description Most recent scan run, if any */
+            last_scan?: components["schemas"]["DashboardLastScan"];
+            /**
+             * Format: int64
+             * @description Merged Discovery Inbox items
+             */
+            merged_count: number;
+            /**
+             * Format: int64
+             * @description Pending Discovery Inbox items awaiting triage
+             */
+            pending_count: number;
+            /**
+             * Format: int64
+             * @description Promoted Discovery Inbox items
+             */
+            promoted_count: number;
+        };
+        DashboardLastScan: {
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Number of persisted findings
+             */
+            findings_count: number;
+            /**
+             * Format: date-time
+             * @description UTC completion timestamp
+             */
+            finished_at?: string;
+            /** @description Scan run identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description Number of live hosts observed
+             */
+            live_hosts: number;
+            /** @description Scan profile name */
+            profile_name: string;
+            /** @description Scan run status */
+            status: string;
+        };
+        DashboardSummary: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/DashboardSummary.json
+             */
+            readonly $schema?: string;
+            /** @description Currently queued and running jobs */
+            active_jobs: components["schemas"]["ActiveJobsSummary"];
+            /** @description Automation Target sync and drift summary */
+            automation: components["schemas"]["DashboardAutomationSummary"];
+            /** @description Discovery Inbox pending counts and latest scan status */
+            discovery: components["schemas"]["DashboardDiscoverySummary"];
+            /**
+             * Format: date-time
+             * @description UTC timestamp when this summary was computed
+             */
+            generated_at: string;
+            /** @description Total vs. online/offline Node telemetry counts */
+            nodes: components["schemas"]["EntityHealthCounts"];
+            /** @description Most recent background Job History activity */
+            recent_jobs: components["schemas"]["JobRun"][] | null;
+            /** @description Total vs. online/offline Service telemetry counts */
+            services: components["schemas"]["EntityHealthCounts"];
+            /** @description Per-subnet IPAM utilization metrics ordered by highest utilization */
+            subnets: components["schemas"]["SubnetUtilizationSummary"][] | null;
+        };
         DatabaseStatus: {
             /** @description Active database driver */
             driver: string;
@@ -1932,6 +2213,28 @@ export interface components {
             target_name?: string;
             /** @description Optional target entity type */
             target_type?: string;
+        };
+        EntityHealthCounts: {
+            /**
+             * Format: int64
+             * @description Entities last observed offline
+             */
+            offline: number;
+            /**
+             * Format: int64
+             * @description Entities last observed online
+             */
+            online: number;
+            /**
+             * Format: int64
+             * @description Total inventory entities
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Entities with no scan reachability telemetry yet
+             */
+            unknown: number;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -3956,6 +4259,26 @@ export interface components {
              */
             utilization_percent: number;
         };
+        SubnetUtilizationSummary: {
+            /** @description Canonical CIDR prefix */
+            cidr: string;
+            /** @description Subnet identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description IP address family (4 or 6)
+             */
+            ip_version: number;
+            /** @description Human-readable subnet name */
+            name: string;
+            /** @description Live IPAM utilization metrics */
+            utilization: components["schemas"]["SubnetUtilization"];
+            /**
+             * Format: int64
+             * @description Optional VLAN ID
+             */
+            vlan_id?: number;
+        };
         TLSInfo: {
             /** @description Certificate issuer Common Name or Organization */
             issuer?: string;
@@ -4387,6 +4710,43 @@ export interface components {
             /** @description Updated tag label */
             name?: string;
         };
+        UpdateWebhookBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateWebhookBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated optional auth header name (empty string restores format default) */
+            auth_header_name?: string;
+            /** @description Set true to remove the stored secret */
+            clear_secret?: boolean;
+            /** @description Enable or disable event deliveries */
+            enabled?: boolean;
+            /** @description Updated subscribed event types */
+            events?: string[] | null;
+            /**
+             * Format: int64
+             * @description Updated maximum retry attempts (0-5)
+             */
+            max_retries?: number;
+            /** @description Updated webhook name */
+            name?: string;
+            /**
+             * @description Updated payload format
+             * @enum {string}
+             */
+            payload_format?: "generic_json" | "ntfy" | "discord" | "gotify";
+            /** @description Replacement write-only secret (omit to keep existing encrypted secret) */
+            secret?: string;
+            /**
+             * Format: int64
+             * @description Updated per-attempt timeout in seconds (1-30)
+             */
+            timeout_seconds?: number;
+            /** @description Updated destination URL */
+            url?: string;
+        };
         User: {
             /** @description Authentication provider (local, oidc, forward_auth) */
             auth_source: string;
@@ -4403,6 +4763,166 @@ export interface components {
             id: string;
             /** @description User role (admin or user) */
             role: string;
+        };
+        Webhook: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Webhook.json
+             */
+            readonly $schema?: string;
+            /** @description Optional custom HTTP header name carrying the secret */
+            auth_header_name?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Whether event deliveries are enabled for this webhook */
+            enabled: boolean;
+            /** @description Subscribed event types */
+            events: string[] | null;
+            /** @description Unique webhook identifier */
+            id: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of most recent delivery
+             */
+            last_delivery_at?: string;
+            /** @description Outcome of most recent delivery (never, succeeded, failed) */
+            last_delivery_status: string;
+            /** @description Most recent delivery failure reason, if any */
+            last_error?: string;
+            /**
+             * Format: int64
+             * @description Maximum retry attempts after initial failure (0-5)
+             */
+            max_retries: number;
+            /** @description Unique human-readable webhook name */
+            name: string;
+            /** @description Payload format (generic_json, ntfy, discord, gotify) */
+            payload_format: string;
+            /** @description Whether an encrypted secret/auth token is stored */
+            secret_configured: boolean;
+            /** @description Masked placeholder shown when a secret is configured */
+            secret_masked?: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the secret was last set or rotated
+             */
+            secret_updated_at?: string;
+            /**
+             * Format: int64
+             * @description Per-attempt HTTP delivery timeout in seconds (1-30)
+             */
+            timeout_seconds: number;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+            /** @description Destination HTTP or HTTPS endpoint URL */
+            url: string;
+        };
+        WebhookDelivery: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/WebhookDelivery.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Total HTTP delivery attempts executed
+             */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when delivery completed
+             */
+            completed_at?: string;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Total elapsed delivery duration in milliseconds
+             */
+            duration_ms: number;
+            /** @description Failure detail when delivery did not succeed */
+            error_message?: string;
+            /** @description Event type delivered (or webhook.test) */
+            event_type: string;
+            /**
+             * Format: int64
+             * @description Final HTTP status code returned by the endpoint, if reached
+             */
+            http_status?: number;
+            /** @description Unique delivery attempt record ID */
+            id: string;
+            /** @description Whether this delivery was triggered by an operator test-fire */
+            is_test: boolean;
+            /** @description Payload format rendered for this delivery */
+            payload_format: string;
+            /** @description Truncated response body from final attempt */
+            response_body?: string;
+            /** @description Delivery outcome (pending, succeeded, failed) */
+            status: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when delivery started
+             */
+            triggered_at: string;
+            /** @description Parent webhook subscription ID */
+            webhook_id: string;
+            /** @description Snapshot of webhook name at delivery time */
+            webhook_name: string;
+        };
+        WebhookDeliveryListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/WebhookDeliveryListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Delivery audit records ordered newest first */
+            items: components["schemas"]["WebhookDelivery"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total matching delivery records
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Total available pages
+             */
+            total_pages: number;
+        };
+        WebhookListResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/WebhookListResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Whether HOMA_MASTER_KEY is configured for encrypting webhook secrets */
+            vault_configured: boolean;
+            /** @description Actionable guidance when HOMA_MASTER_KEY is missing or invalid */
+            vault_error?: string;
+            /** @description Configured outgoing webhook subscriptions */
+            webhooks: components["schemas"]["Webhook"][] | null;
         };
     };
     responses: never;
@@ -5025,6 +5545,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-dashboard-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardSummary"];
                 };
             };
             /** @description Error */
@@ -7369,6 +7918,235 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookListResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWebhookBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Webhook ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Webhook ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Webhook ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWebhookBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-webhook-deliveries": {
+        parameters: {
+            query?: {
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Webhook ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Webhook ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDelivery"];
                 };
             };
             /** @description Error */

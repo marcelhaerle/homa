@@ -381,3 +381,41 @@ type User struct {
 	CreatedAt       string         `json:"created_at"`
 	UpdatedAt       string         `json:"updated_at"`
 }
+
+type Webhook struct {
+	ID                 string         `json:"id"`
+	Name               string         `json:"name"`
+	Url                string         `json:"url"`
+	PayloadFormat      string         `json:"payload_format"`
+	EventsJson         string         `json:"events_json"`
+	AuthHeaderName     string         `json:"auth_header_name"`
+	SecretCiphertext   string         `json:"secret_ciphertext"`
+	SecretUpdatedAt    sql.NullString `json:"secret_updated_at"`
+	Enabled            int64          `json:"enabled"`
+	TimeoutSeconds     int64          `json:"timeout_seconds"`
+	MaxRetries         int64          `json:"max_retries"`
+	LastDeliveryStatus string         `json:"last_delivery_status"`
+	LastDeliveryAt     sql.NullString `json:"last_delivery_at"`
+	LastError          string         `json:"last_error"`
+	CreatedAt          string         `json:"created_at"`
+	UpdatedAt          string         `json:"updated_at"`
+}
+
+type WebhookDelivery struct {
+	ID            string         `json:"id"`
+	WebhookID     string         `json:"webhook_id"`
+	WebhookName   string         `json:"webhook_name"`
+	EventType     string         `json:"event_type"`
+	PayloadFormat string         `json:"payload_format"`
+	Status        string         `json:"status"`
+	Attempts      int64          `json:"attempts"`
+	HttpStatus    sql.NullInt64  `json:"http_status"`
+	RequestBody   string         `json:"request_body"`
+	ResponseBody  string         `json:"response_body"`
+	ErrorMessage  string         `json:"error_message"`
+	DurationMs    int64          `json:"duration_ms"`
+	IsTest        int64          `json:"is_test"`
+	TriggeredAt   string         `json:"triggered_at"`
+	CompletedAt   sql.NullString `json:"completed_at"`
+	CreatedAt     string         `json:"created_at"`
+}

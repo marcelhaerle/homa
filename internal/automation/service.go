@@ -18,6 +18,7 @@ import (
 	"homa/internal/inventory"
 	"homa/internal/jobs"
 	"homa/internal/secrets"
+	"homa/internal/webhooks"
 )
 
 const (
@@ -118,6 +119,25 @@ type Service struct {
 
 	autoSyncMu      sync.Mutex
 	pendingAutoSync map[string]string
+
+	eventHookMu sync.RWMutex
+	eventHook   func(webhooks.Event)
+}
+
+// SetEventHook registers a non-blocking notification emitter for automation lifecycle events.
+func (s *Service) SetEventHook(fn func(webhooks.Event)) {
+	s.eventHookMu.Lock()
+	defer s.eventHookMu.Unlock()
+	s.eventHook = fn
+}
+
+func (s *Service) emitWebhookEvent(ev webhooks.Event) {
+	s.eventHookMu.RLock()
+	fn := s.eventHook
+	s.eventHookMu.RUnlock()
+	if fn != nil {
+		fn(ev)
+	}
 }
 
 // NewService constructs an automation domain service.

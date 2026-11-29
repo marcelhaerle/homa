@@ -1077,3 +1077,111 @@ export async function unignoreDiscoveryInboxItem(id: string): Promise<InboxItem>
   }
   return data;
 }
+
+// --- Outgoing Webhooks & Operational Dashboard ---
+
+export type Webhook = components["schemas"]["Webhook"];
+export type WebhookListResponse = components["schemas"]["WebhookListResponse"];
+export type CreateWebhookPayload = components["schemas"]["CreateWebhookBody"];
+export type UpdateWebhookPayload = components["schemas"]["UpdateWebhookBody"];
+export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
+export type WebhookDeliveryListResult = components["schemas"]["WebhookDeliveryListResult"];
+
+export type DashboardSummary = components["schemas"]["DashboardSummary"];
+export type EntityHealthCounts = components["schemas"]["EntityHealthCounts"];
+export type SubnetUtilizationSummary = components["schemas"]["SubnetUtilizationSummary"];
+export type DashboardDiscoverySummary = components["schemas"]["DashboardDiscoverySummary"];
+export type DashboardLastScan = components["schemas"]["DashboardLastScan"];
+export type DashboardAutomationSummary = components["schemas"]["DashboardAutomationSummary"];
+export type DashboardAutomationTarget = components["schemas"]["DashboardAutomationTarget"];
+
+export async function listWebhooks(): Promise<WebhookListResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/webhooks");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load outgoing webhooks"));
+  }
+  return {
+    ...data,
+    webhooks: data.webhooks ?? [],
+  };
+}
+
+export async function createWebhook(payload: CreateWebhookPayload): Promise<Webhook> {
+  const { data, error } = await apiClient.POST("/api/v1/webhooks", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create outgoing webhook"));
+  }
+  return data;
+}
+
+export async function updateWebhook(id: string, payload: UpdateWebhookPayload): Promise<Webhook> {
+  const { data, error } = await apiClient.PATCH("/api/v1/webhooks/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update outgoing webhook"));
+  }
+  return data;
+}
+
+export async function deleteWebhook(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/webhooks/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete outgoing webhook"));
+  }
+}
+
+export async function testWebhook(id: string): Promise<WebhookDelivery> {
+  const { data, error } = await apiClient.POST("/api/v1/webhooks/{id}/test", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to test-fire outgoing webhook"));
+  }
+  return data;
+}
+
+export async function listWebhookDeliveries(
+  id: string,
+  page = 1,
+  pageSize = 20,
+): Promise<WebhookDeliveryListResult> {
+  const { data, error } = await apiClient.GET("/api/v1/webhooks/{id}/deliveries", {
+    params: {
+      path: { id },
+      query: { page, page_size: pageSize },
+    },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load webhook delivery history"));
+  }
+  return {
+    ...data,
+    items: data.items ?? [],
+  };
+}
+
+export async function getDashboardSummary(): Promise<DashboardSummary> {
+  const { data, error } = await apiClient.GET("/api/v1/dashboard/summary");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load operational dashboard summary"));
+  }
+  return {
+    ...data,
+    subnets: data.subnets ?? [],
+    recent_jobs: data.recent_jobs ?? [],
+    automation: {
+      ...data.automation,
+      targets: data.automation.targets ?? [],
+    },
+    active_jobs: {
+      ...data.active_jobs,
+      active_runs: data.active_jobs.active_runs ?? [],
+    },
+  };
+}

@@ -22,6 +22,7 @@ import (
 	"homa/internal/jobs"
 	"homa/internal/secrets"
 	"homa/internal/system"
+	"homa/internal/webhooks"
 	"homa/web"
 )
 
@@ -47,6 +48,7 @@ func run() error {
 			Automation: automation.NewService(nil, secrets.NewVault(""), automation.DefaultRegistry(nil)),
 			Discovery:  discovery.NewService(nil, discovery.DefaultRegistry(nil)),
 			Jobs:       jobs.NewRunner(nil, jobs.Options{}),
+			Webhooks:   webhooks.NewService(nil, secrets.NewVault(""), webhooks.Options{}),
 		})
 		specBytes, err := srv.OpenAPIJSON()
 		if err != nil {
@@ -102,6 +104,12 @@ func run() error {
 	}
 	invSvc.SetDNSChangeHook(autoSvc.HandleDNSInventoryChange)
 	invSvc.SetProxyRouteChangeHook(autoSvc.HandleProxyInventoryChange)
+	webhookRepo := db.NewSQLiteWebhookRepository(conn)
+	webhookSvc := webhooks.NewService(webhookRepo, vault, webhooks.Options{})
+	webhookSvc.Start(ctx)
+	defer webhookSvc.Stop()
+	autoSvc.SetEventHook(webhookSvc.Emit)
+	discSvc.SetEventHook(webhookSvc.Emit)
 	if err := jobRunner.Start(ctx); err != nil {
 		return fmt.Errorf("start background job runner: %w", err)
 	}
@@ -114,6 +122,7 @@ func run() error {
 		Automation: autoSvc,
 		Discovery:  discSvc,
 		Jobs:       jobRunner,
+		Webhooks:   webhookSvc,
 		StaticFS:   distFS,
 	})
 

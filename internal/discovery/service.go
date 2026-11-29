@@ -18,6 +18,7 @@ import (
 	"homa/internal/db"
 	"homa/internal/inventory"
 	"homa/internal/jobs"
+	"homa/internal/webhooks"
 )
 
 // Actor identifies the authenticated user triggering a scan run.
@@ -158,6 +159,7 @@ type Service struct {
 
 	hooksMu        sync.RWMutex
 	onScanComplete []ScanCompleteHook
+	eventHook      func(webhooks.Event)
 
 	triageMu sync.Mutex
 }
@@ -207,6 +209,22 @@ func (s *Service) OnScanComplete(hook ScanCompleteHook) {
 	s.hooksMu.Lock()
 	defer s.hooksMu.Unlock()
 	s.onScanComplete = append(s.onScanComplete, hook)
+}
+
+// SetEventHook registers a non-blocking notification emitter for discovery lifecycle events.
+func (s *Service) SetEventHook(fn func(webhooks.Event)) {
+	s.hooksMu.Lock()
+	defer s.hooksMu.Unlock()
+	s.eventHook = fn
+}
+
+func (s *Service) emitWebhookEvent(ev webhooks.Event) {
+	s.hooksMu.RLock()
+	fn := s.eventHook
+	s.hooksMu.RUnlock()
+	if fn != nil {
+		fn(ev)
+	}
 }
 
 // ListProviders returns descriptors for all compiled-in Discovery Providers.
@@ -970,6 +988,24 @@ func (s *Service) runScanJob(ctx context.Context, rc *jobs.RunContext) (map[stri
 			"inbox_updated":    reconcileSummary.InboxUpdated,
 			"inbox_suppressed": reconcileSummary.InboxSuppressed,
 		})
+		if reconcileSummary.InboxCreated > 0 {
+			s.emitWebhookEvent(webhooks.Event{
+				Type:      webhooks.EventDiscoveryNewItems,
+				Title:     fmt.Sprintf("Discovery found %d new item(s) on %s", reconcileSummary.InboxCreated, profile.Name),
+				Message:   fmt.Sprintf("Scan profile %q staged %d new Discovery Inbox item(s) (%d live hosts, %d open ports).", profile.Name, reconcileSummary.InboxCreated, scanRec.LiveHosts, scanRec.OpenPorts),
+				Severity:  webhooks.SeverityWarning,
+				Timestamp: finishedAt,
+				Data: map[string]any{
+					"scan_run_id":   scanRec.ID,
+					"profile_id":    profile.ID,
+					"profile_name":  profile.Name,
+					"inbox_created": reconcileSummary.InboxCreated,
+					"inbox_updated": reconcileSummary.InboxUpdated,
+					"live_hosts":    scanRec.LiveHosts,
+					"open_ports":    scanRec.OpenPorts,
+				},
+			})
+		}
 	}
 
 	completedRec, err := s.repo.CompleteScanRun(ctx, scanRec)

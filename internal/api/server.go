@@ -19,6 +19,7 @@ import (
 	"homa/internal/inventory"
 	"homa/internal/jobs"
 	"homa/internal/system"
+	"homa/internal/webhooks"
 )
 
 // Dependencies bundles domain services and static assets required by Server.
@@ -29,6 +30,7 @@ type Dependencies struct {
 	Automation *automation.Service
 	Discovery  *discovery.Service
 	Jobs       *jobs.Runner
+	Webhooks   *webhooks.Service
 	StaticFS   fs.FS
 }
 
@@ -93,6 +95,8 @@ func NewServer(deps Dependencies) *Server {
 	registerAutomationRoutes(humaAPI, deps.Auth, deps.Automation)
 	registerDiscoveryRoutes(humaAPI, deps.Auth, deps.Discovery)
 	registerJobRoutes(router, humaAPI, deps.Auth, deps.Jobs)
+	registerWebhookRoutes(humaAPI, deps.Auth, deps.Webhooks)
+	registerDashboardRoutes(humaAPI, deps)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

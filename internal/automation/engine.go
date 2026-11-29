@@ -15,6 +15,7 @@ import (
 	"homa/internal/db"
 	"homa/internal/inventory"
 	"homa/internal/jobs"
+	"homa/internal/webhooks"
 )
 
 // Actor identifies the authenticated operator or system component initiating a Plan or Apply run.
@@ -379,6 +380,24 @@ func (s *Service) runPlanJob(ctx context.Context, rc *jobs.RunContext) (map[stri
 	} else {
 		_, _ = s.repo.UpdateTargetSyncStatus(ctx, target.ID, SyncStatusOK, &now, now)
 	}
+	if planResult.HasDrift {
+		s.emitAutomationEvent(
+			webhooks.EventAutomationDriftDetected,
+			webhooks.SeverityWarning,
+			fmt.Sprintf("Drift detected on %s", target.Name),
+			fmt.Sprintf("Plan %s detected external drift (%d drift(s); %d create(s), %d update(s), %d delete(s)) on %s.", persisted.ID, planResult.Summary.Drifts, planResult.Summary.Creates, planResult.Summary.Updates, planResult.Summary.Deletes, target.Name),
+			now,
+			target.ID, target.Name, target.ProviderType, persisted.ID, rc.Run().ID,
+			map[string]any{
+				"has_drift":   planResult.HasDrift,
+				"has_changes": planResult.HasChanges,
+				"creates":     planResult.Summary.Creates,
+				"updates":     planResult.Summary.Updates,
+				"deletes":     planResult.Summary.Deletes,
+				"drifts":      planResult.Summary.Drifts,
+			},
+		)
+	}
 
 	_ = rc.SetProgress(ctx, 3, 3)
 	_ = rc.Log(ctx, jobs.LogLevelInfo, formatPlanSummaryLog(persisted.ID, planResult), map[string]any{
@@ -413,21 +432,33 @@ func (s *Service) runApplyJob(ctx context.Context, rc *jobs.RunContext) (map[str
 
 	planRec, err := s.repo.GetPlanByID(ctx, planID)
 	if err != nil {
+		s.emitApplyFailure(targetID, rc.Run().TargetName, "", planID, rc.Run().ID, err)
 		return nil, fmt.Errorf("load plan %s: %w", planID, err)
 	}
 
 	target, provider, runtimeTarget, snapshot, err := s.prepareTargetExecution(ctx, targetID)
 	if err != nil {
+		s.emitApplyFailure(targetID, rc.Run().TargetName, planRec.ProviderType, planRec.ID, rc.Run().ID, err)
 		return nil, err
 	}
 
 	_ = rc.Log(ctx, jobs.LogLevelInfo, fmt.Sprintf("Re-verifying plan %s against desired and live remote state before apply...", planID), nil)
 	if staleReason, staleErr := s.verifyPlanFreshness(ctx, provider, runtimeTarget, snapshot, planRec); staleErr != nil {
+		s.emitApplyFailure(target.ID, target.Name, target.ProviderType, planRec.ID, rc.Run().ID, staleErr)
 		return nil, staleErr
 	} else if staleReason != "" {
 		now := time.Now().UTC()
 		_, _ = s.repo.CompletePlanApply(ctx, planRec.ID, PlanStatusStale, "", staleReason, nil, now)
 		_ = rc.Log(ctx, jobs.LogLevelWarn, "Blocked apply: "+staleReason, map[string]any{"plan_id": planRec.ID})
+		s.emitAutomationEvent(
+			webhooks.EventAutomationApplyFailed,
+			webhooks.SeverityError,
+			fmt.Sprintf("Apply blocked on %s (stale plan)", target.Name),
+			staleReason,
+			now,
+			target.ID, target.Name, target.ProviderType, planRec.ID, rc.Run().ID,
+			map[string]any{"error": staleReason},
+		)
 		return nil, fmt.Errorf("%w: %s", ErrPlanStale, staleReason)
 	}
 
@@ -471,6 +502,7 @@ func (s *Service) runAutoSyncJob(ctx context.Context, rc *jobs.RunContext) (map[
 
 	target, provider, runtimeTarget, snapshot, err := s.prepareTargetExecution(ctx, targetID)
 	if err != nil {
+		s.emitApplyFailure(targetID, rc.Run().TargetName, "", "", rc.Run().ID, err)
 		return nil, err
 	}
 	if !target.Enabled || !target.AutoSync {
@@ -480,23 +512,45 @@ func (s *Service) runAutoSyncJob(ctx context.Context, rc *jobs.RunContext) (map[
 
 	desired, err := provider.RenderDesiredState(ctx, runtimeTarget, snapshot)
 	if err != nil {
+		s.emitApplyFailure(target.ID, target.Name, target.ProviderType, "", rc.Run().ID, err)
 		return nil, fmt.Errorf("render desired state: %w", err)
 	}
 	remote, err := provider.InspectRemoteState(ctx, runtimeTarget)
 	if err != nil {
+		s.emitApplyFailure(target.ID, target.Name, target.ProviderType, "", rc.Run().ID, err)
 		return nil, fmt.Errorf("inspect remote state: %w", err)
 	}
 	planResult, err := provider.ComputePlan(ctx, runtimeTarget, desired, remote)
 	if err != nil {
+		s.emitApplyFailure(target.ID, target.Name, target.ProviderType, "", rc.Run().ID, err)
 		return nil, fmt.Errorf("compute plan: %w", err)
 	}
 
 	persisted, err := s.persistPlanSnapshot(ctx, target, rc.Run(), desired, planResult)
 	if err != nil {
+		s.emitApplyFailure(target.ID, target.Name, target.ProviderType, "", rc.Run().ID, err)
 		return nil, err
 	}
 
 	now := time.Now().UTC()
+	if planResult.HasDrift {
+		s.emitAutomationEvent(
+			webhooks.EventAutomationDriftDetected,
+			webhooks.SeverityWarning,
+			fmt.Sprintf("Drift detected on %s", target.Name),
+			fmt.Sprintf("Auto-Sync detected external drift (%d drift(s)) on %s.", planResult.Summary.Drifts, target.Name),
+			now,
+			target.ID, target.Name, target.ProviderType, persisted.ID, rc.Run().ID,
+			map[string]any{
+				"has_drift":   planResult.HasDrift,
+				"has_changes": planResult.HasChanges,
+				"creates":     planResult.Summary.Creates,
+				"updates":     planResult.Summary.Updates,
+				"deletes":     planResult.Summary.Deletes,
+				"drifts":      planResult.Summary.Drifts,
+			},
+		)
+	}
 	if !planResult.HasChanges {
 		_, _ = s.repo.UpdateTargetSyncStatus(ctx, target.ID, SyncStatusOK, &now, now)
 		_ = rc.Log(ctx, jobs.LogLevelInfo, "Auto-Sync complete: target is already in sync (0 changes).", map[string]any{
@@ -552,6 +606,19 @@ func (s *Service) applyAndFinalizePlan(
 	if applyErr != nil {
 		_, _ = s.repo.CompletePlanApply(ctx, planRec.ID, PlanStatusFailed, string(applyResultBytes), "", nil, now)
 		_, _ = s.repo.UpdateTargetSyncStatus(ctx, target.ID, SyncStatusError, nil, now)
+		s.emitAutomationEvent(
+			webhooks.EventAutomationApplyFailed,
+			webhooks.SeverityError,
+			fmt.Sprintf("Apply failed on %s", target.Name),
+			fmt.Sprintf("Apply of plan %s on %s failed: %s", planRec.ID, target.Name, applyErr.Error()),
+			now,
+			target.ID, target.Name, target.ProviderType, planRec.ID, rc.Run().ID,
+			map[string]any{
+				"applied": applyResult.Applied,
+				"failed":  applyResult.Failed,
+				"error":   applyErr.Error(),
+			},
+		)
 		return applyResult, applyErr
 	}
 
@@ -573,7 +640,67 @@ func (s *Service) applyAndFinalizePlan(
 	})
 	_, _ = s.repo.CompletePlanApply(ctx, planRec.ID, PlanStatusApplied, string(applyResultBytes), "", &now, now)
 	_, _ = s.repo.UpdateTargetSyncStatus(ctx, target.ID, SyncStatusOK, &now, now)
+	s.emitAutomationEvent(
+		webhooks.EventAutomationApplySucceeded,
+		webhooks.SeverityInfo,
+		fmt.Sprintf("Apply succeeded on %s", target.Name),
+		fmt.Sprintf("Applied %d resource change(s) to %s (plan %s).", applyResult.Applied, target.Name, planRec.ID),
+		now,
+		target.ID, target.Name, target.ProviderType, planRec.ID, rc.Run().ID,
+		map[string]any{
+			"applied": applyResult.Applied,
+			"creates": planResult.Summary.Creates,
+			"updates": planResult.Summary.Updates,
+			"deletes": planResult.Summary.Deletes,
+		},
+	)
 	return applyResult, nil
+}
+
+func (s *Service) emitAutomationEvent(
+	eventType, severity, title, message string,
+	ts time.Time,
+	targetID, targetName, providerType, planID, jobRunID string,
+	extra map[string]any,
+) {
+	data := map[string]any{
+		"target_id":   targetID,
+		"target_name": targetName,
+		"job_run_id":  jobRunID,
+	}
+	if providerType != "" {
+		data["provider_type"] = providerType
+	}
+	if planID != "" {
+		data["plan_id"] = planID
+	}
+	for k, v := range extra {
+		data[k] = v
+	}
+	s.emitWebhookEvent(webhooks.Event{
+		Type:      eventType,
+		Title:     title,
+		Message:   message,
+		Severity:  severity,
+		Timestamp: ts,
+		Data:      data,
+	})
+}
+
+func (s *Service) emitApplyFailure(targetID, targetName, providerType, planID, jobRunID string, err error) {
+	label := targetName
+	if label == "" {
+		label = targetID
+	}
+	s.emitAutomationEvent(
+		webhooks.EventAutomationApplyFailed,
+		webhooks.SeverityError,
+		fmt.Sprintf("Apply failed on %s", label),
+		fmt.Sprintf("Apply on %s failed: %s", label, err.Error()),
+		time.Now().UTC(),
+		targetID, label, providerType, planID, jobRunID,
+		map[string]any{"error": err.Error()},
+	)
 }
 
 func (s *Service) executeProviderApply(
