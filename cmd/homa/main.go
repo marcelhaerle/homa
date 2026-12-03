@@ -23,6 +23,7 @@ import (
 	"homa/internal/secrets"
 	"homa/internal/system"
 	"homa/internal/webhooks"
+	"homa/internal/wiki"
 	"homa/web"
 )
 
@@ -49,6 +50,7 @@ func run() error {
 			Discovery:  discovery.NewService(nil, discovery.DefaultRegistry(nil)),
 			Jobs:       jobs.NewRunner(nil, jobs.Options{}),
 			Webhooks:   webhooks.NewService(nil, secrets.NewVault(""), webhooks.Options{}),
+			Wiki:       wiki.NewService(nil),
 		})
 		specBytes, err := srv.OpenAPIJSON()
 		if err != nil {
@@ -106,6 +108,8 @@ func run() error {
 	invSvc.SetProxyRouteChangeHook(autoSvc.HandleProxyInventoryChange)
 	webhookRepo := db.NewSQLiteWebhookRepository(conn)
 	webhookSvc := webhooks.NewService(webhookRepo, vault, webhooks.Options{})
+	wikiRepo := db.NewSQLiteWikiRepository(conn)
+	wikiSvc := wiki.NewService(wikiRepo)
 	webhookSvc.Start(ctx)
 	defer webhookSvc.Stop()
 	autoSvc.SetEventHook(webhookSvc.Emit)
@@ -123,6 +127,7 @@ func run() error {
 		Discovery:  discSvc,
 		Jobs:       jobRunner,
 		Webhooks:   webhookSvc,
+		Wiki:       wikiSvc,
 		StaticFS:   distFS,
 	})
 

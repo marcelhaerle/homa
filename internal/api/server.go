@@ -20,6 +20,7 @@ import (
 	"homa/internal/jobs"
 	"homa/internal/system"
 	"homa/internal/webhooks"
+	"homa/internal/wiki"
 )
 
 // Dependencies bundles domain services and static assets required by Server.
@@ -31,6 +32,7 @@ type Dependencies struct {
 	Discovery  *discovery.Service
 	Jobs       *jobs.Runner
 	Webhooks   *webhooks.Service
+	Wiki       *wiki.Service
 	StaticFS   fs.FS
 }
 
@@ -96,6 +98,7 @@ func NewServer(deps Dependencies) *Server {
 	registerDiscoveryRoutes(humaAPI, deps.Auth, deps.Discovery)
 	registerJobRoutes(router, humaAPI, deps.Auth, deps.Jobs)
 	registerWebhookRoutes(humaAPI, deps.Auth, deps.Webhooks)
+	registerWikiRoutes(humaAPI, deps.Auth, deps.Wiki)
 	registerDashboardRoutes(humaAPI, deps)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.

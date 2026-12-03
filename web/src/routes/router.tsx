@@ -20,6 +20,7 @@ import { ServicesPage } from "@/routes/ServicesPage";
 import { SettingsPage } from "@/routes/SettingsPage";
 import { SetupPage } from "@/routes/SetupPage";
 import { SubnetDetailPage } from "@/routes/SubnetDetailPage";
+import { WikiPage } from "@/routes/WikiPage";
 import { allNavItems } from "@/routes/nav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -255,6 +256,22 @@ const inboxRoute = createRoute({
   component: DiscoveryInboxPage,
 });
 
+const wikiLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/wiki",
+  component: WikiPage,
+});
+
+const wikiIndexRoute = createRoute({
+  getParentRoute: () => wikiLayoutRoute,
+  path: "/",
+});
+
+const wikiSplatRoute = createRoute({
+  getParentRoute: () => wikiLayoutRoute,
+  path: "/$",
+});
+
 const childPlaceholderRoutes = allNavItems
   .filter(
     (item) =>
@@ -268,7 +285,8 @@ const childPlaceholderRoutes = allNavItems
       item.to !== "/targets" &&
       item.to !== "/jobs" &&
       item.to !== "/scans" &&
-      item.to !== "/inbox",
+      item.to !== "/inbox" &&
+      item.to !== "/wiki",
   )
   .map((item) =>
     createRoute({
@@ -296,6 +314,7 @@ const routeTree = rootRoute.addChildren([
   jobsRoute,
   scansRoute,
   inboxRoute,
+  wikiLayoutRoute.addChildren([wikiIndexRoute, wikiSplatRoute]),
   settingsRoute,
   ...childPlaceholderRoutes,
 ]);

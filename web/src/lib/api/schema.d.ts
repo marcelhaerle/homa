@@ -1388,6 +1388,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wiki/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Wiki Page
+         * @description Creates a new Wiki Page at root or under an optional parent Page.
+         */
+        post: operations["create-wiki-page"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/by-path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Wiki Page by Path
+         * @description Looks up a Wiki Page by its slash-delimited ancestor-slug Path.
+         */
+        get: operations["get-wiki-page-by-path"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recently updated Wiki Pages
+         * @description Returns the most recently updated Wiki Pages ordered by updated_at descending.
+         */
+        get: operations["list-recent-wiki-pages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Wiki Page tree
+         * @description Returns all Wiki Pages organized as a nested tree with siblings sorted alphabetically by title.
+         */
+        get: operations["get-wiki-tree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Wiki Page by ID
+         * @description Returns a Wiki Page including its Path, breadcrumbs, child count, and last editor.
+         */
+        get: operations["get-wiki-page"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Wiki Page
+         * @description Permanently deletes a Wiki Page and re-parents its direct children up one level in a single transaction. Rejects with 409 if any re-parented child's slug collides with an existing sibling.
+         */
+        delete: operations["delete-wiki-page"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Wiki Page
+         * @description Updates a Wiki Page's title, slug, Markdown body, and/or parent Page.
+         */
+        patch: operations["update-wiki-page"];
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Wiki Page
+         * @description Moves a Wiki Page under another Page or to the root. Rejects cyclic moves.
+         */
+        post: operations["move-wiki-page"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1899,6 +2027,22 @@ export interface components {
             timeout_seconds?: number;
             /** @description Destination HTTP or HTTPS endpoint URL */
             url: string;
+        };
+        CreateWikiPageBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateWikiPageBody.json
+             */
+            readonly $schema?: string;
+            /** @description Markdown body content */
+            body?: string;
+            /** @description Optional parent Page ID */
+            parent_page_id?: string;
+            /** @description Optional URL slug (auto-generated from title when omitted) */
+            slug?: string;
+            /** @description Page title */
+            title: string;
         };
         CreatedAPIToken: {
             /**
@@ -3162,6 +3306,16 @@ export interface components {
             /** @description Merged or created Service ID */
             service_id?: string;
         };
+        MoveWikiPageBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/MoveWikiPageBody.json
+             */
+            readonly $schema?: string;
+            /** @description Target parent Page ID, or empty string / null to move to root */
+            parent_page_id?: string;
+        };
         NextAvailableIP: {
             /**
              * Format: uri
@@ -3446,6 +3600,101 @@ export interface components {
             /** @description Relative URL to initiate OIDC authorization-code login */
             login_url?: string;
         };
+        Page: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Page.json
+             */
+            readonly $schema?: string;
+            /** @description Markdown body content */
+            body: string;
+            /** @description Ordered ancestor chain ending with this Page */
+            breadcrumbs: components["schemas"]["PageBreadcrumb"][] | null;
+            /**
+             * Format: int64
+             * @description Number of direct child Pages
+             */
+            child_count: number;
+            /**
+             * Format: date-time
+             * @description UTC creation timestamp
+             */
+            created_at: string;
+            /** @description Unique Page identifier */
+            id: string;
+            /** @description User who last edited this Page */
+            last_edited_by?: components["schemas"]["PageEditor"];
+            /** @description Optional parent Page ID */
+            parent_page_id?: string;
+            /** @description Full slash-delimited Path from root to this Page */
+            path: string;
+            /** @description URL slug unique among siblings */
+            slug: string;
+            /** @description Page title */
+            title: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        PageBreadcrumb: {
+            /** @description Page ID */
+            id: string;
+            /** @description Full slash-delimited Path to this Page */
+            path: string;
+            /** @description Page slug segment */
+            slug: string;
+            /** @description Page title */
+            title: string;
+        };
+        PageEditor: {
+            /** @description User display name */
+            display_name: string;
+            /** @description User email address */
+            email: string;
+            /** @description User ID */
+            id: string;
+        };
+        PageSummary: {
+            /** @description Unique Page identifier */
+            id: string;
+            /** @description User who last edited this Page */
+            last_edited_by?: components["schemas"]["PageEditor"];
+            /** @description Optional parent Page ID */
+            parent_page_id?: string;
+            /** @description Full slash-delimited Path */
+            path: string;
+            /** @description URL slug */
+            slug: string;
+            /** @description Page title */
+            title: string;
+            /**
+             * Format: date-time
+             * @description UTC last-updated timestamp
+             */
+            updated_at: string;
+        };
+        PageTreeItem: {
+            /**
+             * Format: int64
+             * @description Number of direct child Pages
+             */
+            child_count: number;
+            /** @description Direct child Pages sorted alphabetically by title */
+            children: components["schemas"]["PageTreeItem"][] | null;
+            /** @description Unique Page identifier */
+            id: string;
+            /** @description Optional parent Page ID */
+            parent_page_id?: string;
+            /** @description Full slash-delimited Path */
+            path: string;
+            /** @description URL slug */
+            slug: string;
+            /** @description Page title */
+            title: string;
+        };
         Plan: {
             /**
              * Format: uri
@@ -3677,6 +3926,16 @@ export interface components {
             vault_configured: boolean;
             /** @description Actionable guidance when the secrets vault is not ready */
             vault_error?: string;
+        };
+        RecentWikiPagesResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RecentWikiPagesResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Most recently updated Wiki Pages */
+            pages: components["schemas"]["PageSummary"][] | null;
         };
         ResourceChange: {
             action: string;
@@ -4950,6 +5209,22 @@ export interface components {
             /** @description Updated destination URL */
             url?: string;
         };
+        UpdateWikiPageBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateWikiPageBody.json
+             */
+            readonly $schema?: string;
+            /** @description Updated Markdown body content */
+            body?: string;
+            /** @description Updated parent Page ID, or empty string to move to root */
+            parent_page_id?: string;
+            /** @description Updated URL slug */
+            slug?: string;
+            /** @description Updated Page title */
+            title?: string;
+        };
         User: {
             /** @description Authentication provider (local, oidc, forward_auth) */
             auth_source: string;
@@ -5126,6 +5401,16 @@ export interface components {
             vault_error?: string;
             /** @description Configured outgoing webhook subscriptions */
             webhooks: components["schemas"]["Webhook"][] | null;
+        };
+        WikiTreeResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/WikiTreeResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Top-level Wiki Pages with recursively nested children */
+            roots: components["schemas"]["PageTreeItem"][] | null;
         };
     };
     responses: never;
@@ -8445,6 +8730,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebhookDelivery"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-wiki-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWikiPageBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-wiki-page-by-path": {
+        parameters: {
+            query: {
+                /** @description Slash-delimited Wiki Page Path (e.g. network/vlans/iot) */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-recent-wiki-pages": {
+        parameters: {
+            query?: {
+                /** @description Maximum number of recent pages to return */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentWikiPagesResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-wiki-tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiTreeResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-wiki-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Wiki Page ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-wiki-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Wiki Page ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-wiki-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Wiki Page ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWikiPageBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "move-wiki-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Wiki Page ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveWikiPageBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
                 };
             };
             /** @description Error */

@@ -42,6 +42,9 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/dns/")) {
     return "DNS Zone Detail";
   }
+  if (pathname === "/wiki" || pathname.startsWith("/wiki/")) {
+    return "Wiki";
+  }
   return allNavItems.find((item) => item.to === pathname)?.label ?? "Overview";
 }
 

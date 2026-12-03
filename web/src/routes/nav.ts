@@ -2,6 +2,7 @@ import {
   Activity,
   AppWindow,
   ArrowLeftRight,
+  BookText,
   Globe,
   Inbox,
   LayoutDashboard,
@@ -69,6 +70,17 @@ export const navGroups: NavGroup[] = [
         to: "/proxy-routes",
         description: "Reverse proxy hostnames and upstreams deployed to Caddy.",
         icon: ArrowLeftRight,
+      },
+    ],
+  },
+  {
+    heading: "Documentation",
+    items: [
+      {
+        label: "Wiki",
+        to: "/wiki",
+        description: "Long-form homelab documentation organized as a page tree.",
+        icon: BookText,
       },
     ],
   },

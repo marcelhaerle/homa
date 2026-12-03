@@ -1,0 +1,557 @@
+import { Button } from "@/components/ui/button";
+import { MarkdownView } from "@/components/ui/markdown";
+import { Modal } from "@/components/ui/modal";
+import { WikiPageForm, type WikiPageFormValues } from "@/components/wiki/WikiPageForm";
+import { WikiTreeSidebar } from "@/components/wiki/WikiTreeSidebar";
+import {
+  type WikiPage as WikiPageData,
+  type WikiPageTreeItem,
+  createWikiPage,
+  deleteWikiPage,
+  getWikiPageByPath,
+  getWikiTree,
+  listRecentWikiPages,
+  updateWikiPage,
+} from "@/lib/api/client";
+import { formatUTCTimestamp } from "@/lib/inventory";
+import { findWikiNodeByPath, parseWikiSplat } from "@/lib/wiki";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { ChevronRight, Clock, FilePlus, Pencil, Plus, Trash2, User } from "lucide-react";
+import { Fragment, useState } from "react";
+
+function LandingTreeList({ items, depth = 0 }: { items: WikiPageTreeItem[]; depth?: number }) {
+  return (
+    <ul className="space-y-1">
+      {items.map((item) => (
+        <li key={item.id}>
+          <div
+            className="flex items-center justify-between gap-3 py-1.5 hover:bg-elevated/60"
+            style={{ paddingLeft: `${8 + depth * 18}px`, paddingRight: "8px" }}
+          >
+            <Link
+              to={`/wiki/${item.path}`}
+              className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink hover:text-accent"
+            >
+              {item.title}
+            </Link>
+            <span className="shrink-0 font-mono text-[11px] text-ink-subtle">/{item.path}</span>
+          </div>
+          {item.children && item.children.length > 0 && (
+            <LandingTreeList items={item.children} depth={depth + 1} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function WikiLandingView({
+  tree,
+  treeLoading,
+}: {
+  tree: WikiPageTreeItem[];
+  treeLoading: boolean;
+}) {
+  const recentQuery = useQuery({
+    queryKey: ["wiki", "recent"],
+    queryFn: () => listRecentWikiPages(15),
+  });
+
+  const recentPages = recentQuery.data ?? [];
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-4">
+        <div className="space-y-1">
+          <h1 className="text-lg font-semibold tracking-tight text-ink">Wiki</h1>
+          <p className="text-[13px] text-ink-muted">
+            Long-form homelab documentation organized as a navigable page tree.
+          </p>
+        </div>
+        {tree.length > 0 && (
+          <Link to="/wiki/-/new">
+            <Button variant="primary" size="sm" className="gap-1.5">
+              <Plus size={16} strokeWidth={1.5} />
+              New Page
+            </Button>
+          </Link>
+        )}
+      </div>
+
+      {!treeLoading && tree.length === 0 ? (
+        <section className="max-w-xl space-y-3 bg-surface p-6">
+          <h2 className="text-[15px] font-semibold text-ink">No wiki pages yet</h2>
+          <p className="text-[13px] leading-relaxed text-ink-muted">
+            Start documenting your homelab architecture, runbooks, VLANs, and backup procedures.
+          </p>
+          <div>
+            <Link to="/wiki/-/new">
+              <Button variant="primary" size="sm" className="gap-1.5">
+                <Plus size={15} strokeWidth={1.5} />
+                Create your first page
+              </Button>
+            </Link>
+          </div>
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 gap-8 xl:grid-cols-2">
+          <section className="space-y-3">
+            <h2 className="text-[12px] font-medium uppercase tracking-wider text-ink-subtle">
+              Recently updated
+            </h2>
+            {recentQuery.isLoading ? (
+              <div className="space-y-2">
+                <div className="h-11 w-full animate-pulse bg-surface" />
+                <div className="h-11 w-full animate-pulse bg-surface" />
+              </div>
+            ) : recentPages.length === 0 ? (
+              <p className="text-[13px] text-ink-subtle">No recently updated pages.</p>
+            ) : (
+              <ul className="divide-y divide-hairline bg-surface">
+                {recentPages.map((page) => (
+                  <li key={page.id}>
+                    <Link
+                      to={`/wiki/${page.path}`}
+                      className="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-100 hover:bg-elevated"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="truncate text-[13px] font-medium text-ink">
+                          {page.title}
+                        </div>
+                        <div className="truncate font-mono text-[11px] text-ink-subtle">
+                          /{page.path}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right text-[11px] text-ink-subtle tabular-nums">
+                        <div>{formatUTCTimestamp(page.updated_at)}</div>
+                        {page.last_edited_by && (
+                          <div>{page.last_edited_by.display_name || page.last_edited_by.email}</div>
+                        )}
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-[12px] font-medium uppercase tracking-wider text-ink-subtle">
+              Page Tree
+            </h2>
+            {treeLoading ? (
+              <div className="space-y-2">
+                <div className="h-9 w-full animate-pulse bg-surface" />
+                <div className="h-9 w-4/5 animate-pulse bg-surface" />
+              </div>
+            ) : (
+              <div className="bg-surface p-2">
+                <LandingTreeList items={tree} />
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WikiPageNotFound({
+  pagePath,
+  tree,
+}: {
+  pagePath: string;
+  tree: WikiPageTreeItem[];
+}) {
+  const navigate = useNavigate();
+
+  const handleCreateThisPage = () => {
+    const segments = pagePath.split("/").filter(Boolean);
+    const slug = segments[segments.length - 1] ?? "";
+    const parentPath = segments.slice(0, -1).join("/");
+    const parentNode = parentPath ? findWikiNodeByPath(tree, parentPath) : null;
+
+    const params = new URLSearchParams();
+    if (parentNode) {
+      params.set("parent", parentNode.id);
+    }
+    if (slug && slug !== "-") {
+      params.set("slug", slug);
+    }
+    const qs = params.toString();
+    void navigate({ to: qs ? `/wiki/-/new?${qs}` : "/wiki/-/new" });
+  };
+
+  return (
+    <section className="max-w-xl space-y-4 bg-surface p-6">
+      <div className="space-y-1">
+        <h1 className="text-lg font-semibold tracking-tight text-ink">Page not found</h1>
+        <p className="font-mono text-[12px] text-ink-subtle">/wiki/{pagePath}</p>
+      </div>
+      <p className="text-[13px] leading-relaxed text-ink-muted">
+        No Wiki Page exists at this path yet. You can create it now or pick another page from the
+        tree.
+      </p>
+      <div className="flex items-center gap-2">
+        <Button variant="primary" size="sm" onClick={handleCreateThisPage} className="gap-1.5">
+          <FilePlus size={15} strokeWidth={1.5} />
+          Create this page
+        </Button>
+        <Link to="/wiki">
+          <Button variant="secondary" size="sm">
+            Back to Wiki
+          </Button>
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function WikiPageView({
+  page,
+  onRequestDelete,
+}: {
+  page: WikiPageData;
+  onRequestDelete: () => void;
+}) {
+  const crumbs = page.breadcrumbs ?? [];
+  const editorLabel =
+    page.last_edited_by?.display_name || page.last_edited_by?.email || "Unknown user";
+
+  return (
+    <article className="space-y-6">
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[12px]">
+        <Link to="/wiki" className="text-ink-subtle hover:text-ink">
+          Wiki
+        </Link>
+        {crumbs.map((crumb, index) => {
+          const isLast = index === crumbs.length - 1;
+          return (
+            <Fragment key={crumb.id}>
+              <ChevronRight size={13} strokeWidth={1.5} className="text-ink-subtle" />
+              {isLast ? (
+                <span aria-current="page" className="font-medium text-ink">
+                  {crumb.title}
+                </span>
+              ) : (
+                <Link to={`/wiki/${crumb.path}`} className="text-ink-subtle hover:text-ink">
+                  {crumb.title}
+                </Link>
+              )}
+            </Fragment>
+          );
+        })}
+      </nav>
+
+      <header className="space-y-3 border-b border-hairline pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-xl font-semibold tracking-tight text-ink">{page.title}</h1>
+            <div className="font-mono text-[12px] text-ink-subtle">/wiki/{page.path}</div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to={`/wiki/${page.path}/-/edit`}>
+              <Button variant="primary" size="sm" className="gap-1.5">
+                <Pencil size={14} strokeWidth={1.5} />
+                Edit
+              </Button>
+            </Link>
+            <Link to={`/wiki/-/new?parent=${encodeURIComponent(page.id)}`}>
+              <Button variant="secondary" size="sm" className="gap-1.5">
+                <Plus size={14} strokeWidth={1.5} />
+                Add Child
+              </Button>
+            </Link>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onRequestDelete}
+              className="gap-1.5 text-ink-muted hover:text-status-err"
+            >
+              <Trash2 size={14} strokeWidth={1.5} />
+              Delete
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-ink-subtle tabular-nums">
+          <span className="inline-flex items-center gap-1.5">
+            <Clock size={13} strokeWidth={1.5} />
+            Created {formatUTCTimestamp(page.created_at)}
+          </span>
+          <span>Updated {formatUTCTimestamp(page.updated_at)}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <User size={13} strokeWidth={1.5} />
+            Last edited by {editorLabel}
+          </span>
+        </div>
+      </header>
+
+      {page.body.trim() ? (
+        <MarkdownView content={page.body} />
+      ) : (
+        <p className="text-[13px] italic text-ink-subtle">
+          This page has no content yet. Click Edit to start writing.
+        </p>
+      )}
+    </article>
+  );
+}
+
+export function WikiPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const location = useRouterState({ select: (state) => state.location });
+
+  const rawSplat = location.pathname.replace(/^\/wiki\/?/, "");
+  const route = parseWikiSplat(rawSplat);
+
+  const searchParams = new URLSearchParams(location.searchStr ?? "");
+  const initialParentId = searchParams.get("parent") ?? "";
+  const initialSlug = searchParams.get("slug") ?? "";
+
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [formErrorState, setFormErrorState] = useState<{ path: string; message: string } | null>(
+    null,
+  );
+  const formError =
+    formErrorState && formErrorState.path === location.pathname ? formErrorState.message : null;
+  const setFormError = (message: string | null) => {
+    setFormErrorState(message ? { path: location.pathname, message } : null);
+  };
+
+  const treeQuery = useQuery({
+    queryKey: ["wiki", "tree"],
+    queryFn: getWikiTree,
+  });
+  const tree = treeQuery.data ?? [];
+
+  const activePagePath = route.kind === "view" || route.kind === "edit" ? route.pagePath : "";
+
+  const pageQuery = useQuery({
+    queryKey: ["wiki", "page", "by-path", activePagePath],
+    queryFn: () => getWikiPageByPath(activePagePath),
+    enabled: Boolean(activePagePath),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (values: WikiPageFormValues) =>
+      createWikiPage({
+        title: values.title,
+        slug: values.slug || undefined,
+        body: values.body,
+        parent_page_id: values.parentPageId || undefined,
+      }),
+    onSuccess: async (created) => {
+      setFormError(null);
+      await queryClient.invalidateQueries({ queryKey: ["wiki"] });
+      await navigate({ to: `/wiki/${created.path}` });
+    },
+    onError: (err) => {
+      setFormError(err instanceof Error ? err.message : "Failed to create page");
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, values }: { id: string; values: WikiPageFormValues }) =>
+      updateWikiPage(id, {
+        title: values.title,
+        slug: values.slug,
+        body: values.body,
+        parent_page_id: values.parentPageId,
+      }),
+    onSuccess: async (updated) => {
+      setFormError(null);
+      await queryClient.invalidateQueries({ queryKey: ["wiki"] });
+      await navigate({ to: `/wiki/${updated.path}` });
+    },
+    onError: (err) => {
+      setFormError(err instanceof Error ? err.message : "Failed to save changes");
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteWikiPage(id),
+    onSuccess: async () => {
+      const currentPage = pageQuery.data;
+      const crumbs = currentPage?.breadcrumbs ?? [];
+      const parentPath = crumbs.length >= 2 ? crumbs[crumbs.length - 2]?.path : "";
+      setDeleteModalOpen(false);
+      setDeleteError(null);
+      await queryClient.invalidateQueries({ queryKey: ["wiki"] });
+      await navigate({ to: parentPath ? `/wiki/${parentPath}` : "/wiki" });
+    },
+    onError: (err) => {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete page");
+    },
+  });
+
+  const currentPage = pageQuery.data;
+  const childCount = currentPage?.child_count ?? 0;
+
+  return (
+    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <WikiTreeSidebar
+        roots={tree}
+        isLoading={treeQuery.isLoading}
+        activePath={activePagePath || undefined}
+      />
+
+      <div className="min-w-0 flex-1">
+        {route.kind === "landing" && (
+          <WikiLandingView tree={tree} treeLoading={treeQuery.isLoading} />
+        )}
+
+        {route.kind === "new" && (
+          <WikiPageForm
+            key={`new:${initialParentId}:${initialSlug}`}
+            mode="create"
+            initialValues={{
+              title: "",
+              slug: initialSlug,
+              body: "",
+              parentPageId: initialParentId,
+            }}
+            tree={tree}
+            submitting={createMutation.isPending}
+            errorMessage={formError}
+            onSubmit={(values) => {
+              setFormError(null);
+              createMutation.mutate(values);
+            }}
+            onCancel={() => {
+              setFormError(null);
+              void navigate({ to: "/wiki" });
+            }}
+          />
+        )}
+
+        {route.kind === "view" &&
+          (pageQuery.isLoading ? (
+            <div className="space-y-4">
+              <div className="h-5 w-48 animate-pulse bg-surface" />
+              <div className="h-8 w-80 animate-pulse bg-surface" />
+              <div className="h-48 w-full max-w-3xl animate-pulse bg-surface" />
+            </div>
+          ) : pageQuery.isError ? (
+            <div
+              role="alert"
+              className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err"
+            >
+              {pageQuery.error instanceof Error
+                ? pageQuery.error.message
+                : "Failed to load wiki page."}
+            </div>
+          ) : !currentPage ? (
+            <WikiPageNotFound pagePath={route.pagePath} tree={tree} />
+          ) : (
+            <WikiPageView
+              page={currentPage}
+              onRequestDelete={() => {
+                setDeleteError(null);
+                setDeleteModalOpen(true);
+              }}
+            />
+          ))}
+
+        {route.kind === "edit" &&
+          (pageQuery.isLoading ? (
+            <div className="space-y-4">
+              <div className="h-8 w-64 animate-pulse bg-surface" />
+              <div className="h-64 w-full max-w-3xl animate-pulse bg-surface" />
+            </div>
+          ) : pageQuery.isError ? (
+            <div
+              role="alert"
+              className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err"
+            >
+              {pageQuery.error instanceof Error
+                ? pageQuery.error.message
+                : "Failed to load wiki page."}
+            </div>
+          ) : !currentPage ? (
+            <WikiPageNotFound pagePath={route.pagePath} tree={tree} />
+          ) : (
+            <WikiPageForm
+              key={`edit:${currentPage.id}:${currentPage.updated_at}`}
+              mode="edit"
+              initialValues={{
+                title: currentPage.title,
+                slug: currentPage.slug,
+                body: currentPage.body,
+                parentPageId: currentPage.parent_page_id ?? "",
+              }}
+              tree={tree}
+              editingPageId={currentPage.id}
+              submitting={updateMutation.isPending}
+              errorMessage={formError}
+              onSubmit={(values) => {
+                setFormError(null);
+                updateMutation.mutate({ id: currentPage.id, values });
+              }}
+              onCancel={() => {
+                setFormError(null);
+                void navigate({ to: `/wiki/${currentPage.path}` });
+              }}
+            />
+          ))}
+      </div>
+
+      <Modal
+        open={deleteModalOpen && Boolean(currentPage)}
+        title={currentPage ? `Delete "${currentPage.title}"?` : "Delete page?"}
+        description="This action permanently deletes the page and cannot be undone."
+        onClose={() => {
+          setDeleteModalOpen(false);
+          setDeleteError(null);
+        }}
+      >
+        <div className="space-y-4">
+          <p className="text-[13px] text-ink">
+            {childCount} child {childCount === 1 ? "page" : "pages"} will move up
+            {currentPage?.parent_page_id ? " to the parent page." : " to the root level."}
+          </p>
+
+          {deleteError && (
+            <div
+              role="alert"
+              className="border-l-2 border-status-err bg-surface px-3 py-2 text-[13px] text-status-err"
+            >
+              {deleteError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setDeleteModalOpen(false);
+                setDeleteError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (currentPage) {
+                  deleteMutation.mutate(currentPage.id);
+                }
+              }}
+            >
+              {deleteMutation.isPending ? "Deleting..." : "Delete Page"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

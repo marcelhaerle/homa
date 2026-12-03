@@ -118,6 +118,14 @@ export type AutomationPlan = components["schemas"]["Plan"];
 export type AutomationPlanListResult = components["schemas"]["PlanListResult"];
 export type PlanResult = components["schemas"]["PlanResult"];
 export type PlanSummary = components["schemas"]["PlanSummary"];
+export type WikiPage = components["schemas"]["Page"];
+export type WikiPageBreadcrumb = components["schemas"]["PageBreadcrumb"];
+export type WikiPageEditor = components["schemas"]["PageEditor"];
+export type WikiPageSummary = components["schemas"]["PageSummary"];
+export type WikiPageTreeItem = components["schemas"]["PageTreeItem"];
+export type CreateWikiPagePayload = Omit<components["schemas"]["CreateWikiPageBody"], "$schema">;
+export type UpdateWikiPagePayload = Omit<components["schemas"]["UpdateWikiPageBody"], "$schema">;
+export type MoveWikiPagePayload = Omit<components["schemas"]["MoveWikiPageBody"], "$schema">;
 export type ResourceChange = components["schemas"]["ResourceChange"];
 export type ApplyResult = components["schemas"]["ApplyResult"];
 export type ListAutomationPlansQuery = NonNullable<
@@ -1223,4 +1231,103 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
       active_runs: data.active_jobs.active_runs ?? [],
     },
   };
+}
+
+function normalizeWikiTreeItems(items: WikiPageTreeItem[] | null | undefined): WikiPageTreeItem[] {
+  return (items ?? []).map((item) => ({
+    ...item,
+    children: normalizeWikiTreeItems(item.children),
+  }));
+}
+
+function normalizeWikiPage(page: WikiPage): WikiPage {
+  return {
+    ...page,
+    breadcrumbs: page.breadcrumbs ?? [],
+  };
+}
+
+export async function getWikiTree(): Promise<WikiPageTreeItem[]> {
+  const { data, error } = await apiClient.GET("/api/v1/wiki/pages/tree");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load wiki page tree"));
+  }
+  return normalizeWikiTreeItems(data.roots);
+}
+
+export async function listRecentWikiPages(limit = 10): Promise<WikiPageSummary[]> {
+  const { data, error } = await apiClient.GET("/api/v1/wiki/pages/recent", {
+    params: { query: { limit } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load recently updated wiki pages"));
+  }
+  return data.pages ?? [];
+}
+
+export async function getWikiPageByPath(pagePath: string): Promise<WikiPage | null> {
+  const { data, error, response } = await apiClient.GET("/api/v1/wiki/pages/by-path", {
+    params: { query: { path: pagePath } },
+  });
+  if (response?.status === 404) {
+    return null;
+  }
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load wiki page"));
+  }
+  return normalizeWikiPage(data);
+}
+
+export async function getWikiPageById(id: string): Promise<WikiPage> {
+  const { data, error } = await apiClient.GET("/api/v1/wiki/pages/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load wiki page"));
+  }
+  return normalizeWikiPage(data);
+}
+
+export async function createWikiPage(payload: CreateWikiPagePayload): Promise<WikiPage> {
+  const { data, error } = await apiClient.POST("/api/v1/wiki/pages", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create wiki page"));
+  }
+  return normalizeWikiPage(data);
+}
+
+export async function updateWikiPage(
+  id: string,
+  payload: UpdateWikiPagePayload,
+): Promise<WikiPage> {
+  const { data, error } = await apiClient.PATCH("/api/v1/wiki/pages/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update wiki page"));
+  }
+  return normalizeWikiPage(data);
+}
+
+export async function moveWikiPage(id: string, payload: MoveWikiPagePayload): Promise<WikiPage> {
+  const { data, error } = await apiClient.POST("/api/v1/wiki/pages/{id}/move", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to move wiki page"));
+  }
+  return normalizeWikiPage(data);
+}
+
+export async function deleteWikiPage(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/wiki/pages/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete wiki page"));
+  }
 }

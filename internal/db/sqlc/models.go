@@ -455,3 +455,14 @@ type WebhookDelivery struct {
 	CompletedAt   sql.NullString `json:"completed_at"`
 	CreatedAt     string         `json:"created_at"`
 }
+
+type WikiPage struct {
+	ID           string         `json:"id"`
+	Title        string         `json:"title"`
+	Slug         string         `json:"slug"`
+	Body         string         `json:"body"`
+	ParentPageID sql.NullString `json:"parent_page_id"`
+	LastEditedBy sql.NullString `json:"last_edited_by"`
+	CreatedAt    string         `json:"created_at"`
+	UpdatedAt    string         `json:"updated_at"`
+}

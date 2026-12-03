@@ -513,6 +513,18 @@ export const handlers = [
       tags: [],
     });
   }),
+  http.get("/api/v1/wiki/pages/tree", () => {
+    return HttpResponse.json({ roots: [] });
+  }),
+  http.get("/api/v1/wiki/pages/recent", () => {
+    return HttpResponse.json({ pages: [] });
+  }),
+  http.get("/api/v1/wiki/pages/by-path", () => {
+    return HttpResponse.json(
+      { status: 404, title: "Not Found", detail: "wiki page not found" },
+      { status: 404 },
+    );
+  }),
 ];
 
 export const server = setupServer(...handlers);

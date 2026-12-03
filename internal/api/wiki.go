@@ -1,0 +1,253 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"homa/internal/auth"
+	"homa/internal/wiki"
+)
+
+// WikiTreeResponse wraps the root Wiki Pages and their nested descendants.
+type WikiTreeResponse struct {
+	Roots []wiki.PageTreeItem `json:"roots" doc:"Top-level Wiki Pages with recursively nested children"`
+}
+
+type wikiTreeOutput struct {
+	Body WikiTreeResponse
+}
+
+// RecentWikiPagesResponse wraps the most recently updated Wiki Pages.
+type RecentWikiPagesResponse struct {
+	Pages []wiki.PageSummary `json:"pages" doc:"Most recently updated Wiki Pages"`
+}
+
+type recentWikiPagesInput struct {
+	Limit int `query:"limit" default:"10" minimum:"1" maximum:"50" doc:"Maximum number of recent pages to return"`
+}
+
+type recentWikiPagesOutput struct {
+	Body RecentWikiPagesResponse
+}
+
+type wikiPageByPathInput struct {
+	Path string `query:"path" required:"true" minLength:"1" doc:"Slash-delimited Wiki Page Path (e.g. network/vlans/iot)"`
+}
+
+type createWikiPageBody struct {
+	Title        string  `json:"title" required:"true" minLength:"1" maxLength:"200" doc:"Page title"`
+	Slug         string  `json:"slug,omitempty" maxLength:"120" doc:"Optional URL slug (auto-generated from title when omitted)"`
+	Body         string  `json:"body,omitempty" doc:"Markdown body content"`
+	ParentPageID *string `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
+}
+
+type createWikiPageRequest struct {
+	Body createWikiPageBody
+}
+
+type updateWikiPageBody struct {
+	Title        *string `json:"title,omitempty" minLength:"1" maxLength:"200" doc:"Updated Page title"`
+	Slug         *string `json:"slug,omitempty" minLength:"1" maxLength:"120" doc:"Updated URL slug"`
+	Body         *string `json:"body,omitempty" doc:"Updated Markdown body content"`
+	ParentPageID *string `json:"parent_page_id,omitempty" doc:"Updated parent Page ID, or empty string to move to root"`
+}
+
+type updateWikiPageRequest struct {
+	ID   string `path:"id" doc:"Wiki Page ID"`
+	Body updateWikiPageBody
+}
+
+type moveWikiPageBody struct {
+	ParentPageID *string `json:"parent_page_id,omitempty" doc:"Target parent Page ID, or empty string / null to move to root"`
+}
+
+type moveWikiPageRequest struct {
+	ID   string `path:"id" doc:"Wiki Page ID"`
+	Body moveWikiPageBody
+}
+
+type wikiPageIDInput struct {
+	ID string `path:"id" doc:"Wiki Page ID"`
+}
+
+type wikiPageOutput struct {
+	Body wiki.Page
+}
+
+func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.Service) {
+	if wikiSvc == nil {
+		return
+	}
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-wiki-tree",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/pages/tree",
+		Summary:     "Get Wiki Page tree",
+		Description: "Returns all Wiki Pages organized as a nested tree with siblings sorted alphabetically by title.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, _ *struct{}) (*wikiTreeOutput, error) {
+		roots, err := wikiSvc.GetTree(ctx)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiTreeOutput{Body: WikiTreeResponse{Roots: roots}}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "list-recent-wiki-pages",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/pages/recent",
+		Summary:     "List recently updated Wiki Pages",
+		Description: "Returns the most recently updated Wiki Pages ordered by updated_at descending.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *recentWikiPagesInput) (*recentWikiPagesOutput, error) {
+		pages, err := wikiSvc.ListRecent(ctx, input.Limit)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &recentWikiPagesOutput{Body: RecentWikiPagesResponse{Pages: pages}}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-wiki-page-by-path",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/pages/by-path",
+		Summary:     "Get Wiki Page by Path",
+		Description: "Looks up a Wiki Page by its slash-delimited ancestor-slug Path.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *wikiPageByPathInput) (*wikiPageOutput, error) {
+		page, err := wikiSvc.GetPageByPath(ctx, input.Path)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiPageOutput{Body: page}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID:   "create-wiki-page",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/wiki/pages",
+		Summary:       "Create Wiki Page",
+		Description:   "Creates a new Wiki Page at root or under an optional parent Page.",
+		Tags:          []string{"Wiki"},
+		DefaultStatus: http.StatusCreated,
+		Security:      protectedSecurity(auth.ScopeWrite),
+		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *createWikiPageRequest) (*wikiPageOutput, error) {
+		page, err := wikiSvc.CreatePage(ctx, wiki.CreatePageInput{
+			Title:        input.Body.Title,
+			Slug:         input.Body.Slug,
+			Body:         input.Body.Body,
+			ParentPageID: input.Body.ParentPageID,
+			EditorUserID: editorUserID(ctx),
+		})
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiPageOutput{Body: page}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-wiki-page",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/pages/{id}",
+		Summary:     "Get Wiki Page by ID",
+		Description: "Returns a Wiki Page including its Path, breadcrumbs, child count, and last editor.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *wikiPageIDInput) (*wikiPageOutput, error) {
+		page, err := wikiSvc.GetPageByID(ctx, input.ID)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiPageOutput{Body: page}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "update-wiki-page",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/wiki/pages/{id}",
+		Summary:     "Update Wiki Page",
+		Description: "Updates a Wiki Page's title, slug, Markdown body, and/or parent Page.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeWrite),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *updateWikiPageRequest) (*wikiPageOutput, error) {
+		page, err := wikiSvc.UpdatePage(ctx, input.ID, wiki.UpdatePageInput{
+			Title:        input.Body.Title,
+			Slug:         input.Body.Slug,
+			Body:         input.Body.Body,
+			ParentPageID: input.Body.ParentPageID,
+			EditorUserID: editorUserID(ctx),
+		})
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiPageOutput{Body: page}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "move-wiki-page",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/wiki/pages/{id}/move",
+		Summary:     "Move Wiki Page",
+		Description: "Moves a Wiki Page under another Page or to the root. Rejects cyclic moves.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeWrite),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *moveWikiPageRequest) (*wikiPageOutput, error) {
+		page, err := wikiSvc.MovePage(ctx, input.ID, input.Body.ParentPageID, editorUserID(ctx))
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiPageOutput{Body: page}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID:   "delete-wiki-page",
+		Method:        http.MethodDelete,
+		Path:          "/api/v1/wiki/pages/{id}",
+		Summary:       "Delete Wiki Page",
+		Description:   "Permanently deletes a Wiki Page and re-parents its direct children up one level in a single transaction. Rejects with 409 if any re-parented child's slug collides with an existing sibling.",
+		Tags:          []string{"Wiki"},
+		DefaultStatus: http.StatusNoContent,
+		Security:      protectedSecurity(auth.ScopeWrite),
+		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *wikiPageIDInput) (*struct{}, error) {
+		if err := wikiSvc.DeletePage(ctx, input.ID); err != nil {
+			return nil, mapWikiError(err)
+		}
+		return nil, nil
+	})
+}
+
+func editorUserID(ctx context.Context) string {
+	if principal, ok := PrincipalFromContext(ctx); ok {
+		return principal.User.ID
+	}
+	return ""
+}
+
+func mapWikiError(err error) error {
+	switch {
+	case errors.Is(err, wiki.ErrNotFound):
+		return huma.Error404NotFound(err.Error())
+	case errors.Is(err, wiki.ErrConflict), errors.Is(err, wiki.ErrDeleteCollision):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, wiki.ErrValidation):
+		return huma.Error422UnprocessableEntity(err.Error())
+	default:
+		return huma.Error500InternalServerError("wiki operation failed", err)
+	}
+}
