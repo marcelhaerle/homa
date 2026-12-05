@@ -17,6 +17,7 @@ const mockTree: WikiPageTreeItem[] = [
     title: "Storage",
     slug: "storage",
     path: "storage",
+    tags: [],
     child_count: 1,
     children: [
       {
@@ -25,6 +26,7 @@ const mockTree: WikiPageTreeItem[] = [
         slug: "truenas-scale-guide",
         path: "storage/truenas-scale-guide",
         parent_page_id: "page-storage",
+        tags: [],
         child_count: 0,
         children: [],
       },
@@ -49,6 +51,7 @@ const mockTrueNASPage: WikiPage = {
     },
   ],
   child_count: 0,
+  tags: [],
   mentions: [],
   created_at: "2026-12-05T09:00:00Z",
   updated_at: "2026-12-05T09:30:00Z",

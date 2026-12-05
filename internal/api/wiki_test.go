@@ -1677,3 +1677,218 @@ func TestWikiFullTextSearchAndGlobalSearch(t *testing.T) {
 		t.Fatalf("expected only surviving TrueNAS page after delete, got %+v", afterDeleteTrueNAS.Results)
 	}
 }
+
+func TestWikiPageTagsAndFiltering(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	createTag := func(name, color string) string {
+		t.Helper()
+		rec := postJSON(t, handler, "/api/v1/tags", map[string]any{
+			"name":  name,
+			"color": color,
+		}, cookie)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create tag %s: %d %s", name, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out.ID
+	}
+
+	tagNetwork := createTag("Network", "#4c8fd6")
+	tagRunbook := createTag("Runbook", "#2ea043")
+	tagStorage := createTag("Storage", "#d29922")
+
+	// Unknown tag ID is rejected with 422.
+	if badRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title":   "Invalid Tag Page",
+		"tag_ids": []string{"nonexistent-tag-id"},
+	}, cookie); badRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("create page with unknown tag: expected 422, got %d: %s", badRec.Code, badRec.Body.String())
+	}
+
+	type tagRef struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Slug  string `json:"slug"`
+		Color string `json:"color"`
+	}
+	type taggedPageResp struct {
+		ID   string   `json:"id"`
+		Path string   `json:"path"`
+		Tags []tagRef `json:"tags"`
+	}
+
+	createPage := func(body map[string]any) taggedPageResp {
+		t.Helper()
+		rec := postJSON(t, handler, "/api/v1/wiki/pages", body, cookie)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create page: %d %s", rec.Code, rec.Body.String())
+		}
+		var out taggedPageResp
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode page: %v", err)
+		}
+		return out
+	}
+
+	// Hierarchy:
+	// - Infrastructure (untagged ancestor)
+	//   - VLAN Guide (Network, Runbook)
+	//   - Switch Cabling (Network)
+	// - Storage Notes (Storage)
+	infra := createPage(map[string]any{
+		"title": "Infrastructure",
+		"body":  "Root infrastructure section.",
+	})
+	if len(infra.Tags) != 0 {
+		t.Fatalf("expected 0 tags on untagged page, got %+v", infra.Tags)
+	}
+
+	vlanGuide := createPage(map[string]any{
+		"title":          "VLAN Guide",
+		"body":           "VLAN 30 trunking runbook.",
+		"parent_page_id": infra.ID,
+		"tag_ids":        []string{tagNetwork, tagRunbook},
+	})
+	if len(vlanGuide.Tags) != 2 {
+		t.Fatalf("expected 2 tags on vlanGuide, got %+v", vlanGuide.Tags)
+	}
+
+	switchCabling := createPage(map[string]any{
+		"title":          "Switch Cabling",
+		"body":           "Patch panel mapping.",
+		"parent_page_id": infra.ID,
+		"tag_ids":        []string{tagNetwork},
+	})
+
+	storageNotes := createPage(map[string]any{
+		"title":   "Storage Notes",
+		"body":    "ZFS pool notes.",
+		"tag_ids": []string{tagStorage},
+	})
+
+	// Omitting tag_ids on PATCH preserves existing tags.
+	patchTitleRec := patchJSON(t, handler, "/api/v1/wiki/pages/"+vlanGuide.ID, map[string]any{
+		"body": "Updated VLAN 30 trunking runbook.",
+	}, cookie)
+	if patchTitleRec.Code != http.StatusOK {
+		t.Fatalf("patch vlanGuide body: %d %s", patchTitleRec.Code, patchTitleRec.Body.String())
+	}
+	var vlanAfterBodyPatch taggedPageResp
+	_ = json.Unmarshal(patchTitleRec.Body.Bytes(), &vlanAfterBodyPatch)
+	if len(vlanAfterBodyPatch.Tags) != 2 {
+		t.Fatalf("expected tags preserved when tag_ids omitted, got %+v", vlanAfterBodyPatch.Tags)
+	}
+
+	// Filtering tree by single tag (Network) keeps untagged ancestor Infrastructure,
+	// includes VLAN Guide and Switch Cabling, and excludes Storage Notes.
+	type treeNode struct {
+		ID       string     `json:"id"`
+		Title    string     `json:"title"`
+		Tags     []tagRef   `json:"tags"`
+		Children []treeNode `json:"children"`
+	}
+	getTree := func(query string) []treeNode {
+		t.Helper()
+		rec := getRequest(t, handler, "/api/v1/wiki/pages/tree"+query, "", cookie)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/wiki/pages/tree%s: %d %s", query, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Roots []treeNode `json:"roots"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode tree: %v", err)
+		}
+		return out.Roots
+	}
+
+	netTree := getTree("?tag_id=" + url.QueryEscape(tagNetwork))
+	if len(netTree) != 1 || netTree[0].ID != infra.ID {
+		t.Fatalf("expected only Infrastructure ancestor root for Network tag, got %+v", netTree)
+	}
+	if len(netTree[0].Children) != 2 {
+		t.Fatalf("expected 2 Network-tagged children under Infrastructure, got %+v", netTree[0].Children)
+	}
+
+	// Multi-tag filter (Network + Runbook) keeps Infrastructure ancestor and only VLAN Guide.
+	multiTree := getTree("?tag_id=" + url.QueryEscape(tagNetwork) + "&tag_id=" + url.QueryEscape(tagRunbook))
+	if len(multiTree) != 1 || multiTree[0].ID != infra.ID || len(multiTree[0].Children) != 1 || multiTree[0].Children[0].ID != vlanGuide.ID {
+		t.Fatalf("expected Infrastructure -> VLAN Guide for multi-tag filter, got %+v", multiTree)
+	}
+
+	// Recently updated list filtering by single and multiple tags.
+	getRecent := func(query string) []taggedPageResp {
+		t.Helper()
+		rec := getRequest(t, handler, "/api/v1/wiki/pages/recent"+query, "", cookie)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/wiki/pages/recent%s: %d %s", query, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Pages []taggedPageResp `json:"pages"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode recent: %v", err)
+		}
+		return out.Pages
+	}
+
+	recentNet := getRecent("?tag_id=" + url.QueryEscape(tagNetwork))
+	if len(recentNet) != 2 {
+		t.Fatalf("expected 2 recent pages for Network tag, got %+v", recentNet)
+	}
+	recentMulti := getRecent("?tag_id=" + url.QueryEscape(tagNetwork) + "&tag_id=" + url.QueryEscape(tagRunbook))
+	if len(recentMulti) != 1 || recentMulti[0].ID != vlanGuide.ID {
+		t.Fatalf("expected only VLAN Guide in multi-tag recent list, got %+v", recentMulti)
+	}
+
+	// Removing a tag via PATCH updates the Page's tags and filter results.
+	removeTagRec := patchJSON(t, handler, "/api/v1/wiki/pages/"+vlanGuide.ID, map[string]any{
+		"tag_ids": []string{tagRunbook},
+	}, cookie)
+	if removeTagRec.Code != http.StatusOK {
+		t.Fatalf("patch vlanGuide remove Network tag: %d %s", removeTagRec.Code, removeTagRec.Body.String())
+	}
+	var vlanAfterRemove taggedPageResp
+	_ = json.Unmarshal(removeTagRec.Body.Bytes(), &vlanAfterRemove)
+	if len(vlanAfterRemove.Tags) != 1 || vlanAfterRemove.Tags[0].ID != tagRunbook {
+		t.Fatalf("expected only Runbook tag remaining on vlanGuide, got %+v", vlanAfterRemove.Tags)
+	}
+	if afterRemoveMulti := getRecent("?tag_id=" + url.QueryEscape(tagNetwork) + "&tag_id=" + url.QueryEscape(tagRunbook)); len(afterRemoveMulti) != 0 {
+		t.Fatalf("expected 0 pages after removing Network tag, got %+v", afterRemoveMulti)
+	}
+
+	// Deleting a shared Tag removes it from Pages automatically.
+	delTagRec := deleteRequest(t, handler, "/api/v1/tags/"+tagRunbook, "", cookie)
+	if delTagRec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE tag Runbook: %d %s", delTagRec.Code, delTagRec.Body.String())
+	}
+	getVlanRec := getRequest(t, handler, "/api/v1/wiki/pages/"+vlanGuide.ID, "", cookie)
+	if getVlanRec.Code != http.StatusOK {
+		t.Fatalf("GET vlanGuide after tag delete: %d %s", getVlanRec.Code, getVlanRec.Body.String())
+	}
+	var vlanAfterTagDelete taggedPageResp
+	_ = json.Unmarshal(getVlanRec.Body.Bytes(), &vlanAfterTagDelete)
+	if len(vlanAfterTagDelete.Tags) != 0 {
+		t.Fatalf("expected 0 tags on vlanGuide after deleting Runbook tag, got %+v", vlanAfterTagDelete.Tags)
+	}
+
+	// Deleting a tagged Page cleans up its tag assignments and removes it from tag-filtered listings.
+	delPageRec := deleteRequest(t, handler, "/api/v1/wiki/pages/"+switchCabling.ID, "", cookie)
+	if delPageRec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE switchCabling: %d %s", delPageRec.Code, delPageRec.Body.String())
+	}
+	if netAfterDelete := getTree("?tag_id=" + url.QueryEscape(tagNetwork)); len(netAfterDelete) != 0 {
+		t.Fatalf("expected empty Network tree after deleting last Network-tagged page, got %+v", netAfterDelete)
+	}
+	// Storage Notes is still intact and tagged.
+	if storageRecent := getRecent("?tag_id=" + url.QueryEscape(tagStorage)); len(storageRecent) != 1 || storageRecent[0].ID != storageNotes.ID {
+		t.Fatalf("expected Storage Notes to remain tagged, got %+v", storageRecent)
+	}
+}

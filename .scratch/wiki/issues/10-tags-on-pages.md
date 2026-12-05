@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] Pages reuse the existing shared Tag model and Entity–tag assignments, with Pages as a new tagged type. No separate tag system.
-- [ ] The Page edit screen allows assigning and removing Tags. The Page view shows them as tag chips.
-- [ ] The Wiki tree and "Recently updated" list can be filtered by one or more Tags. Filtering the tree keeps the ancestors of matching Pages visible so the hierarchy stays readable.
-- [ ] Deleting a Tag removes it from Pages as it does from Entities. Deleting a Page removes its Tag assignments.
-- [ ] REST API supports setting Tags on Pages and filtering Page listings by Tag.
-- [ ] HTTP-boundary Go tests cover assigning and removing Tags, filtering by Tag, and cleanup when a Tag or Page is deleted.
-- [ ] Vitest + MSW tests cover tagging a Page and filtering the tree by Tag.
+- [x] Pages reuse the existing shared Tag model and Entity–tag assignments, with Pages as a new tagged type. No separate tag system.
+- [x] The Page edit screen allows assigning and removing Tags. The Page view shows them as tag chips.
+- [x] The Wiki tree and "Recently updated" list can be filtered by one or more Tags. Filtering the tree keeps the ancestors of matching Pages visible so the hierarchy stays readable.
+- [x] Deleting a Tag removes it from Pages as it does from Entities. Deleting a Page removes its Tag assignments.
+- [x] REST API supports setting Tags on Pages and filtering Page listings by Tag.
+- [x] HTTP-boundary Go tests cover assigning and removing Tags, filtering by Tag, and cleanup when a Tag or Page is deleted.
+- [x] Vitest + MSW tests cover tagging a Page and filtering the tree by Tag.

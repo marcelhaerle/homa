@@ -57,6 +57,14 @@ type PageBreadcrumb struct {
 	Path  string `json:"path" doc:"Full slash-delimited Path to this Page"`
 }
 
+// PageTag represents a shared Tag assigned to a Wiki Page.
+type PageTag struct {
+	ID    string `json:"id" doc:"Unique tag identifier"`
+	Name  string `json:"name" doc:"Human-readable tag label"`
+	Slug  string `json:"slug" doc:"Normalized unique tag slug"`
+	Color string `json:"color" doc:"Hex color (#RRGGBB) for visual grouping"`
+}
+
 // Page is the full representation of a Wiki Page.
 type Page struct {
 	ID           string            `json:"id" doc:"Unique Page identifier"`
@@ -67,6 +75,7 @@ type Page struct {
 	ParentPageID *string           `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
 	Breadcrumbs  []PageBreadcrumb  `json:"breadcrumbs" doc:"Ordered ancestor chain ending with this Page"`
 	ChildCount   int               `json:"child_count" doc:"Number of direct child Pages"`
+	Tags         []PageTag         `json:"tags" doc:"Shared tags assigned to this Page"`
 	Mentions     []ResolvedMention `json:"mentions" doc:"Resolved targets for Mentions present in the Page body"`
 	LastEditedBy *PageEditor       `json:"last_edited_by,omitempty" doc:"User who last edited this Page"`
 	CreatedAt    time.Time         `json:"created_at" doc:"UTC creation timestamp"`
@@ -80,6 +89,7 @@ type PageSummary struct {
 	Slug         string      `json:"slug" doc:"URL slug"`
 	Path         string      `json:"path" doc:"Full slash-delimited Path"`
 	ParentPageID *string     `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
+	Tags         []PageTag   `json:"tags" doc:"Shared tags assigned to this Page"`
 	LastEditedBy *PageEditor `json:"last_edited_by,omitempty" doc:"User who last edited this Page"`
 	UpdatedAt    time.Time   `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
@@ -91,6 +101,7 @@ type PageTreeItem struct {
 	Slug         string         `json:"slug" doc:"URL slug"`
 	Path         string         `json:"path" doc:"Full slash-delimited Path"`
 	ParentPageID *string        `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
+	Tags         []PageTag      `json:"tags" doc:"Shared tags assigned to this Page"`
 	ChildCount   int            `json:"child_count" doc:"Number of direct child Pages"`
 	Children     []PageTreeItem `json:"children" doc:"Direct child Pages sorted alphabetically by title"`
 }
@@ -109,6 +120,7 @@ type CreatePageInput struct {
 	Slug         string
 	Body         string
 	ParentPageID *string
+	TagIDs       []string
 	EditorUserID string
 }
 
@@ -118,6 +130,7 @@ type UpdatePageInput struct {
 	Slug              *string
 	Body              *string
 	ParentPageID      *string    // nil = unchanged, "" = move to root, non-empty = move to parent
+	TagIDs            *[]string  // nil = unchanged, non-nil = complete replacement list of tag IDs
 	ExpectedUpdatedAt *time.Time // optional optimistic-concurrency precondition
 	EditorUserID      string
 }
@@ -286,6 +299,10 @@ func (s *Service) listBacklinksWithIndex(
 	if err != nil {
 		return nil, err
 	}
+	tagsByPage, err := s.repo.ListWikiPageTagsByPageID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]PageSummary, 0, len(sourceIDs))
 	for _, srcID := range sourceIDs {
 		rec, ok := idx.byID[srcID]
@@ -298,6 +315,7 @@ func (s *Service) listBacklinksWithIndex(
 			Slug:         rec.Slug,
 			Path:         idx.pathOf(rec.ID),
 			ParentPageID: rec.ParentPageID,
+			Tags:         toPageTags(tagsByPage[rec.ID]),
 			LastEditedBy: toPageEditor(rec),
 			UpdatedAt:    rec.UpdatedAt,
 		})
@@ -352,6 +370,11 @@ func (s *Service) CreatePage(ctx context.Context, input CreatePageInput) (Page, 
 		editorID = &trimmed
 	}
 
+	tagIDs, err := s.validateTagIDs(ctx, input.TagIDs)
+	if err != nil {
+		return Page{}, err
+	}
+
 	pageID := uuid.NewString()
 	refreshedBody, mentionRecords, err := s.prepareMentionsForSave(ctx, pageID, input.Body)
 	if err != nil {
@@ -370,7 +393,7 @@ func (s *Service) CreatePage(ctx context.Context, input CreatePageInput) (Page, 
 		UpdatedAt:    now,
 	}
 
-	created, err := s.repo.CreateWikiPage(ctx, rec, newPath, mentionRecords)
+	created, err := s.repo.CreateWikiPage(ctx, rec, newPath, mentionRecords, tagIDs)
 	if err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			return Page{}, fmt.Errorf("%w: slug %q already exists among siblings", ErrConflict, slug)
@@ -428,7 +451,7 @@ func (s *Service) GetPageByPath(ctx context.Context, rawPath string) (Page, erro
 		currentParent = found.ID
 	}
 	if matched != nil {
-		return s.attachMentions(ctx, idx.toPage(matched.ID))
+		return s.attachPageDetails(ctx, idx.toPage(matched.ID))
 	}
 
 	// Fall back to recorded redirects.
@@ -443,21 +466,28 @@ func (s *Service) GetPageByPath(ctx context.Context, rawPath string) (Page, erro
 	if _, ok := idx.byID[targetID]; !ok {
 		return Page{}, ErrNotFound
 	}
-	return s.attachMentions(ctx, idx.toPage(targetID))
+	return s.attachPageDetails(ctx, idx.toPage(targetID))
 }
 
-// GetTree returns the full Wiki Page hierarchy with siblings sorted alphabetically by title.
-func (s *Service) GetTree(ctx context.Context) ([]PageTreeItem, error) {
+// GetTree returns the Wiki Page hierarchy with siblings sorted alphabetically by title.
+// When tagIDs is non-empty, only Pages matching all specified tags and their ancestors are returned.
+func (s *Service) GetTree(ctx context.Context, rawTagIDs []string) ([]PageTreeItem, error) {
 	all, err := s.repo.ListAllWikiPages(ctx)
 	if err != nil {
 		return nil, err
 	}
+	tagsByPage, err := s.repo.ListWikiPageTagsByPageID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	idx := buildPageIndex(all)
-	return idx.buildTree("", ""), nil
+	filterTagIDs := normalizeFilterTagIDs(rawTagIDs)
+	return idx.buildTree("", "", tagsByPage, filterTagIDs), nil
 }
 
-// ListRecent returns the most recently updated Pages with their computed Paths.
-func (s *Service) ListRecent(ctx context.Context, limit int) ([]PageSummary, error) {
+// ListRecent returns the most recently updated Pages with their computed Paths and Tags.
+// When tagIDs is non-empty, only Pages matching all specified tags are returned.
+func (s *Service) ListRecent(ctx context.Context, limit int, rawTagIDs []string) ([]PageSummary, error) {
 	if limit <= 0 {
 		limit = 10
 	}
@@ -469,11 +499,34 @@ func (s *Service) ListRecent(ctx context.Context, limit int) ([]PageSummary, err
 	if err != nil {
 		return nil, err
 	}
-	idx := buildPageIndex(all)
-
-	recent, err := s.repo.ListRecentWikiPages(ctx, limit)
+	tagsByPage, err := s.repo.ListWikiPageTagsByPageID(ctx)
 	if err != nil {
 		return nil, err
+	}
+	idx := buildPageIndex(all)
+	filterTagIDs := normalizeFilterTagIDs(rawTagIDs)
+
+	var recent []db.WikiPageRecord
+	if len(filterTagIDs) == 0 {
+		recent, err = s.repo.ListRecentWikiPages(ctx, limit)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		for _, rec := range all {
+			if pageHasAllTags(tagsByPage[rec.ID], filterTagIDs) {
+				recent = append(recent, rec)
+			}
+		}
+		sort.Slice(recent, func(i, j int) bool {
+			if !recent[i].UpdatedAt.Equal(recent[j].UpdatedAt) {
+				return recent[i].UpdatedAt.After(recent[j].UpdatedAt)
+			}
+			return recent[i].ID < recent[j].ID
+		})
+		if len(recent) > limit {
+			recent = recent[:limit]
+		}
 	}
 
 	out := make([]PageSummary, 0, len(recent))
@@ -484,6 +537,7 @@ func (s *Service) ListRecent(ctx context.Context, limit int) ([]PageSummary, err
 			Slug:         rec.Slug,
 			Path:         idx.pathOf(rec.ID),
 			ParentPageID: rec.ParentPageID,
+			Tags:         toPageTags(tagsByPage[rec.ID]),
 			LastEditedBy: toPageEditor(rec),
 			UpdatedAt:    rec.UpdatedAt,
 		})
@@ -504,7 +558,7 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 		return Page{}, ErrNotFound
 	}
 	if input.ExpectedUpdatedAt != nil && !existing.UpdatedAt.Equal(*input.ExpectedUpdatedAt) {
-		current, attachErr := s.attachMentions(ctx, idx.toPage(existing.ID))
+		current, attachErr := s.attachPageDetails(ctx, idx.toPage(existing.ID))
 		if attachErr != nil {
 			return Page{}, attachErr
 		}
@@ -557,6 +611,15 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 		now = existing.UpdatedAt.Add(time.Nanosecond)
 	}
 
+	var validatedTagIDs *[]string
+	if input.TagIDs != nil {
+		cleaned, tagErr := s.validateTagIDs(ctx, *input.TagIDs)
+		if tagErr != nil {
+			return Page{}, tagErr
+		}
+		validatedTagIDs = &cleaned
+	}
+
 	refreshedBody, mentionRecords, err := s.prepareMentionsForSave(ctx, existing.ID, body)
 	if err != nil {
 		return Page{}, err
@@ -579,7 +642,7 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 	}
 	redirects := idx.redirectChangesForSubtree(existing.ID, newPrefix)
 
-	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec, input.ExpectedUpdatedAt, redirects, mentionRecords); err != nil {
+	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec, input.ExpectedUpdatedAt, redirects, mentionRecords, validatedTagIDs); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Page{}, ErrNotFound
 		}
@@ -655,7 +718,7 @@ func (s *Service) hydratePage(ctx context.Context, id string) (Page, error) {
 	if _, ok := idx.byID[id]; !ok {
 		return Page{}, ErrNotFound
 	}
-	return s.attachMentions(ctx, idx.toPage(id))
+	return s.attachPageDetails(ctx, idx.toPage(id))
 }
 
 func (s *Service) prepareMentionsForSave(
@@ -675,7 +738,13 @@ func (s *Service) prepareMentionsForSave(
 	return refreshedBody, records, nil
 }
 
-func (s *Service) attachMentions(ctx context.Context, page Page) (Page, error) {
+func (s *Service) attachPageDetails(ctx context.Context, page Page) (Page, error) {
+	tagRecs, err := s.repo.ListTagsForWikiPage(ctx, page.ID)
+	if err != nil {
+		return Page{}, err
+	}
+	page.Tags = toPageTags(tagRecs)
+
 	refs := ParseMentions(page.Body)
 	if len(refs) == 0 {
 		page.Mentions = []ResolvedMention{}
@@ -687,6 +756,92 @@ func (s *Service) attachMentions(ctx context.Context, page Page) (Page, error) {
 	}
 	page.Mentions = buildResolvedMentions(refs, live)
 	return page, nil
+}
+
+func (s *Service) validateTagIDs(ctx context.Context, rawIDs []string) ([]string, error) {
+	if len(rawIDs) == 0 {
+		return []string{}, nil
+	}
+	allTags, err := s.repo.ListTags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]struct{}, len(allTags))
+	for _, t := range allTags {
+		known[t.ID] = struct{}{}
+	}
+
+	seen := make(map[string]struct{}, len(rawIDs))
+	cleaned := make([]string, 0, len(rawIDs))
+	for _, raw := range rawIDs {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, ok := known[id]; !ok {
+			return nil, fmt.Errorf("%w: unknown tag id %q", ErrValidation, id)
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		cleaned = append(cleaned, id)
+	}
+	return cleaned, nil
+}
+
+func normalizeFilterTagIDs(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		for _, part := range strings.Split(entry, ",") {
+			id := strings.TrimSpace(part)
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func pageHasAllTags(assigned []db.TagRecord, requiredIDs []string) bool {
+	if len(requiredIDs) == 0 {
+		return true
+	}
+	if len(assigned) < len(requiredIDs) {
+		return false
+	}
+	have := make(map[string]struct{}, len(assigned))
+	for _, t := range assigned {
+		have[t.ID] = struct{}{}
+	}
+	for _, req := range requiredIDs {
+		if _, ok := have[req]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func toPageTags(records []db.TagRecord) []PageTag {
+	out := make([]PageTag, 0, len(records))
+	for _, r := range records {
+		out = append(out, PageTag{
+			ID:    r.ID,
+			Name:  r.Name,
+			Slug:  r.Slug,
+			Color: r.Color,
+		})
+	}
+	return out
 }
 
 type pageIndex struct {
@@ -850,6 +1005,7 @@ func (idx pageIndex) toPage(id string) Page {
 		ParentPageID: rec.ParentPageID,
 		Breadcrumbs:  crumbs,
 		ChildCount:   len(idx.children[rec.ID]),
+		Tags:         []PageTag{},
 		Mentions:     []ResolvedMention{},
 		LastEditedBy: toPageEditor(rec),
 		CreatedAt:    rec.CreatedAt,
@@ -857,7 +1013,11 @@ func (idx pageIndex) toPage(id string) Page {
 	}
 }
 
-func (idx pageIndex) buildTree(parentID, parentPath string) []PageTreeItem {
+func (idx pageIndex) buildTree(
+	parentID, parentPath string,
+	tagsByPage map[string][]db.TagRecord,
+	filterTagIDs []string,
+) []PageTreeItem {
 	kids := idx.children[parentID]
 	if len(kids) == 0 {
 		return []PageTreeItem{}
@@ -868,13 +1028,18 @@ func (idx pageIndex) buildTree(parentID, parentPath string) []PageTreeItem {
 		if parentPath != "" {
 			itemPath = parentPath + "/" + rec.Slug
 		}
-		childItems := idx.buildTree(rec.ID, itemPath)
+		childItems := idx.buildTree(rec.ID, itemPath, tagsByPage, filterTagIDs)
+		assigned := tagsByPage[rec.ID]
+		if len(filterTagIDs) > 0 && !pageHasAllTags(assigned, filterTagIDs) && len(childItems) == 0 {
+			continue
+		}
 		out = append(out, PageTreeItem{
 			ID:           rec.ID,
 			Title:        rec.Title,
 			Slug:         rec.Slug,
 			Path:         itemPath,
 			ParentPageID: rec.ParentPageID,
+			Tags:         toPageTags(assigned),
 			ChildCount:   len(childItems),
 			Children:     childItems,
 		})

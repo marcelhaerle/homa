@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import type { WikiPageTreeItem } from "@/lib/api/client";
+import type { InventoryTag, WikiPageTreeItem } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, FileText, Plus, Search } from "lucide-react";
@@ -10,6 +10,10 @@ interface WikiTreeSidebarProps {
   isLoading: boolean;
   activePath?: string;
   isSearchActive?: boolean;
+  availableTags?: InventoryTag[];
+  selectedTagIds?: string[];
+  onToggleTag?: (tagId: string) => void;
+  onClearTags?: () => void;
 }
 
 interface TreeBranchProps {
@@ -84,6 +88,10 @@ export function WikiTreeSidebar({
   isLoading,
   activePath,
   isSearchActive = false,
+  availableTags = [],
+  selectedTagIds = [],
+  onToggleTag,
+  onClearTags,
 }: WikiTreeSidebarProps) {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
@@ -132,6 +140,52 @@ export function WikiTreeSidebar({
         <span>Search Wiki</span>
       </Link>
 
+      {availableTags.length > 0 && onToggleTag && (
+        <div className="mb-3 space-y-1.5 px-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+              Filter by Tag
+            </span>
+            {selectedTagIds.length > 0 && onClearTags && (
+              <button
+                type="button"
+                onClick={onClearTags}
+                className="cursor-pointer text-[11px] text-ink-subtle transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {availableTags.map((tag) => {
+              const selected = selectedTagIds.includes(tag.id);
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  aria-label={`Filter by tag ${tag.name}`}
+                  aria-pressed={selected}
+                  onClick={() => onToggleTag(tag.id)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1.5 border-l-2 px-1.5 py-0.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                    selected
+                      ? "border-accent bg-elevated text-ink"
+                      : "border-transparent bg-elevated/60 text-ink-muted hover:bg-elevated hover:text-ink",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-1.5 w-1.5 shrink-0"
+                    style={{ backgroundColor: tag.color }}
+                  />
+                  <span>{tag.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {isLoading ? (
         <div className="space-y-2 px-1">
           <div className="h-7 w-full animate-pulse bg-elevated" />
@@ -139,7 +193,9 @@ export function WikiTreeSidebar({
           <div className="h-7 w-3/4 animate-pulse bg-elevated" />
         </div>
       ) : roots.length === 0 ? (
-        <p className="px-1 py-2 text-[12px] text-ink-subtle">No pages yet.</p>
+        <p className="px-1 py-2 text-[12px] text-ink-subtle">
+          {selectedTagIds.length > 0 ? "No pages match the selected tags." : "No pages yet."}
+        </p>
       ) : (
         <ul className="space-y-0.5">
           {roots.map((root) => (

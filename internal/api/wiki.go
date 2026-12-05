@@ -17,6 +17,22 @@ type WikiTreeResponse struct {
 	Roots []wiki.PageTreeItem `json:"roots" doc:"Top-level Wiki Pages with recursively nested children"`
 }
 
+type wikiTagFilterInput struct {
+	TagIDs []string `query:"tag_id" doc:"Filter Wiki Pages by one or more shared tag IDs"`
+}
+
+func (i *wikiTagFilterInput) Resolve(ctx huma.Context) []error {
+	u := ctx.URL()
+	if raw := u.Query()["tag_id"]; len(raw) > 0 {
+		i.TagIDs = raw
+	}
+	return nil
+}
+
+type wikiTreeInput struct {
+	wikiTagFilterInput
+}
+
 type wikiTreeOutput struct {
 	Body WikiTreeResponse
 }
@@ -28,6 +44,7 @@ type RecentWikiPagesResponse struct {
 
 type recentWikiPagesInput struct {
 	Limit int `query:"limit" default:"10" minimum:"1" maximum:"50" doc:"Maximum number of recent pages to return"`
+	wikiTagFilterInput
 }
 
 type recentWikiPagesOutput struct {
@@ -54,10 +71,11 @@ type wikiSearchOutput struct {
 }
 
 type createWikiPageBody struct {
-	Title        string  `json:"title" required:"true" minLength:"1" maxLength:"200" doc:"Page title"`
-	Slug         string  `json:"slug,omitempty" maxLength:"120" doc:"Optional URL slug (auto-generated from title when omitted)"`
-	Body         string  `json:"body,omitempty" doc:"Markdown body content"`
-	ParentPageID *string `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
+	Title        string   `json:"title" required:"true" minLength:"1" maxLength:"200" doc:"Page title"`
+	Slug         string   `json:"slug,omitempty" maxLength:"120" doc:"Optional URL slug (auto-generated from title when omitted)"`
+	Body         string   `json:"body,omitempty" doc:"Markdown body content"`
+	ParentPageID *string  `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
+	TagIDs       []string `json:"tag_ids,omitempty" doc:"Shared tag IDs to assign"`
 }
 
 type createWikiPageRequest struct {
@@ -69,6 +87,7 @@ type updateWikiPageBody struct {
 	Slug              *string    `json:"slug,omitempty" minLength:"1" maxLength:"120" doc:"Updated URL slug"`
 	Body              *string    `json:"body,omitempty" doc:"Updated Markdown body content"`
 	ParentPageID      *string    `json:"parent_page_id,omitempty" doc:"Updated parent Page ID, or empty string to move to root"`
+	TagIDs            *[]string  `json:"tag_ids,omitempty" doc:"Complete replacement list of assigned tag IDs"`
 	ExpectedUpdatedAt *time.Time `json:"expected_updated_at,omitempty" doc:"Optional optimistic-concurrency precondition matching the Page's updated_at timestamp. Omit to overwrite unconditionally."`
 }
 
@@ -138,8 +157,8 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 		Tags:        []string{"Wiki"},
 		Security:    protectedSecurity(auth.ScopeRead),
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
-	}, func(ctx context.Context, _ *struct{}) (*wikiTreeOutput, error) {
-		roots, err := wikiSvc.GetTree(ctx)
+	}, func(ctx context.Context, input *wikiTreeInput) (*wikiTreeOutput, error) {
+		roots, err := wikiSvc.GetTree(ctx, input.TagIDs)
 		if err != nil {
 			return nil, mapWikiError(err)
 		}
@@ -156,7 +175,7 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 		Security:    protectedSecurity(auth.ScopeRead),
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
 	}, func(ctx context.Context, input *recentWikiPagesInput) (*recentWikiPagesOutput, error) {
-		pages, err := wikiSvc.ListRecent(ctx, input.Limit)
+		pages, err := wikiSvc.ListRecent(ctx, input.Limit, input.TagIDs)
 		if err != nil {
 			return nil, mapWikiError(err)
 		}
@@ -218,6 +237,7 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 			Slug:         input.Body.Slug,
 			Body:         input.Body.Body,
 			ParentPageID: input.Body.ParentPageID,
+			TagIDs:       input.Body.TagIDs,
 			EditorUserID: editorUserID(ctx),
 		})
 		if err != nil {
@@ -258,6 +278,7 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 			Slug:              input.Body.Slug,
 			Body:              input.Body.Body,
 			ParentPageID:      input.Body.ParentPageID,
+			TagIDs:            input.Body.TagIDs,
 			ExpectedUpdatedAt: input.Body.ExpectedUpdatedAt,
 			EditorUserID:      editorUserID(ctx),
 		})

@@ -69,6 +69,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
       parent_page_id: p.parent_page_id,
       breadcrumbs: crumbs,
       child_count: childCount,
+      tags: [],
       mentions: p.mentions ?? [],
       last_edited_by: p.last_edited_by ?? mockEditor,
       created_at: p.created_at,
@@ -88,6 +89,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
           slug: p.slug,
           path: computePath(p.id),
           parent_page_id: p.parent_page_id,
+          tags: [],
           child_count: children.length,
           children,
         };
@@ -103,6 +105,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
         slug: p.slug,
         path: computePath(p.id),
         parent_page_id: p.parent_page_id,
+        tags: [],
         last_edited_by: p.last_edited_by ?? mockEditor,
         updated_at: p.updated_at,
       }));
@@ -1006,6 +1009,7 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
             },
           ],
           child_count: 0,
+          tags: [],
           mentions: [
             {
               type: "proxy_route",

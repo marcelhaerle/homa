@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { TagChip } from "@/components/ui/tag-chip";
 import { WikiMarkdownView } from "@/components/wiki/WikiMarkdownView";
 import { WikiPageForm, type WikiPageFormValues } from "@/components/wiki/WikiPageForm";
 import { WikiSearchView } from "@/components/wiki/WikiSearchView";
@@ -13,6 +14,7 @@ import {
   getWikiPageByPath,
   getWikiTree,
   listRecentWikiPages,
+  listTags,
   listWikiPageBacklinks,
   updateWikiPage,
 } from "@/lib/api/client";
@@ -52,16 +54,19 @@ function LandingTreeList({ items, depth = 0 }: { items: WikiPageTreeItem[]; dept
 function WikiLandingView({
   tree,
   treeLoading,
+  selectedTagIds,
 }: {
   tree: WikiPageTreeItem[];
   treeLoading: boolean;
+  selectedTagIds: string[];
 }) {
   const recentQuery = useQuery({
-    queryKey: ["wiki", "recent"],
-    queryFn: () => listRecentWikiPages(15),
+    queryKey: ["wiki", "recent", selectedTagIds],
+    queryFn: () => listRecentWikiPages(15, selectedTagIds),
   });
 
   const recentPages = recentQuery.data ?? [];
+  const hasTagFilter = selectedTagIds.length > 0;
 
   return (
     <div className="space-y-8">
@@ -72,7 +77,7 @@ function WikiLandingView({
             Long-form homelab documentation organized as a navigable page tree.
           </p>
         </div>
-        {tree.length > 0 && (
+        {(tree.length > 0 || hasTagFilter) && (
           <Link to="/wiki/-/new">
             <Button variant="primary" size="sm" className="gap-1.5">
               <Plus size={16} strokeWidth={1.5} />
@@ -82,7 +87,7 @@ function WikiLandingView({
         )}
       </div>
 
-      {!treeLoading && tree.length === 0 ? (
+      {!treeLoading && tree.length === 0 && !hasTagFilter ? (
         <section className="max-w-xl space-y-3 bg-surface p-6">
           <h2 className="text-[15px] font-semibold text-ink">No wiki pages yet</h2>
           <p className="text-[13px] leading-relaxed text-ink-muted">
@@ -109,7 +114,11 @@ function WikiLandingView({
                 <div className="h-11 w-full animate-pulse bg-surface" />
               </div>
             ) : recentPages.length === 0 ? (
-              <p className="text-[13px] text-ink-subtle">No recently updated pages.</p>
+              <p className="text-[13px] text-ink-subtle">
+                {hasTagFilter
+                  ? "No recently updated pages match the selected tags."
+                  : "No recently updated pages."}
+              </p>
             ) : (
               <ul className="divide-y divide-hairline bg-surface">
                 {recentPages.map((page) => (
@@ -118,13 +127,20 @@ function WikiLandingView({
                       to={`/wiki/${page.path}`}
                       className="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-100 hover:bg-elevated"
                     >
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="min-w-0 space-y-1">
                         <div className="truncate text-[13px] font-medium text-ink">
                           {page.title}
                         </div>
                         <div className="truncate font-mono text-[11px] text-ink-subtle">
                           /{page.path}
                         </div>
+                        {page.tags && page.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {page.tags.map((tag) => (
+                              <TagChip key={tag.id} tag={tag} />
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <div className="shrink-0 text-right text-[11px] text-ink-subtle tabular-nums">
                         <div>{formatUTCTimestamp(page.updated_at)}</div>
@@ -148,6 +164,8 @@ function WikiLandingView({
                 <div className="h-9 w-full animate-pulse bg-surface" />
                 <div className="h-9 w-4/5 animate-pulse bg-surface" />
               </div>
+            ) : tree.length === 0 && hasTagFilter ? (
+              <p className="text-[13px] text-ink-subtle">No pages match the selected tags.</p>
             ) : (
               <div className="bg-surface p-2">
                 <LandingTreeList items={tree} />
@@ -334,6 +352,14 @@ function WikiPageView({
             Last edited by {editorLabel}
           </span>
         </div>
+
+        {page.tags && page.tags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {page.tags.map((tag) => (
+              <TagChip key={tag.id} tag={tag} />
+            ))}
+          </div>
+        )}
       </header>
 
       {page.body.trim() ? (
@@ -361,6 +387,7 @@ export function WikiPage() {
   const initialSearchQuery =
     route.kind === "search" ? (new URLSearchParams(location.searchStr ?? "").get("q") ?? "") : "";
 
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [formErrorState, setFormErrorState] = useState<{ path: string; message: string } | null>(
@@ -380,11 +407,30 @@ export function WikiPage() {
     setFormErrorState(message ? { path: location.pathname, message } : null);
   };
 
+  const tagsQuery = useQuery({
+    queryKey: ["inventory", "tags"],
+    queryFn: listTags,
+  });
+  const availableTags = tagsQuery.data ?? [];
+
   const treeQuery = useQuery({
-    queryKey: ["wiki", "tree"],
-    queryFn: getWikiTree,
+    queryKey: ["wiki", "tree", selectedTagIds],
+    queryFn: () => getWikiTree(selectedTagIds),
   });
   const tree = treeQuery.data ?? [];
+
+  const unfilteredTreeQuery = useQuery({
+    queryKey: ["wiki", "tree", []],
+    queryFn: () => getWikiTree(),
+    enabled: selectedTagIds.length > 0 && (route.kind === "new" || route.kind === "edit"),
+  });
+  const formTree = selectedTagIds.length > 0 ? (unfilteredTreeQuery.data ?? tree) : tree;
+
+  const toggleTagFilter = (tagId: string) => {
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
+    );
+  };
 
   const activePagePath = route.kind === "view" || route.kind === "edit" ? route.pagePath : "";
 
@@ -402,6 +448,7 @@ export function WikiPage() {
         slug: values.slug || undefined,
         body: values.body,
         parent_page_id: values.parentPageId || undefined,
+        tag_ids: values.tagIds,
       }),
     onSuccess: async (created) => {
       setFormError(null);
@@ -428,6 +475,7 @@ export function WikiPage() {
         slug: values.slug,
         body: values.body,
         parent_page_id: values.parentPageId,
+        tag_ids: values.tagIds,
         expected_updated_at: expectedUpdatedAt,
       }),
     onSuccess: async (updated) => {
@@ -483,11 +531,19 @@ export function WikiPage() {
         isLoading={treeQuery.isLoading}
         activePath={currentPage?.path ?? (activePagePath || undefined)}
         isSearchActive={route.kind === "search"}
+        availableTags={availableTags}
+        selectedTagIds={selectedTagIds}
+        onToggleTag={toggleTagFilter}
+        onClearTags={() => setSelectedTagIds([])}
       />
 
       <div className="min-w-0 flex-1">
         {route.kind === "landing" && (
-          <WikiLandingView tree={tree} treeLoading={treeQuery.isLoading} />
+          <WikiLandingView
+            tree={tree}
+            treeLoading={treeQuery.isLoading}
+            selectedTagIds={selectedTagIds}
+          />
         )}
 
         {route.kind === "search" && (
@@ -503,9 +559,11 @@ export function WikiPage() {
               slug: newPageParams.slug,
               body: newPageParams.body,
               parentPageId: newPageParams.parentPageId,
+              tagIds: [],
             }}
             initialMentions={newPageParams.initialMentions}
-            tree={tree}
+            availableTags={availableTags}
+            tree={formTree}
             submitting={createMutation.isPending}
             errorMessage={formError}
             onSubmit={(values) => {
@@ -573,9 +631,11 @@ export function WikiPage() {
                 slug: currentPage.slug,
                 body: currentPage.body,
                 parentPageId: currentPage.parent_page_id ?? "",
+                tagIds: (currentPage.tags ?? []).map((t) => t.id),
               }}
               initialMentions={currentPage.mentions ?? []}
-              tree={tree}
+              availableTags={availableTags}
+              tree={formTree}
               editingPageId={currentPage.id}
               submitting={updateMutation.isPending}
               errorMessage={formError}

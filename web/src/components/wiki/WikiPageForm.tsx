@@ -1,9 +1,15 @@
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { ParentPagePicker } from "@/components/wiki/ParentPagePicker";
 import { WikiMarkdownEditor } from "@/components/wiki/WikiMarkdownEditor";
-import type { WikiPage, WikiPageTreeItem, WikiResolvedMention } from "@/lib/api/client";
+import type {
+  InventoryTag,
+  WikiPage,
+  WikiPageTreeItem,
+  WikiResolvedMention,
+} from "@/lib/api/client";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { findWikiNodeById, slugifyWikiTitle } from "@/lib/wiki";
 import { useBlocker } from "@tanstack/react-router";
@@ -15,6 +21,7 @@ export interface WikiPageFormValues {
   slug: string;
   body: string;
   parentPageId: string;
+  tagIds: string[];
 }
 
 export interface WikiPageEditConflict {
@@ -27,6 +34,7 @@ interface WikiPageFormProps {
   mode: "create" | "edit";
   initialValues: WikiPageFormValues;
   initialMentions?: WikiResolvedMention[];
+  availableTags?: InventoryTag[];
   tree: WikiPageTreeItem[];
   editingPageId?: string;
   submitting: boolean;
@@ -36,10 +44,19 @@ interface WikiPageFormProps {
   onCancel: () => void;
 }
 
+function sameTagSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  const setA = new Set(a);
+  return b.every((id) => setA.has(id));
+}
+
 export function WikiPageForm({
   mode,
   initialValues,
   initialMentions,
+  availableTags = [],
   tree,
   editingPageId,
   submitting,
@@ -55,15 +72,23 @@ export function WikiPageForm({
   );
   const [body, setBody] = useState(initialValues.body);
   const [parentPageId, setParentPageId] = useState(initialValues.parentPageId);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>(initialValues.tagIds);
 
   const titleId = useId();
   const slugId = useId();
+
+  const toggleTag = (tagId: string) => {
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
+    );
+  };
 
   const isDirty =
     title !== initialValues.title ||
     slug !== initialValues.slug ||
     body !== initialValues.body ||
-    parentPageId !== initialValues.parentPageId;
+    parentPageId !== initialValues.parentPageId ||
+    !sameTagSet(selectedTagIds, initialValues.tagIds);
 
   const isDirtyRef = useRef(isDirty);
   isDirtyRef.current = isDirty;
@@ -94,6 +119,7 @@ export function WikiPageForm({
       slug: slug.trim(),
       body,
       parentPageId,
+      tagIds: selectedTagIds,
     });
   };
 
@@ -172,6 +198,7 @@ export function WikiPageForm({
                     slug: slug.trim(),
                     body,
                     parentPageId,
+                    tagIds: selectedTagIds,
                   })
                 }
               >
@@ -227,6 +254,45 @@ export function WikiPageForm({
           excludeSubtreeOfId={editingPageId}
           onChange={setParentPageId}
         />
+
+        <fieldset className="space-y-2">
+          <legend className="text-[12px] font-medium text-ink">Tags</legend>
+          {availableTags.length === 0 ? (
+            <p className="bg-surface px-3 py-2.5 text-[12px] text-ink-subtle">
+              No shared tags yet. Create tags from the Nodes page via Manage Tags.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 md:grid-cols-3">
+              {availableTags.map((tag) => {
+                const checkboxId = `${titleId}-tag-${tag.id}`;
+                const checked = selectedTagIds.includes(tag.id);
+                return (
+                  <div
+                    key={tag.id}
+                    className="flex items-center gap-2.5 bg-surface px-2.5 py-2 transition-colors duration-150 hover:bg-elevated"
+                  >
+                    <Checkbox
+                      id={checkboxId}
+                      checked={checked}
+                      onChange={() => toggleTag(tag.id)}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="inline-block h-1.5 w-1.5 shrink-0"
+                      style={{ backgroundColor: tag.color }}
+                    />
+                    <label
+                      htmlFor={checkboxId}
+                      className="cursor-pointer truncate text-[12px] text-ink"
+                    >
+                      {tag.name}
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
 
         <WikiMarkdownEditor value={body} onChange={setBody} mentions={initialMentions} />
       </form>

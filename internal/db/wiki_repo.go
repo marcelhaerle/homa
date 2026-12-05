@@ -61,21 +61,27 @@ type WikiSearchHitRecord struct {
 	Snippet string
 }
 
+// WikiPageEntityType is the polymorphic entity_tags.entity_type key for Wiki Pages.
+const WikiPageEntityType = "wiki_page"
+
 // ErrEditConflict indicates an optimistic-concurrency precondition failed because
 // the target Wiki Page was modified after the caller loaded it.
 var ErrEditConflict = errors.New("wiki page edit conflict")
 
-// WikiRepository abstracts persistence for Wiki Pages, Path redirects, and Mentions.
+// WikiRepository abstracts persistence for Wiki Pages, Path redirects, Mentions, and Tags.
 type WikiRepository interface {
-	CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string, mentions []WikiMentionRecord) (WikiPageRecord, error)
+	CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string, mentions []WikiMentionRecord, tagIDs []string) (WikiPageRecord, error)
 	GetWikiPageByID(ctx context.Context, id string) (WikiPageRecord, error)
 	ListAllWikiPages(ctx context.Context) ([]WikiPageRecord, error)
 	ListRecentWikiPages(ctx context.Context, limit int) ([]WikiPageRecord, error)
-	UpdateWikiPage(ctx context.Context, page WikiPageRecord, expectedUpdatedAt *time.Time, redirects WikiRedirectChanges, mentions []WikiMentionRecord) (WikiPageRecord, error)
+	UpdateWikiPage(ctx context.Context, page WikiPageRecord, expectedUpdatedAt *time.Time, redirects WikiRedirectChanges, mentions []WikiMentionRecord, tagIDs *[]string) (WikiPageRecord, error)
 	DeleteWikiPageReparentingChildren(ctx context.Context, id string, redirects WikiRedirectChanges) (bool, []WikiSlugCollision, error)
 	GetWikiPathRedirect(ctx context.Context, oldPath string) (string, error)
 	ListWikiBacklinkPageIDs(ctx context.Context, targetType, targetID string) ([]string, error)
 	SearchWikiPages(ctx context.Context, matchExpr string, limit int) ([]WikiSearchHitRecord, error)
+	ListTags(ctx context.Context) ([]TagRecord, error)
+	ListTagsForWikiPage(ctx context.Context, pageID string) ([]TagRecord, error)
+	ListWikiPageTagsByPageID(ctx context.Context) (map[string][]TagRecord, error)
 }
 
 // SQLiteWikiRepository implements WikiRepository against SQLite via sqlc.
@@ -93,12 +99,13 @@ func NewSQLiteWikiRepository(conn *sql.DB) *SQLiteWikiRepository {
 }
 
 // CreateWikiPage inserts a new Wiki Page, removes any redirect occupying its Path,
-// indexes its Mentions, and returns the created Page with joined editor info.
+// indexes its Mentions, assigns any shared Tags, and returns the created Page with joined editor info.
 func (r *SQLiteWikiRepository) CreateWikiPage(
 	ctx context.Context,
 	page WikiPageRecord,
 	clearRedirectPath string,
 	mentions []WikiMentionRecord,
+	tagIDs []string,
 ) (WikiPageRecord, error) {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -133,6 +140,10 @@ func (r *SQLiteWikiRepository) CreateWikiPage(
 	}
 
 	if err := replaceWikiMentions(ctx, qtx, page.ID, mentions); err != nil {
+		return WikiPageRecord{}, err
+	}
+
+	if err := insertEntityTags(ctx, qtx, WikiPageEntityType, page.ID, tagIDs); err != nil {
 		return WikiPageRecord{}, err
 	}
 
@@ -223,13 +234,15 @@ func (r *SQLiteWikiRepository) ListRecentWikiPages(ctx context.Context, limit in
 
 // UpdateWikiPage updates an existing Wiki Page, atomically enforces expectedUpdatedAt
 // when provided, records any old-Path redirects and clears redirects for newly occupied Paths,
-// rewrites the Page's Mention index entries, and returns the updated Page with joined editor info.
+// rewrites the Page's Mention index entries and (when tagIDs != nil) its shared Tag assignments,
+// and returns the updated Page with joined editor info.
 func (r *SQLiteWikiRepository) UpdateWikiPage(
 	ctx context.Context,
 	page WikiPageRecord,
 	expectedUpdatedAt *time.Time,
 	redirects WikiRedirectChanges,
 	mentions []WikiMentionRecord,
+	tagIDs *[]string,
 ) (WikiPageRecord, error) {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -288,6 +301,18 @@ func (r *SQLiteWikiRepository) UpdateWikiPage(
 
 	if err := replaceWikiMentions(ctx, qtx, page.ID, mentions); err != nil {
 		return WikiPageRecord{}, err
+	}
+
+	if tagIDs != nil {
+		if err := qtx.DeleteEntityTags(ctx, sqlc.DeleteEntityTagsParams{
+			EntityType: WikiPageEntityType,
+			EntityID:   page.ID,
+		}); err != nil {
+			return WikiPageRecord{}, fmt.Errorf("clear wiki page tags: %w", err)
+		}
+		if err := insertEntityTags(ctx, qtx, WikiPageEntityType, page.ID, *tagIDs); err != nil {
+			return WikiPageRecord{}, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -362,6 +387,13 @@ func (r *SQLiteWikiRepository) DeleteWikiPageReparentingChildren(
 		if len(collisions) > 0 {
 			return false, collisions, nil
 		}
+	}
+
+	if err := qtx.DeleteEntityTags(ctx, sqlc.DeleteEntityTagsParams{
+		EntityType: WikiPageEntityType,
+		EntityID:   id,
+	}); err != nil {
+		return false, nil, fmt.Errorf("delete wiki page entity tags: %w", err)
 	}
 
 	// Delete the page first to free its own slug at target.ParentPageID (in case a child
@@ -459,6 +491,51 @@ LIMIT ?`
 		return nil, fmt.Errorf("iterate wiki search hits: %w", err)
 	}
 	return hits, nil
+}
+
+// ListTags returns all shared tags ordered by name.
+func (r *SQLiteWikiRepository) ListTags(ctx context.Context) ([]TagRecord, error) {
+	rows, err := r.queries.ListTags(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list tags: %w", err)
+	}
+	return mapTagRows(rows)
+}
+
+// ListTagsForWikiPage returns all shared tags assigned to a specific Wiki Page.
+func (r *SQLiteWikiRepository) ListTagsForWikiPage(ctx context.Context, pageID string) ([]TagRecord, error) {
+	rows, err := r.queries.ListTagsForEntity(ctx, sqlc.ListTagsForEntityParams{
+		EntityType: WikiPageEntityType,
+		EntityID:   pageID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list wiki page tags: %w", err)
+	}
+	return mapTagRows(rows)
+}
+
+// ListWikiPageTagsByPageID loads all shared tag assignments for Wiki Pages keyed by Page ID.
+func (r *SQLiteWikiRepository) ListWikiPageTagsByPageID(ctx context.Context) (map[string][]TagRecord, error) {
+	rows, err := r.queries.ListAllEntityTagsByType(ctx, WikiPageEntityType)
+	if err != nil {
+		return nil, fmt.Errorf("list all wiki page tags: %w", err)
+	}
+	grouped := make(map[string][]TagRecord)
+	for _, row := range rows {
+		rec, mapErr := mapTagRow(sqlc.Tag{
+			ID:        row.ID,
+			Name:      row.Name,
+			Slug:      row.Slug,
+			Color:     row.Color,
+			CreatedAt: row.CreatedAt,
+			UpdatedAt: row.UpdatedAt,
+		})
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		grouped[row.EntityID] = append(grouped[row.EntityID], rec)
+	}
+	return grouped, nil
 }
 
 func replaceWikiMentions(

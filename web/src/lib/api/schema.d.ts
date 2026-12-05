@@ -2121,6 +2121,8 @@ export interface components {
             parent_page_id?: string;
             /** @description Optional URL slug (auto-generated from title when omitted) */
             slug?: string;
+            /** @description Shared tag IDs to assign */
+            tag_ids?: string[] | null;
             /** @description Page title */
             title: string;
         };
@@ -3732,6 +3734,8 @@ export interface components {
             path: string;
             /** @description URL slug unique among siblings */
             slug: string;
+            /** @description Shared tags assigned to this Page */
+            tags: components["schemas"]["PageTag"][] | null;
             /** @description Page title */
             title: string;
             /**
@@ -3769,6 +3773,8 @@ export interface components {
             path: string;
             /** @description URL slug */
             slug: string;
+            /** @description Shared tags assigned to this Page */
+            tags: components["schemas"]["PageTag"][] | null;
             /** @description Page title */
             title: string;
             /**
@@ -3776,6 +3782,16 @@ export interface components {
              * @description UTC last-updated timestamp
              */
             updated_at: string;
+        };
+        PageTag: {
+            /** @description Hex color (#RRGGBB) for visual grouping */
+            color: string;
+            /** @description Unique tag identifier */
+            id: string;
+            /** @description Human-readable tag label */
+            name: string;
+            /** @description Normalized unique tag slug */
+            slug: string;
         };
         PageTreeItem: {
             /**
@@ -3793,6 +3809,8 @@ export interface components {
             path: string;
             /** @description URL slug */
             slug: string;
+            /** @description Shared tags assigned to this Page */
+            tags: components["schemas"]["PageTag"][] | null;
             /** @description Page title */
             title: string;
         };
@@ -5358,6 +5376,8 @@ export interface components {
             parent_page_id?: string;
             /** @description Updated URL slug */
             slug?: string;
+            /** @description Complete replacement list of assigned tag IDs */
+            tag_ids?: string[];
             /** @description Updated Page title */
             title?: string;
         };
@@ -9051,6 +9071,8 @@ export interface operations {
             query?: {
                 /** @description Maximum number of recent pages to return */
                 limit?: number;
+                /** @description Filter recently updated Pages by one or more shared tag IDs */
+                tag_id?: string[] | null;
             };
             header?: never;
             path?: never;
@@ -9114,7 +9136,10 @@ export interface operations {
     };
     "get-wiki-tree": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Filter Wiki Page tree by one or more shared tag IDs (keeps ancestors of matching Pages visible) */
+                tag_id?: string[] | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

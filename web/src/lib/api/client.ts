@@ -122,6 +122,7 @@ export type PlanSummary = components["schemas"]["PlanSummary"];
 export type WikiPage = components["schemas"]["Page"];
 export type WikiPageBreadcrumb = components["schemas"]["PageBreadcrumb"];
 export type WikiPageEditor = components["schemas"]["PageEditor"];
+export type WikiPageTag = components["schemas"]["PageTag"];
 export type WikiPageSummary = components["schemas"]["PageSummary"];
 export type WikiPageTreeItem = components["schemas"]["PageTreeItem"];
 export type WikiResolvedMention = components["schemas"]["ResolvedMention"];
@@ -1262,6 +1263,7 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
 function normalizeWikiTreeItems(items: WikiPageTreeItem[] | null | undefined): WikiPageTreeItem[] {
   return (items ?? []).map((item) => ({
     ...item,
+    tags: item.tags ?? [],
     children: normalizeWikiTreeItems(item.children),
   }));
 }
@@ -1270,26 +1272,44 @@ function normalizeWikiPage(page: WikiPage): WikiPage {
   return {
     ...page,
     breadcrumbs: page.breadcrumbs ?? [],
+    tags: page.tags ?? [],
     mentions: page.mentions ?? [],
   };
 }
 
-export async function getWikiTree(): Promise<WikiPageTreeItem[]> {
-  const { data, error } = await apiClient.GET("/api/v1/wiki/pages/tree");
+export async function getWikiTree(tagIds?: string[]): Promise<WikiPageTreeItem[]> {
+  const cleanedTagIds = (tagIds ?? []).filter(Boolean);
+  const { data, error } = await apiClient.GET("/api/v1/wiki/pages/tree", {
+    params: {
+      query: cleanedTagIds.length > 0 ? { tag_id: cleanedTagIds } : undefined,
+    },
+  });
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to load wiki page tree"));
   }
   return normalizeWikiTreeItems(data.roots);
 }
 
-export async function listRecentWikiPages(limit = 10): Promise<WikiPageSummary[]> {
+export async function listRecentWikiPages(
+  limit = 10,
+  tagIds?: string[],
+): Promise<WikiPageSummary[]> {
+  const cleanedTagIds = (tagIds ?? []).filter(Boolean);
   const { data, error } = await apiClient.GET("/api/v1/wiki/pages/recent", {
-    params: { query: { limit } },
+    params: {
+      query: {
+        limit,
+        ...(cleanedTagIds.length > 0 ? { tag_id: cleanedTagIds } : {}),
+      },
+    },
   });
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to load recently updated wiki pages"));
   }
-  return data.pages ?? [];
+  return (data.pages ?? []).map((page) => ({
+    ...page,
+    tags: page.tags ?? [],
+  }));
 }
 
 export async function getWikiPageByPath(pagePath: string): Promise<WikiPage | null> {
