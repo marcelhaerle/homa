@@ -1,5 +1,5 @@
-import { MarkdownView } from "@/components/ui/markdown";
 import type { CodeMirrorMarkdownEditorHandle } from "@/components/wiki/CodeMirrorMarkdownEditor";
+import { WikiMarkdownView } from "@/components/wiki/WikiMarkdownView";
 import type { MarkdownFormatAction } from "@/lib/markdown-formatting";
 import { cn } from "@/lib/utils";
 import {
@@ -145,7 +145,7 @@ export function WikiMarkdownEditor({
           className="min-h-[420px] border border-hairline bg-surface p-5"
         >
           {value.trim() ? (
-            <MarkdownView content={value} />
+            <WikiMarkdownView content={value} />
           ) : (
             <p className="text-[13px] italic text-ink-subtle">Nothing to preview.</p>
           )}

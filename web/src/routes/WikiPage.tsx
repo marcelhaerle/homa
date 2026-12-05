@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
-import { MarkdownView } from "@/components/ui/markdown";
 import { Modal } from "@/components/ui/modal";
+import { WikiMarkdownView } from "@/components/wiki/WikiMarkdownView";
 import { WikiPageForm, type WikiPageFormValues } from "@/components/wiki/WikiPageForm";
 import { WikiTreeSidebar } from "@/components/wiki/WikiTreeSidebar";
 import {
@@ -290,7 +290,7 @@ function WikiPageView({
       </header>
 
       {page.body.trim() ? (
-        <MarkdownView content={page.body} />
+        <WikiMarkdownView content={page.body} />
       ) : (
         <p className="text-[13px] italic text-ink-subtle">
           This page has no content yet. Click Edit to start writing.

@@ -43,6 +43,13 @@
   --homa-status-ok: #1f8555;
   --homa-status-warn: #b57a17;
   --homa-status-err: #c24141;
+  --homa-syn-comment: #6b7688;
+  --homa-syn-keyword: #2563a8;
+  --homa-syn-string: #1f7a4f;
+  --homa-syn-number: #a86812;
+  --homa-syn-title: #1d528f;
+  --homa-syn-attr: #0f6b75;
+  --homa-syn-meta: #6b4c9a;
 }
 
 .dark {
@@ -59,6 +66,13 @@
   --homa-status-ok: #3ea875;
   --homa-status-warn: #d49a3a;
   --homa-status-err: #d45d5d;
+  --homa-syn-comment: #687385;
+  --homa-syn-keyword: #6ca8eb;
+  --homa-syn-string: #5ec290;
+  --homa-syn-number: #e0a84b;
+  --homa-syn-title: #89bef7;
+  --homa-syn-attr: #63bfc9;
+  --homa-syn-meta: #b494e8;
 }
 
 @layer base {
@@ -74,6 +88,77 @@
   samp {
     font-family: var(--font-mono);
   }
+}
+
+.hljs {
+  color: var(--homa-ink);
+  background: transparent;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--homa-syn-comment);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst,
+.hljs-section,
+.hljs-doctag {
+  color: var(--homa-syn-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-template-variable,
+.hljs-bullet {
+  color: var(--homa-syn-string);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-type,
+.hljs-built_in {
+  color: var(--homa-syn-number);
+}
+
+.hljs-title,
+.hljs-title\.function_,
+.hljs-title\.class_,
+.hljs-function {
+  color: var(--homa-syn-title);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-property,
+.hljs-name,
+.hljs-tag {
+  color: var(--homa-syn-attr);
+}
+
+.hljs-meta,
+.hljs-meta .hljs-keyword {
+  color: var(--homa-syn-meta);
+}
+
+.hljs-addition {
+  color: var(--homa-status-ok);
+}
+
+.hljs-deletion {
+  color: var(--homa-status-err);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 600;
 }
 
 @media (prefers-reduced-motion: reduce) {
