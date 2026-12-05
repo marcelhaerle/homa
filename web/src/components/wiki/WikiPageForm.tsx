@@ -1,9 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { ParentPagePicker } from "@/components/wiki/ParentPagePicker";
+import { WikiMarkdownEditor } from "@/components/wiki/WikiMarkdownEditor";
 import type { WikiPageTreeItem } from "@/lib/api/client";
 import { findWikiNodeById, slugifyWikiTitle } from "@/lib/wiki";
-import { type FormEvent, useId, useState } from "react";
+import { useBlocker } from "@tanstack/react-router";
+import { type FormEvent, useId, useRef, useState } from "react";
 
 export interface WikiPageFormValues {
   title: string;
@@ -43,7 +46,21 @@ export function WikiPageForm({
 
   const titleId = useId();
   const slugId = useId();
-  const bodyId = useId();
+
+  const isDirty =
+    title !== initialValues.title ||
+    slug !== initialValues.slug ||
+    body !== initialValues.body ||
+    parentPageId !== initialValues.parentPageId;
+
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+
+  const blocker = useBlocker({
+    shouldBlockFn: () => isDirtyRef.current,
+    enableBeforeUnload: () => isDirtyRef.current,
+    withResolver: true,
+  });
 
   const parentNode = parentPageId ? findWikiNodeById(tree, parentPageId) : null;
   const effectiveSlug = slug.trim() || slugifyWikiTitle(title);
@@ -69,90 +86,96 @@ export function WikiPageForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-3xl space-y-6">
-      <div className="flex items-center justify-between gap-4 border-b border-hairline pb-4">
-        <div className="space-y-1">
-          <h1 className="text-lg font-semibold tracking-tight text-ink">
-            {mode === "create" ? "New Wiki Page" : "Edit Wiki Page"}
-          </h1>
-          <p className="font-mono text-[12px] text-ink-subtle">{previewPath}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" size="sm" disabled={submitting}>
-            {submitting
-              ? mode === "create"
-                ? "Creating..."
-                : "Saving..."
-              : mode === "create"
-                ? "Create Page"
-                : "Save Changes"}
-          </Button>
-        </div>
-      </div>
-
-      {errorMessage && (
-        <div
-          role="alert"
-          className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err"
-        >
-          {errorMessage}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <label htmlFor={titleId} className="block text-[12px] font-medium text-ink">
-            Title
-          </label>
-          <Input
-            id={titleId}
-            required
-            value={title}
-            onChange={(event) => handleTitleChange(event.target.value)}
-            placeholder="e.g. VLAN Architecture"
-          />
+    <>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="flex items-center justify-between gap-4 border-b border-hairline pb-4">
+          <div className="space-y-1">
+            <h1 className="text-lg font-semibold tracking-tight text-ink">
+              {mode === "create" ? "New Wiki Page" : "Edit Wiki Page"}
+            </h1>
+            <p className="font-mono text-[12px] text-ink-subtle">{previewPath}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={submitting}>
+              {submitting
+                ? mode === "create"
+                  ? "Creating..."
+                  : "Saving..."
+                : mode === "create"
+                  ? "Create Page"
+                  : "Save Changes"}
+            </Button>
+          </div>
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor={slugId} className="block text-[12px] font-medium text-ink">
-            Slug
-          </label>
-          <Input
-            id={slugId}
-            value={slug}
-            onChange={(event) => {
-              setSlugTouched(true);
-              setSlug(event.target.value);
-            }}
-            placeholder="vlan-architecture"
-            className="font-mono"
-          />
+        {errorMessage && (
+          <div
+            role="alert"
+            className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err"
+          >
+            {errorMessage}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor={titleId} className="block text-[12px] font-medium text-ink">
+              Title
+            </label>
+            <Input
+              id={titleId}
+              required
+              value={title}
+              onChange={(event) => handleTitleChange(event.target.value)}
+              placeholder="e.g. VLAN Architecture"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor={slugId} className="block text-[12px] font-medium text-ink">
+              Slug
+            </label>
+            <Input
+              id={slugId}
+              value={slug}
+              onChange={(event) => {
+                setSlugTouched(true);
+                setSlug(event.target.value);
+              }}
+              placeholder="vlan-architecture"
+              className="font-mono"
+            />
+          </div>
         </div>
-      </div>
 
-      <ParentPagePicker
-        tree={tree}
-        value={parentPageId}
-        excludeSubtreeOfId={editingPageId}
-        onChange={setParentPageId}
-      />
-
-      <div className="space-y-1.5">
-        <label htmlFor={bodyId} className="block text-[12px] font-medium text-ink">
-          Markdown Content
-        </label>
-        <textarea
-          id={bodyId}
-          rows={18}
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          placeholder="Write documentation in Markdown..."
-          className="w-full border border-hairline bg-surface p-3 font-mono text-[13px] leading-relaxed text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-2 focus:outline-offset-2 focus:outline-accent"
+        <ParentPagePicker
+          tree={tree}
+          value={parentPageId}
+          excludeSubtreeOfId={editingPageId}
+          onChange={setParentPageId}
         />
-      </div>
-    </form>
+
+        <WikiMarkdownEditor value={body} onChange={setBody} />
+      </form>
+
+      <Modal
+        open={blocker.status === "blocked"}
+        title="Unsaved changes"
+        description="You have unsaved changes on this page. Leaving now will discard them."
+        onClose={() => blocker.reset?.()}
+      >
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <Button type="button" variant="secondary" size="sm" onClick={() => blocker.reset?.()}>
+            Stay
+          </Button>
+          <Button type="button" variant="destructive" size="sm" onClick={() => blocker.proceed?.()}>
+            Leave without saving
+          </Button>
+        </div>
+      </Modal>
+    </>
   );
 }

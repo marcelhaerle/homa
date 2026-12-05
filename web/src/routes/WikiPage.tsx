@@ -348,7 +348,7 @@ export function WikiPage() {
     onSuccess: async (created) => {
       setFormError(null);
       await queryClient.invalidateQueries({ queryKey: ["wiki"] });
-      await navigate({ to: `/wiki/${created.path}` });
+      await navigate({ to: `/wiki/${created.path}`, ignoreBlocker: true });
     },
     onError: (err) => {
       setFormError(err instanceof Error ? err.message : "Failed to create page");
@@ -366,7 +366,7 @@ export function WikiPage() {
     onSuccess: async (updated) => {
       setFormError(null);
       await queryClient.invalidateQueries({ queryKey: ["wiki"] });
-      await navigate({ to: `/wiki/${updated.path}` });
+      await navigate({ to: `/wiki/${updated.path}`, ignoreBlocker: true });
     },
     onError: (err) => {
       setFormError(err instanceof Error ? err.message : "Failed to save changes");
@@ -399,7 +399,7 @@ export function WikiPage() {
     queryClient.setQueryData(["wiki", "page", "by-path", currentPage.path], currentPage);
     const targetUrl =
       route.kind === "edit" ? `/wiki/${currentPage.path}/-/edit` : `/wiki/${currentPage.path}`;
-    void navigate({ to: targetUrl, replace: true });
+    void navigate({ to: targetUrl, replace: true, ignoreBlocker: true });
   }, [activePagePath, currentPage, navigate, queryClient, route.kind]);
 
   return (

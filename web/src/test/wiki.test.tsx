@@ -258,7 +258,9 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
 
     await user.type(screen.getByLabelText("Title"), "Proxmox Cluster");
     expect(screen.getByLabelText("Slug")).toHaveValue("proxmox-cluster");
-    await user.type(screen.getByLabelText("Markdown Content"), "## Nodes\n\nThree-node cluster.");
+    const editor = await screen.findByLabelText("Markdown Content");
+    await user.click(editor);
+    await user.paste("## Nodes\n\nThree-node cluster.");
     await user.click(screen.getByRole("button", { name: "Create Page" }));
 
     // Navigates to the newly created Page view by Path.
@@ -272,7 +274,9 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
     expect(await screen.findByRole("heading", { name: "New Wiki Page" })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Title"), "Backups");
-    await user.type(screen.getByLabelText("Markdown Content"), "Nightly PBS snapshots.");
+    const childEditor = await screen.findByLabelText("Markdown Content");
+    await user.click(childEditor);
+    await user.paste("Nightly PBS snapshots.");
     await user.click(screen.getByRole("button", { name: "Create Page" }));
 
     expect(await screen.findByRole("heading", { name: "Backups" })).toBeInTheDocument();
@@ -478,5 +482,124 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
     } finally {
       window.history.replaceState({}, "", "/");
     }
+  });
+
+  it("supports Write and Preview tabs, formatting toolbar, keyboard shortcuts, and saving", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([
+      {
+        id: "page-runbook",
+        title: "Power Outage Runbook",
+        slug: "power-outage",
+        body: "Initial notes",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+    ]);
+    state.registerHandlers();
+
+    render(<App initialPath="/wiki/power-outage/-/edit" />);
+
+    expect(await screen.findByRole("heading", { name: "Edit Wiki Page" })).toBeInTheDocument();
+
+    const editor = await screen.findByLabelText("Markdown Content");
+    expect(editor).toHaveTextContent("Initial notes");
+
+    // Enter Markdown content into the editor, then use toolbar and keyboard shortcuts.
+    await user.click(editor);
+    await user.paste("\n\nCheck UPS battery ");
+
+    // Click Bold toolbar action to insert bold markdown at cursor.
+    await user.click(screen.getByRole("button", { name: "Bold" }));
+
+    // Exercise standard keyboard shortcuts: Ctrl+I (italic), Ctrl+B (bold), and Ctrl+K (link).
+    // Ctrl+K inside the editor must insert a link without opening the global search palette.
+    await user.keyboard("{End}{Enter}{Control>}i{/Control}");
+    await user.keyboard("{End}{Enter}{Control>}b{/Control}");
+    await user.keyboard("{End}{Enter}{Control>}k{/Control}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Switch to Preview tab and verify rendered Markdown via MarkdownView.
+    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(screen.getByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "true");
+    const previewPanel = screen.getByRole("tabpanel", { name: "Preview" });
+    expect(within(previewPanel).getByText(/Check UPS battery/)).toBeInTheDocument();
+    expect(
+      within(previewPanel)
+        .getAllByText("bold text")
+        .every((el) => el.tagName === "STRONG"),
+    ).toBe(true);
+    expect(within(previewPanel).getByText("italic text").tagName).toBe("EM");
+    expect(within(previewPanel).getByRole("link", { name: "link text" })).toHaveAttribute(
+      "href",
+      "url",
+    );
+
+    // Switch back to Write tab and save.
+    await user.click(screen.getByRole("tab", { name: "Write" }));
+    expect(screen.getByRole("tab", { name: "Write" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    // Navigates to the Page view with the saved formatted content and no unsaved-changes prompt.
+    expect(
+      await screen.findByRole("heading", { name: "Power Outage Runbook" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/Check UPS battery/)).toBeInTheDocument();
+    expect(screen.getAllByText("bold text").every((el) => el.tagName === "STRONG")).toBe(true);
+    expect(screen.getByText("italic text").tagName).toBe("EM");
+    expect(screen.getByRole("link", { name: "link text" })).toHaveAttribute("href", "url");
+  });
+
+  it("prompts for confirmation when leaving the edit screen with unsaved changes", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([
+      {
+        id: "page-net",
+        title: "Network",
+        slug: "network",
+        body: "Network root",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+      {
+        id: "page-storage",
+        title: "Storage",
+        slug: "storage",
+        body: "Storage root",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+    ]);
+    state.registerHandlers();
+
+    render(<App initialPath="/wiki/network/-/edit" />);
+
+    expect(await screen.findByRole("heading", { name: "Edit Wiki Page" })).toBeInTheDocument();
+    await screen.findByLabelText("Markdown Content");
+
+    // Make an unsaved edit via toolbar.
+    await user.click(screen.getByRole("button", { name: "Heading" }));
+
+    // Attempt to leave via Cancel -> opens unsaved-changes dialog.
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Unsaved changes")).toBeInTheDocument();
+
+    // Choosing "Stay" keeps us on the edit screen with edits intact.
+    await user.click(within(dialog).getByRole("button", { name: "Stay" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("heading", { name: "Edit Wiki Page" })).toBeInTheDocument();
+
+    // Attempt to leave via Wiki tree link -> opens unsaved-changes dialog again.
+    const treeNav = screen.getByLabelText("Wiki pages tree");
+    await user.click(within(treeNav).getByRole("link", { name: "Storage" }));
+    const secondDialog = await screen.findByRole("dialog");
+    await user.click(within(secondDialog).getByRole("button", { name: "Leave without saving" }));
+
+    // Navigates to Storage page after confirming.
+    expect(await screen.findByRole("heading", { name: "Storage" })).toBeInTheDocument();
   });
 });
