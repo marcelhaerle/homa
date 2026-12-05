@@ -5,9 +5,9 @@ import { SubnetFormDrawer } from "@/components/ipam/SubnetFormDrawer";
 import { UtilizationBar } from "@/components/ipam/UtilizationBar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { TagChip } from "@/components/ui/tag-chip";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
 import {
   type InventoryIPAllocation,
   type InventorySubnet,
@@ -653,43 +653,26 @@ export function NetworksPage() {
         }}
       />
 
-      <Modal
+      <EntityDeleteModal
         open={subnetToDelete !== null}
+        entityType="subnet"
+        entityId={subnetToDelete?.id}
         title="Delete Subnet"
         description={
           subnetToDelete
             ? `Delete "${subnetToDelete.name}" (${subnetToDelete.cidr})? All IP allocations belonging to this subnet will also be removed.`
             : undefined
         }
+        confirmLabel="Delete Subnet"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => {
+          if (subnetToDelete) {
+            deleteMutation.mutate(subnetToDelete.id);
+          }
+        }}
         onClose={() => setSubnetToDelete(null)}
-      >
-        {subnetToDelete && (
-          <div className="space-y-4">
-            {deleteMutation.error instanceof Error && (
-              <div
-                role="alert"
-                className="border-l-2 border-status-err bg-surface px-3.5 py-2.5 text-[13px] text-ink"
-              >
-                {deleteMutation.error.message}
-              </div>
-            )}
-
-            <div className="flex justify-end gap-3">
-              <Button variant="secondary" size="sm" onClick={() => setSubnetToDelete(null)}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(subnetToDelete.id)}
-                className="bg-status-err text-white hover:bg-status-err/90"
-              >
-                {deleteMutation.isPending ? "Deleting..." : "Delete Subnet"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      />
     </div>
   );
 }

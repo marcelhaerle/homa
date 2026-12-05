@@ -4,6 +4,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
 import {
   type InventoryProxyRoute,
   type InventoryTag,
@@ -457,6 +458,15 @@ export function ProxyRouteFormDrawer({
           </Button>
         </div>
       </form>
+
+      {open && route && (
+        <EntityWikiSection
+          entityType="proxy_route"
+          entityId={route.id}
+          entityLabel={route.hostname}
+          variant="drawer"
+        />
+      )}
     </Drawer>
   );
 }

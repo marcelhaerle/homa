@@ -528,6 +528,9 @@ export const handlers = [
   http.get("/api/v1/wiki/pages/:id/backlinks", () => {
     return HttpResponse.json({ pages: [] });
   }),
+  http.get("/api/v1/wiki/backlinks/:targetType/:targetId", () => {
+    return HttpResponse.json({ pages: [] });
+  }),
   http.get("/api/v1/wiki/mentions/autocomplete", ({ request }) => {
     const url = new URL(request.url);
     return HttpResponse.json({

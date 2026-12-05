@@ -1388,6 +1388,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wiki/backlinks/{target_type}/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Wiki Backlinks
+         * @description Returns all Wiki Pages that mention any registered mentionable target (Entity or Page) by type and ID.
+         */
+        get: operations["list-wiki-backlinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wiki/mentions/autocomplete": {
         parameters: {
             query?: never;
@@ -8828,6 +8848,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebhookDelivery"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-wiki-backlinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Registered mentionable type key (e.g. node, subnet, ip, service, dns_zone, dns_record, proxy_route, automation_target, page) */
+                target_type: string;
+                /** @description Target identifier */
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiBacklinksResponse"];
                 };
             };
             /** @description Error */

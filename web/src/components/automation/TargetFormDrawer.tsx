@@ -4,6 +4,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
 import {
   type AutomationProvider,
   type AutomationTarget,
@@ -1016,6 +1017,15 @@ export function TargetFormDrawer({
           </Button>
         </div>
       </form>
+
+      {open && target && (
+        <EntityWikiSection
+          entityType="automation_target"
+          entityId={target.id}
+          entityLabel={target.name}
+          variant="drawer"
+        />
+      )}
     </Drawer>
   );
 }

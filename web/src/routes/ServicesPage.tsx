@@ -2,10 +2,10 @@ import { TagsDrawer } from "@/components/inventory/TagsDrawer";
 import { ServiceFormDrawer } from "@/components/services/ServiceFormDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { TagChip } from "@/components/ui/tag-chip";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
 import {
   type InventoryService,
   deleteService,
@@ -652,43 +652,26 @@ export function ServicesPage() {
         }}
       />
 
-      <Modal
+      <EntityDeleteModal
         open={serviceToDelete !== null}
+        entityType="service"
+        entityId={serviceToDelete?.id}
         title="Delete Service"
         description={
           serviceToDelete
             ? `Delete "${serviceToDelete.name}" from the services directory?`
             : undefined
         }
+        confirmLabel="Delete Service"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => {
+          if (serviceToDelete) {
+            deleteMutation.mutate(serviceToDelete.id);
+          }
+        }}
         onClose={() => setServiceToDelete(null)}
-      >
-        {serviceToDelete && (
-          <div className="space-y-4">
-            {deleteMutation.error instanceof Error && (
-              <div
-                role="alert"
-                className="border-l-2 border-status-err bg-surface px-3.5 py-2.5 text-[13px] text-ink"
-              >
-                {deleteMutation.error.message}
-              </div>
-            )}
-
-            <div className="flex justify-end gap-3">
-              <Button variant="secondary" size="sm" onClick={() => setServiceToDelete(null)}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(serviceToDelete.id)}
-                className="bg-status-err text-white hover:bg-status-err/90"
-              >
-                {deleteMutation.isPending ? "Deleting..." : "Delete Service"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      />
     </div>
   );
 }

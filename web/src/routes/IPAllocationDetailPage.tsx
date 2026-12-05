@@ -3,8 +3,9 @@ import { LinkedDNSRecordsSection } from "@/components/dns/LinkedDNSRecordsSectio
 import { IPAllocationFormDrawer } from "@/components/ipam/IPAllocationFormDrawer";
 import { LinkedProxyRoutesSection } from "@/components/proxy/LinkedProxyRoutesSection";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
 import { StatusIndicator } from "@/components/ui/status-indicator";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
+import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
 import {
   acknowledgeDNSRecord,
   deleteIPAllocation,
@@ -334,6 +335,13 @@ export function IPAllocationDetailPage() {
         emptyMessage={`No reverse proxy routes target services on ${alloc.address}.`}
       />
 
+      <EntityWikiSection
+        entityType="ip"
+        entityId={alloc.id}
+        entityLabel={alloc.subnet_name ? `${alloc.address} (${alloc.subnet_name})` : alloc.address}
+        suggestedTitle={alloc.address}
+      />
+
       <IPAllocationFormDrawer
         open={editDrawerOpen}
         allocation={alloc}
@@ -349,36 +357,18 @@ export function IPAllocationDetailPage() {
         onClose={() => setDnsDrawerOpen(false)}
       />
 
-      <Modal
+      <EntityDeleteModal
         open={deleteModalOpen}
+        entityType="ip"
+        entityId={alloc.id}
         title="Delete IP Allocation"
         description={`Delete IP allocation ${alloc.address}? Linked DNS records will be flagged as unresolved.`}
+        confirmLabel="Delete IP"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteModalOpen(false)}
-      >
-        <div className="space-y-4">
-          {deleteMutation.error instanceof Error && (
-            <div
-              role="alert"
-              className="border-l-2 border-status-err bg-surface px-3.5 py-2.5 text-[13px] text-ink"
-            >
-              {deleteMutation.error.message}
-            </div>
-          )}
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" size="sm" onClick={() => setDeleteModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteMutation.mutate()}
-              className="bg-status-err text-white hover:bg-status-err/90"
-            >
-              {deleteMutation.isPending ? "Deleting..." : "Delete IP"}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      />
     </div>
   );
 }

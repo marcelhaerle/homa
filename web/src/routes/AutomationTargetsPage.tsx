@@ -2,10 +2,10 @@ import { PlanApplyDrawer } from "@/components/automation/PlanApplyDrawer";
 import { TargetFormDrawer } from "@/components/automation/TargetFormDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { Switch } from "@/components/ui/switch";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
 import {
   type AutomationTarget,
   type ConnectionTestResult,
@@ -775,44 +775,26 @@ export function AutomationTargetsPage() {
         }}
       />
 
-      <Modal
+      <EntityDeleteModal
         open={Boolean(targetToDelete)}
+        entityType="automation_target"
+        entityId={targetToDelete?.id}
         title="Delete Automation Target"
         description={
           targetToDelete
             ? `Delete automation target "${targetToDelete.name}" and permanently remove all encrypted credentials stored for it?`
             : undefined
         }
+        confirmLabel="Delete Target"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => {
+          if (targetToDelete) {
+            deleteMutation.mutate(targetToDelete.id);
+          }
+        }}
         onClose={() => setTargetToDelete(null)}
-      >
-        <div className="space-y-4">
-          {deleteMutation.error instanceof Error && (
-            <div
-              role="alert"
-              className="border-l-2 border-status-err bg-surface px-3.5 py-2.5 text-[13px] text-ink"
-            >
-              {deleteMutation.error.message}
-            </div>
-          )}
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" size="sm" onClick={() => setTargetToDelete(null)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              disabled={deleteMutation.isPending}
-              onClick={() => {
-                if (targetToDelete) {
-                  deleteMutation.mutate(targetToDelete.id);
-                }
-              }}
-              className="bg-status-err text-white hover:bg-status-err/90"
-            >
-              {deleteMutation.isPending ? "Deleting..." : "Delete Target"}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      />
     </div>
   );
 }

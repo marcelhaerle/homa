@@ -1,4 +1,9 @@
-import type { WikiPageTreeItem } from "@/lib/api/client";
+import type { WikiPageTreeItem, WikiResolvedMention } from "@/lib/api/client";
+import {
+  type MentionEntityType,
+  formatWikiMention,
+  sanitizeMentionLabel,
+} from "@/lib/wiki-mentions";
 
 export interface FlattenedWikiPageOption {
   id: string;
@@ -102,4 +107,58 @@ export function parseWikiSplat(rawSplat: string | undefined): ParsedWikiRoute {
     }
   }
   return { kind: "view", pagePath: cleaned };
+}
+
+export function buildNewWikiPageUrl(options: {
+  mentionType: MentionEntityType;
+  mentionId: string;
+  mentionLabel: string;
+  title?: string;
+}): string {
+  const params = new URLSearchParams();
+  params.set("mention_type", options.mentionType);
+  params.set("mention_id", options.mentionId);
+  params.set("mention_label", options.mentionLabel);
+  if (options.title) {
+    params.set("title", options.title);
+  }
+  return `/wiki/-/new?${params.toString()}`;
+}
+
+export interface ParsedNewWikiPageParams {
+  key: string;
+  parentPageId: string;
+  slug: string;
+  title: string;
+  body: string;
+  initialMentions: WikiResolvedMention[];
+}
+
+export function parseNewWikiPageParams(searchStr: string | undefined): ParsedNewWikiPageParams {
+  const searchParams = new URLSearchParams(searchStr ?? "");
+  const parentPageId = searchParams.get("parent") ?? "";
+  const slug = searchParams.get("slug") ?? "";
+  const titleParam = searchParams.get("title") ?? "";
+  const mentionType = searchParams.get("mention_type") ?? "";
+  const mentionId = searchParams.get("mention_id") ?? "";
+  const mentionLabel = searchParams.get("mention_label") ?? "";
+  const hasMention = Boolean(mentionType && mentionId && mentionLabel);
+
+  return {
+    key: `new:${parentPageId}:${slug}:${titleParam}:${mentionType}:${mentionId}`,
+    parentPageId,
+    slug,
+    title: titleParam || (hasMention ? mentionLabel : ""),
+    body: hasMention ? `${formatWikiMention(mentionType, mentionId, mentionLabel)}\n\n` : "",
+    initialMentions: hasMention
+      ? [
+          {
+            type: mentionType,
+            id: mentionId,
+            label: sanitizeMentionLabel(mentionLabel),
+            deleted: false,
+          },
+        ]
+      : [],
+  };
 }

@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
 import {
   type InventoryIPAllocation,
   type InventorySubnet,
@@ -559,42 +559,26 @@ export function IPAllocationsTable({
         </div>
       )}
 
-      <Modal
+      <EntityDeleteModal
         open={allocToDelete !== null}
+        entityType="ip"
+        entityId={allocToDelete?.id}
         title="Delete IP Allocation"
         description={
           allocToDelete
             ? `Release ${allocToDelete.address} from ${allocToDelete.subnet_name}? The address will immediately become available for reassignment.`
             : undefined
         }
+        confirmLabel="Delete Allocation"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => {
+          if (allocToDelete) {
+            deleteMutation.mutate(allocToDelete.id);
+          }
+        }}
         onClose={() => setAllocToDelete(null)}
-      >
-        {allocToDelete && (
-          <div className="space-y-4">
-            {deleteMutation.error instanceof Error && (
-              <div
-                role="alert"
-                className="border-l-2 border-status-err bg-surface px-3.5 py-2.5 text-[13px] text-ink"
-              >
-                {deleteMutation.error.message}
-              </div>
-            )}
-            <div className="flex justify-end gap-3">
-              <Button variant="secondary" size="sm" onClick={() => setAllocToDelete(null)}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(allocToDelete.id)}
-                className="bg-status-err text-white hover:bg-status-err/90"
-              >
-                {deleteMutation.isPending ? "Deleting..." : "Delete Allocation"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      />
     </div>
   );
 }

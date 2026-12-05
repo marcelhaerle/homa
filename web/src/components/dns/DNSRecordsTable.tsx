@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
 import {
   type InventoryDNSRecord,
   type InventoryDNSZone,
@@ -604,44 +604,26 @@ export function DNSRecordsTable({
         </>
       )}
 
-      <Modal
+      <EntityDeleteModal
         open={Boolean(recordToDelete)}
+        entityType="dns_record"
+        entityId={recordToDelete?.id}
         title="Delete DNS Record"
         description={
           recordToDelete
             ? `Delete ${recordToDelete.record_type} record "${recordToDelete.fqdn}"?`
             : undefined
         }
+        confirmLabel="Delete Record"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => {
+          if (recordToDelete) {
+            deleteMutation.mutate(recordToDelete.id);
+          }
+        }}
         onClose={() => setRecordToDelete(null)}
-      >
-        <div className="space-y-4">
-          {deleteMutation.error instanceof Error && (
-            <div
-              role="alert"
-              className="border-l-2 border-status-err bg-surface px-3.5 py-2.5 text-[13px] text-ink"
-            >
-              {deleteMutation.error.message}
-            </div>
-          )}
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" size="sm" onClick={() => setRecordToDelete(null)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              disabled={deleteMutation.isPending}
-              onClick={() => {
-                if (recordToDelete) {
-                  deleteMutation.mutate(recordToDelete.id);
-                }
-              }}
-              className="bg-status-err text-white hover:bg-status-err/90"
-            >
-              {deleteMutation.isPending ? "Deleting..." : "Delete Record"}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      />
     </div>
   );
 }

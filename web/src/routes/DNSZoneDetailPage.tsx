@@ -3,9 +3,10 @@ import { DNSRecordsTable } from "@/components/dns/DNSRecordsTable";
 import { DNSZoneFormDrawer } from "@/components/dns/DNSZoneFormDrawer";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/ui/markdown";
-import { Modal } from "@/components/ui/modal";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { TagChip } from "@/components/ui/tag-chip";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
+import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
 import {
   type InventoryDNSRecord,
   deleteDNSZone,
@@ -367,6 +368,8 @@ export function DNSZoneDetailPage() {
         )}
       </section>
 
+      <EntityWikiSection entityType="dns_zone" entityId={zone.id} entityLabel={zone.name} />
+
       <DNSZoneFormDrawer
         open={editDrawerOpen}
         zone={zone}
@@ -384,36 +387,18 @@ export function DNSZoneDetailPage() {
         }}
       />
 
-      <Modal
+      <EntityDeleteModal
         open={deleteModalOpen}
+        entityType="dns_zone"
+        entityId={zone.id}
         title="Delete DNS Zone"
         description={`Delete "${zone.name}" and all ${zone.record_count} DNS records inside it?`}
+        confirmLabel="Delete Zone"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteModalOpen(false)}
-      >
-        <div className="space-y-4">
-          {deleteMutation.error instanceof Error && (
-            <div
-              role="alert"
-              className="border-l-2 border-status-err bg-surface px-3.5 py-2.5 text-[13px] text-ink"
-            >
-              {deleteMutation.error.message}
-            </div>
-          )}
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" size="sm" onClick={() => setDeleteModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteMutation.mutate()}
-              className="bg-status-err text-white hover:bg-status-err/90"
-            >
-              {deleteMutation.isPending ? "Deleting..." : "Delete Zone"}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      />
     </div>
   );
 }

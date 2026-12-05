@@ -1328,3 +1328,182 @@ func TestWikiMentionsEveryEntityTypeAutocompleteResolutionAndDeletion(t *testing
 		}
 	}
 }
+
+func TestWikiEntityBacklinksAndDelete(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	// Unauthenticated request returns 401.
+	if rec := getRequest(t, handler, "/api/v1/wiki/backlinks/node/some-id", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated backlinks: expected 401, got %d", rec.Code)
+	}
+
+	// Unknown mentionable type returns 422.
+	if rec := getRequest(t, handler, "/api/v1/wiki/backlinks/unknown_type/some-id", "", cookie); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown type backlinks: expected 422, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Non-existent entity ID for a registered type returns 404.
+	if rec := getRequest(t, handler, "/api/v1/wiki/backlinks/node/does-not-exist", "", cookie); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing entity backlinks: expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	mustCreateID := func(path string, body map[string]any) string {
+		t.Helper()
+		rec := postJSON(t, handler, path, body, cookie)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("POST %s: expected 201, got %d: %s", path, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.ID == "" {
+			t.Fatalf("POST %s: invalid id response %q: %v", path, rec.Body.String(), err)
+		}
+		return out.ID
+	}
+
+	// Create several Entity types.
+	nodeID := mustCreateID("/api/v1/nodes", map[string]any{
+		"name":      "pve-core",
+		"node_type": "bare_metal",
+		"status":    "active",
+	})
+	unmentionedNodeID := mustCreateID("/api/v1/nodes", map[string]any{
+		"name":      "pve-spare",
+		"node_type": "bare_metal",
+		"status":    "active",
+		// Notes containing mention-like syntax must stay plain Markdown and never create Backlinks.
+		"notes": "Spares for [[node:" + nodeID + "|pve-core]]",
+	})
+	subnetID := mustCreateID("/api/v1/subnets", map[string]any{
+		"name": "Lab LAN",
+		"cidr": "10.30.0.0/24",
+	})
+	serviceID := mustCreateID("/api/v1/services", map[string]any{
+		"node_id":  nodeID,
+		"name":     "Grafana",
+		"protocol": "https",
+		"port":     3000,
+	})
+	zoneID := mustCreateID("/api/v1/dns/zones", map[string]any{
+		"name":        "lab.internal",
+		"default_ttl": 300,
+	})
+	dnsRecordID := mustCreateID("/api/v1/dns/records", map[string]any{
+		"zone_id":     zoneID,
+		"name":        "grafana",
+		"record_type": "A",
+		"value":       "10.30.0.10",
+		"managed":     true,
+	})
+	proxyRouteID := mustCreateID("/api/v1/proxy-routes", map[string]any{
+		"hostname":     "grafana.lab.internal",
+		"upstream_url": "http://10.30.0.10:3000",
+		"tls_mode":     "auto",
+		"enabled":      true,
+	})
+
+	// Create a parent Page and two Pages mentioning the Entities.
+	opsID := mustCreateID("/api/v1/wiki/pages", map[string]any{
+		"title": "Operations",
+		"slug":  "operations",
+	})
+	runbookID := mustCreateID("/api/v1/wiki/pages", map[string]any{
+		"title":          "Monitoring Runbook",
+		"slug":           "monitoring-runbook",
+		"parent_page_id": opsID,
+		"body": strings.Join([]string{
+			"Host: [[node:" + nodeID + "|pve-core]]",
+			"Service: [[service:" + serviceID + "|Grafana]]",
+			"DNS: [[dns_record:" + dnsRecordID + "|A grafana.lab.internal]]",
+			"Proxy: [[proxy_route:" + proxyRouteID + "|grafana.lab.internal]]",
+		}, "\n"),
+	})
+	archID := mustCreateID("/api/v1/wiki/pages", map[string]any{
+		"title": "Architecture Overview",
+		"slug":  "architecture-overview",
+		"body":  "Core node [[node:" + nodeID + "|pve-core]] lives on [[subnet:" + subnetID + "|Lab LAN]].",
+	})
+
+	type backlinkSummary struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		Path  string `json:"path"`
+	}
+	getBacklinks := func(targetType, targetID string) []backlinkSummary {
+		t.Helper()
+		rec := getRequest(t, handler, "/api/v1/wiki/backlinks/"+targetType+"/"+targetID, "", cookie)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET backlinks %s/%s: expected 200, got %d: %s", targetType, targetID, rec.Code, rec.Body.String())
+		}
+		var payload struct {
+			Pages []backlinkSummary `json:"pages"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode backlinks: %v", err)
+		}
+		return payload.Pages
+	}
+
+	// Node has 2 backlinks sorted alphabetically by title (Architecture Overview, Monitoring Runbook).
+	// Notes on unmentionedNodeID must NOT contribute a backlink.
+	nodeBL := getBacklinks("node", nodeID)
+	if len(nodeBL) != 2 {
+		t.Fatalf("node backlinks: expected 2, got %+v", nodeBL)
+	}
+	if nodeBL[0].ID != archID || nodeBL[0].Path != "architecture-overview" {
+		t.Fatalf("node backlinks[0]: unexpected %+v", nodeBL[0])
+	}
+	if nodeBL[1].ID != runbookID || nodeBL[1].Path != "operations/monitoring-runbook" {
+		t.Fatalf("node backlinks[1]: unexpected %+v", nodeBL[1])
+	}
+
+	// Unmentioned node has 0 backlinks.
+	if emptyBL := getBacklinks("node", unmentionedNodeID); len(emptyBL) != 0 {
+		t.Fatalf("unmentioned node backlinks: expected 0, got %+v", emptyBL)
+	}
+
+	// Subnet, Service, DNS Record, Proxy Route each report their mentioning Page.
+	for _, tc := range []struct {
+		targetType string
+		targetID   string
+		wantPageID string
+	}{
+		{"subnet", subnetID, archID},
+		{"service", serviceID, runbookID},
+		{"dns_record", dnsRecordID, runbookID},
+		{"proxy_route", proxyRouteID, runbookID},
+	} {
+		bl := getBacklinks(tc.targetType, tc.targetID)
+		if len(bl) != 1 || bl[0].ID != tc.wantPageID {
+			t.Errorf("%s/%s backlinks: expected [%s], got %+v", tc.targetType, tc.targetID, tc.wantPageID, bl)
+		}
+	}
+
+	// Deleting a mentioned Entity succeeds (not blocked by Backlinks) and leaves the Mention reported as deleted.
+	if delRec := deleteRequest(t, handler, "/api/v1/proxy-routes/"+proxyRouteID, "", cookie); delRec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE proxy route: expected 204, got %d: %s", delRec.Code, delRec.Body.String())
+	}
+
+	pageRec := getRequest(t, handler, "/api/v1/wiki/pages/"+runbookID, "", cookie)
+	if pageRec.Code != http.StatusOK {
+		t.Fatalf("GET runbook after proxy route delete: expected 200, got %d: %s", pageRec.Code, pageRec.Body.String())
+	}
+	var runbook wikiPageResponse
+	_ = json.Unmarshal(pageRec.Body.Bytes(), &runbook)
+	var foundProxy bool
+	for _, m := range runbook.Mentions {
+		if m.Type == "proxy_route" && m.ID == proxyRouteID {
+			foundProxy = true
+			if !m.Deleted || m.Label != "grafana.lab.internal" || m.DetailURL != "" {
+				t.Fatalf("expected deleted proxy_route mention with last-known label, got %+v", m)
+			}
+		}
+	}
+	if !foundProxy {
+		t.Fatalf("expected proxy_route mention to remain in page mentions after delete, got %+v", runbook.Mentions)
+	}
+}

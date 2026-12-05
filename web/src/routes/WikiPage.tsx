@@ -16,7 +16,7 @@ import {
   updateWikiPage,
 } from "@/lib/api/client";
 import { formatUTCTimestamp } from "@/lib/inventory";
-import { findWikiNodeByPath, parseWikiSplat } from "@/lib/wiki";
+import { findWikiNodeByPath, parseNewWikiPageParams, parseWikiSplat } from "@/lib/wiki";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, Clock, FilePlus, Link2, Pencil, Plus, Trash2, User } from "lucide-react";
@@ -356,9 +356,7 @@ export function WikiPage() {
   const rawSplat = location.pathname.replace(/^\/wiki\/?/, "");
   const route = parseWikiSplat(rawSplat);
 
-  const searchParams = new URLSearchParams(location.searchStr ?? "");
-  const initialParentId = searchParams.get("parent") ?? "";
-  const initialSlug = searchParams.get("slug") ?? "";
+  const newPageParams = parseNewWikiPageParams(location.searchStr);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -490,14 +488,15 @@ export function WikiPage() {
 
         {route.kind === "new" && (
           <WikiPageForm
-            key={`new:${initialParentId}:${initialSlug}`}
+            key={newPageParams.key}
             mode="create"
             initialValues={{
-              title: "",
-              slug: initialSlug,
-              body: "",
-              parentPageId: initialParentId,
+              title: newPageParams.title,
+              slug: newPageParams.slug,
+              body: newPageParams.body,
+              parentPageId: newPageParams.parentPageId,
             }}
+            initialMentions={newPageParams.initialMentions}
             tree={tree}
             submitting={createMutation.isPending}
             errorMessage={formError}

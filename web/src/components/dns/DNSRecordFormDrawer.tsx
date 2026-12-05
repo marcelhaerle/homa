@@ -3,6 +3,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
 import {
   type InventoryDNSRecord,
   type InventoryDNSZone,
@@ -559,6 +560,16 @@ export function DNSRecordFormDrawer({
           </Button>
         </div>
       </form>
+
+      {open && record && (
+        <EntityWikiSection
+          entityType="dns_record"
+          entityId={record.id}
+          entityLabel={`${record.record_type} ${record.fqdn}`}
+          suggestedTitle={record.fqdn}
+          variant="drawer"
+        />
+      )}
     </Drawer>
   );
 }

@@ -1,3 +1,4 @@
+import type { MentionType } from "@/lib/wiki-mentions";
 import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 
@@ -1414,6 +1415,19 @@ export async function listWikiPageBacklinks(id: string): Promise<WikiPageSummary
   });
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to load wiki page backlinks"));
+  }
+  return data.pages ?? [];
+}
+
+export async function listWikiBacklinks(
+  targetType: MentionType,
+  targetId: string,
+): Promise<WikiPageSummary[]> {
+  const { data, error } = await apiClient.GET("/api/v1/wiki/backlinks/{target_type}/{target_id}", {
+    params: { path: { target_type: targetType, target_id: targetId } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load wiki backlinks"));
   }
   return data.pages ?? [];
 }

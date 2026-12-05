@@ -85,6 +85,11 @@ type WikiBacklinksResponse struct {
 	Pages []wiki.PageSummary `json:"pages" doc:"Wiki Pages that mention this target"`
 }
 
+type wikiBacklinksInput struct {
+	TargetType string `path:"target_type" minLength:"1" doc:"Registered mentionable type key (e.g. node, subnet, ip, service, dns_zone, dns_record, proxy_route, automation_target, page)"`
+	TargetID   string `path:"target_id" minLength:"1" doc:"Target identifier"`
+}
+
 type wikiBacklinksOutput struct {
 	Body WikiBacklinksResponse
 }
@@ -281,6 +286,23 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
 	}, func(ctx context.Context, input *wikiPageIDInput) (*wikiBacklinksOutput, error) {
 		pages, err := wikiSvc.ListPageBacklinks(ctx, input.ID)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiBacklinksOutput{Body: WikiBacklinksResponse{Pages: pages}}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "list-wiki-backlinks",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/backlinks/{target_type}/{target_id}",
+		Summary:     "List Wiki Backlinks",
+		Description: "Returns all Wiki Pages that mention any registered mentionable target (Entity or Page) by type and ID.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *wikiBacklinksInput) (*wikiBacklinksOutput, error) {
+		pages, err := wikiSvc.ListBacklinks(ctx, input.TargetType, input.TargetID)
 		if err != nil {
 			return nil, mapWikiError(err)
 		}

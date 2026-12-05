@@ -172,6 +172,35 @@ func (s *Service) ListPageBacklinks(ctx context.Context, pageID string) ([]PageS
 	return s.listBacklinksWithIndex(ctx, idx, MentionTypePage, trimmed)
 }
 
+// ListBacklinks returns the Wiki Pages that mention any registered mentionable target
+// identified by targetType and targetID.
+func (s *Service) ListBacklinks(ctx context.Context, targetType, targetID string) ([]PageSummary, error) {
+	trimmedType := strings.TrimSpace(targetType)
+	trimmedID := strings.TrimSpace(targetID)
+	if trimmedType == "" || trimmedID == "" {
+		return nil, fmt.Errorf("%w: target type and ID are required", ErrValidation)
+	}
+	spec, ok := s.mentions.Lookup(trimmedType)
+	if !ok {
+		return nil, fmt.Errorf("%w: unknown mentionable type %q", ErrValidation, trimmedType)
+	}
+	if spec.Resolve != nil {
+		resolved, err := spec.Resolve(ctx, []string{trimmedID})
+		if err != nil {
+			return nil, fmt.Errorf("resolve %s %q: %w", trimmedType, trimmedID, err)
+		}
+		if _, exists := resolved[trimmedID]; !exists {
+			return nil, ErrNotFound
+		}
+	}
+	all, err := s.repo.ListAllWikiPages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idx := buildPageIndex(all)
+	return s.listBacklinksWithIndex(ctx, idx, trimmedType, trimmedID)
+}
+
 func (s *Service) listBacklinksWithIndex(
 	ctx context.Context,
 	idx pageIndex,
