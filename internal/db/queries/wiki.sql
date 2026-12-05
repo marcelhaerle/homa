@@ -91,3 +91,22 @@ WHERE parent_page_id = ?;
 -- name: DeleteWikiPage :execrows
 DELETE FROM wiki_pages
 WHERE id = ?;
+
+-- name: GetWikiPathRedirect :one
+SELECT page_id
+FROM wiki_path_redirects
+WHERE old_path = ?;
+
+-- name: UpsertWikiPathRedirect :exec
+INSERT INTO wiki_path_redirects (
+    old_path,
+    page_id,
+    created_at
+) VALUES (?, ?, ?)
+ON CONFLICT(old_path) DO UPDATE SET
+    page_id = excluded.page_id,
+    created_at = excluded.created_at;
+
+-- name: DeleteWikiPathRedirect :exec
+DELETE FROM wiki_path_redirects
+WHERE old_path = ?;

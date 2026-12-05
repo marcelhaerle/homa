@@ -447,3 +447,174 @@ func TestWikiDeleteReparentingAndCollisionRejection(t *testing.T) {
 		t.Fatalf("re-parented child-x at root x: expected 200, got %d: %s", gotRootX.Code, gotRootX.Body.String())
 	}
 }
+
+func createTestWikiPage(t *testing.T, handler http.Handler, cookie *http.Cookie, title, slug string, parentID *string) wikiPageResponse {
+	t.Helper()
+	payload := map[string]any{"title": title, "slug": slug}
+	if parentID != nil {
+		payload["parent_page_id"] = *parentID
+	}
+	rec := postJSON(t, handler, "/api/v1/wiki/pages", payload, cookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create page %q: expected 201, got %d: %s", title, rec.Code, rec.Body.String())
+	}
+	var out wikiPageResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode page %q: %v", title, err)
+	}
+	return out
+}
+
+func assertWikiPathResolves(t *testing.T, handler http.Handler, cookie *http.Cookie, lookupPath, expectedID, canonicalPath string) {
+	t.Helper()
+	rec := getRequest(t, handler, "/api/v1/wiki/pages/by-path?path="+lookupPath, "", cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET by-path %q: expected 200, got %d: %s", lookupPath, rec.Code, rec.Body.String())
+	}
+	var got wikiPageResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode by-path %q: %v", lookupPath, err)
+	}
+	if got.ID != expectedID || got.Path != canonicalPath {
+		t.Fatalf("by-path %q: expected id=%s path=%q, got id=%s path=%q", lookupPath, expectedID, canonicalPath, got.ID, got.Path)
+	}
+}
+
+func TestWikiPathRedirectsAfterRenameAndDescendants(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	net := createTestWikiPage(t, handler, cookie, "Network", "net", nil)
+	vlans := createTestWikiPage(t, handler, cookie, "VLANs", "vlans", &net.ID)
+	iot := createTestWikiPage(t, handler, cookie, "IoT", "iot", &vlans.ID)
+
+	// Rename root slug from "net" -> "network".
+	patchRec := patchJSON(t, handler, "/api/v1/wiki/pages/"+net.ID, map[string]any{
+		"slug": "network",
+	}, cookie)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("rename net -> network: expected 200, got %d: %s", patchRec.Code, patchRec.Body.String())
+	}
+
+	// Old paths for the renamed page and all its descendants resolve to the canonical paths.
+	assertWikiPathResolves(t, handler, cookie, "net", net.ID, "network")
+	assertWikiPathResolves(t, handler, cookie, "net/vlans", vlans.ID, "network/vlans")
+	assertWikiPathResolves(t, handler, cookie, "net/vlans/iot", iot.ID, "network/vlans/iot")
+}
+
+func TestWikiPathRedirectsAfterMoveAndAncestorMove(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	infra := createTestWikiPage(t, handler, cookie, "Infra", "infra", nil)
+	net := createTestWikiPage(t, handler, cookie, "Network", "network", nil)
+	vlans := createTestWikiPage(t, handler, cookie, "VLANs", "vlans", &net.ID)
+	iot := createTestWikiPage(t, handler, cookie, "IoT", "iot", &vlans.ID)
+
+	// Move "network" under "infra" -> network becomes infra/network, vlans becomes infra/network/vlans, iot becomes infra/network/vlans/iot.
+	moveUnderInfra := postJSON(t, handler, "/api/v1/wiki/pages/"+net.ID+"/move", map[string]any{
+		"parent_page_id": infra.ID,
+	}, cookie)
+	if moveUnderInfra.Code != http.StatusOK {
+		t.Fatalf("move network under infra: expected 200, got %d: %s", moveUnderInfra.Code, moveUnderInfra.Body.String())
+	}
+
+	assertWikiPathResolves(t, handler, cookie, "network", net.ID, "infra/network")
+	assertWikiPathResolves(t, handler, cookie, "network/vlans", vlans.ID, "infra/network/vlans")
+	assertWikiPathResolves(t, handler, cookie, "network/vlans/iot", iot.ID, "infra/network/vlans/iot")
+
+	// Now move "vlans" to the root -> vlans becomes "vlans", iot becomes "vlans/iot".
+	moveToRoot := postJSON(t, handler, "/api/v1/wiki/pages/"+vlans.ID+"/move", map[string]any{
+		"parent_page_id": "",
+	}, cookie)
+	if moveToRoot.Code != http.StatusOK {
+		t.Fatalf("move vlans to root: expected 200, got %d: %s", moveToRoot.Code, moveToRoot.Body.String())
+	}
+
+	// Both historical paths (from before the first move AND before the root move) reach vlans and iot in one hop.
+	assertWikiPathResolves(t, handler, cookie, "network/vlans", vlans.ID, "vlans")
+	assertWikiPathResolves(t, handler, cookie, "infra/network/vlans", vlans.ID, "vlans")
+	assertWikiPathResolves(t, handler, cookie, "network/vlans/iot", iot.ID, "vlans/iot")
+	assertWikiPathResolves(t, handler, cookie, "infra/network/vlans/iot", iot.ID, "vlans/iot")
+}
+
+func TestWikiPathRedirectsChainsTakeoverAndDeleteCleanup(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	// 1. Repeated renames: v1 -> v2 -> v3 -> v4.
+	page := createTestWikiPage(t, handler, cookie, "Runbook", "v1", nil)
+	for _, nextSlug := range []string{"v2", "v3", "v4"} {
+		rec := patchJSON(t, handler, "/api/v1/wiki/pages/"+page.ID, map[string]any{"slug": nextSlug}, cookie)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("rename to %q: expected 200, got %d: %s", nextSlug, rec.Code, rec.Body.String())
+		}
+	}
+	for _, oldPath := range []string{"v1", "v2", "v3"} {
+		assertWikiPathResolves(t, handler, cookie, oldPath, page.ID, "v4")
+	}
+
+	// 2. Takeover by a newly created Page on "v1": live Page wins, redirect is removed.
+	replacement := createTestWikiPage(t, handler, cookie, "New V1", "v1", nil)
+	assertWikiPathResolves(t, handler, cookie, "v1", replacement.ID, "v1")
+	assertWikiPathResolves(t, handler, cookie, "v2", page.ID, "v4")
+
+	// Deleting the replacement leaves "v1" as 404 (the removed redirect does not resurrect).
+	delRepl := deleteRequest(t, handler, "/api/v1/wiki/pages/"+replacement.ID, "", cookie)
+	if delRepl.Code != http.StatusNoContent {
+		t.Fatalf("delete replacement: expected 204, got %d: %s", delRepl.Code, delRepl.Body.String())
+	}
+	if rec := getRequest(t, handler, "/api/v1/wiki/pages/by-path?path=v1", "", cookie); rec.Code != http.StatusNotFound {
+		t.Fatalf("deleted takeover path v1: expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Takeover by moving a child Page to root onto redirected Path "v2": moved Page wins, redirect removed.
+	holder := createTestWikiPage(t, handler, cookie, "Holder", "holder", nil)
+	mover := createTestWikiPage(t, handler, cookie, "Mover", "v2", &holder.ID)
+	moveRec := postJSON(t, handler, "/api/v1/wiki/pages/"+mover.ID+"/move", map[string]any{
+		"parent_page_id": "",
+	}, cookie)
+	if moveRec.Code != http.StatusOK {
+		t.Fatalf("move mover to root v2: expected 200, got %d: %s", moveRec.Code, moveRec.Body.String())
+	}
+	assertWikiPathResolves(t, handler, cookie, "v2", mover.ID, "v2")
+	assertWikiPathResolves(t, handler, cookie, "holder/v2", mover.ID, "v2")
+
+	// Deleting mover proves the old redirect at "v2" was removed (does not fall back to "page").
+	delMover := deleteRequest(t, handler, "/api/v1/wiki/pages/"+mover.ID, "", cookie)
+	if delMover.Code != http.StatusNoContent {
+		t.Fatalf("delete mover: expected 204, got %d: %s", delMover.Code, delMover.Body.String())
+	}
+	if rec := getRequest(t, handler, "/api/v1/wiki/pages/by-path?path=v2", "", cookie); rec.Code != http.StatusNotFound {
+		t.Fatalf("deleted move-takeover path v2: expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Deleting "page" removes all redirects pointing at it ("v3" becomes 404).
+	delPage := deleteRequest(t, handler, "/api/v1/wiki/pages/"+page.ID, "", cookie)
+	if delPage.Code != http.StatusNoContent {
+		t.Fatalf("delete page: expected 204, got %d: %s", delPage.Code, delPage.Body.String())
+	}
+	for _, gonePath := range []string{"v3", "v4"} {
+		if rec := getRequest(t, handler, "/api/v1/wiki/pages/by-path?path="+gonePath, "", cookie); rec.Code != http.StatusNotFound {
+			t.Fatalf("deleted page path %q: expected 404, got %d: %s", gonePath, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 5. Deleting a parent with children removes the parent's redirects and keeps re-parented children reachable via their old Paths.
+	section := createTestWikiPage(t, handler, cookie, "Section", "section", nil)
+	leaf := createTestWikiPage(t, handler, cookie, "Leaf", "leaf", &section.ID)
+	delSection := deleteRequest(t, handler, "/api/v1/wiki/pages/"+section.ID, "", cookie)
+	if delSection.Code != http.StatusNoContent {
+		t.Fatalf("delete section: expected 204, got %d: %s", delSection.Code, delSection.Body.String())
+	}
+	if rec := getRequest(t, handler, "/api/v1/wiki/pages/by-path?path=section", "", cookie); rec.Code != http.StatusNotFound {
+		t.Fatalf("deleted parent path section: expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+	assertWikiPathResolves(t, handler, cookie, "section/leaf", leaf.ID, "leaf")
+}

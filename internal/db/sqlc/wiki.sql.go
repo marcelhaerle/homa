@@ -73,6 +73,16 @@ func (q *Queries) DeleteWikiPage(ctx context.Context, id string) (int64, error) 
 	return result.RowsAffected()
 }
 
+const deleteWikiPathRedirect = `-- name: DeleteWikiPathRedirect :exec
+DELETE FROM wiki_path_redirects
+WHERE old_path = ?
+`
+
+func (q *Queries) DeleteWikiPathRedirect(ctx context.Context, oldPath string) error {
+	_, err := q.db.ExecContext(ctx, deleteWikiPathRedirect, oldPath)
+	return err
+}
+
 const getWikiPageByID = `-- name: GetWikiPageByID :one
 SELECT
     p.id,
@@ -119,6 +129,19 @@ func (q *Queries) GetWikiPageByID(ctx context.Context, id string) (GetWikiPageBy
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getWikiPathRedirect = `-- name: GetWikiPathRedirect :one
+SELECT page_id
+FROM wiki_path_redirects
+WHERE old_path = ?
+`
+
+func (q *Queries) GetWikiPathRedirect(ctx context.Context, oldPath string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getWikiPathRedirect, oldPath)
+	var page_id string
+	err := row.Scan(&page_id)
+	return page_id, err
 }
 
 const listAllWikiPages = `-- name: ListAllWikiPages :many
@@ -388,4 +411,26 @@ func (q *Queries) UpdateWikiPage(ctx context.Context, arg UpdateWikiPageParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertWikiPathRedirect = `-- name: UpsertWikiPathRedirect :exec
+INSERT INTO wiki_path_redirects (
+    old_path,
+    page_id,
+    created_at
+) VALUES (?, ?, ?)
+ON CONFLICT(old_path) DO UPDATE SET
+    page_id = excluded.page_id,
+    created_at = excluded.created_at
+`
+
+type UpsertWikiPathRedirectParams struct {
+	OldPath   string `json:"old_path"`
+	PageID    string `json:"page_id"`
+	CreatedAt string `json:"created_at"`
+}
+
+func (q *Queries) UpsertWikiPathRedirect(ctx context.Context, arg UpsertWikiPathRedirectParams) error {
+	_, err := q.db.ExecContext(ctx, upsertWikiPathRedirect, arg.OldPath, arg.PageID, arg.CreatedAt)
+	return err
 }

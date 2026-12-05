@@ -121,7 +121,7 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 		Method:      http.MethodGet,
 		Path:        "/api/v1/wiki/pages/by-path",
 		Summary:     "Get Wiki Page by Path",
-		Description: "Looks up a Wiki Page by its slash-delimited ancestor-slug Path.",
+		Description: "Looks up a Wiki Page by its slash-delimited ancestor-slug Path, resolving recorded Path redirects to the target Page and its canonical Path.",
 		Tags:        []string{"Wiki"},
 		Security:    protectedSecurity(auth.ScopeRead),
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},

@@ -128,16 +128,20 @@ func (s *Service) CreatePage(ctx context.Context, input CreatePageInput) (Page, 
 	}
 
 	var parentID *string
+	newPath := slug
 	if input.ParentPageID != nil {
 		trimmed := strings.TrimSpace(*input.ParentPageID)
 		if trimmed != "" {
-			if _, err := s.repo.GetWikiPageByID(ctx, trimmed); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return Page{}, fmt.Errorf("%w: parent page %q not found", ErrValidation, trimmed)
-				}
+			all, err := s.repo.ListAllWikiPages(ctx)
+			if err != nil {
 				return Page{}, err
 			}
+			idx := buildPageIndex(all)
+			if _, ok := idx.byID[trimmed]; !ok {
+				return Page{}, fmt.Errorf("%w: parent page %q not found", ErrValidation, trimmed)
+			}
 			parentID = &trimmed
+			newPath = idx.pathOf(trimmed) + "/" + slug
 		}
 	}
 
@@ -158,7 +162,7 @@ func (s *Service) CreatePage(ctx context.Context, input CreatePageInput) (Page, 
 		UpdatedAt:    now,
 	}
 
-	created, err := s.repo.CreateWikiPage(ctx, rec)
+	created, err := s.repo.CreateWikiPage(ctx, rec, newPath)
 	if err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			return Page{}, fmt.Errorf("%w: slug %q already exists among siblings", ErrConflict, slug)
@@ -174,13 +178,22 @@ func (s *Service) GetPageByID(ctx context.Context, id string) (Page, error) {
 	return s.hydratePage(ctx, strings.TrimSpace(id))
 }
 
-// GetPageByPath resolves a slash-delimited Path (e.g. "network/vlans/iot") to a Page.
+// GetPageByPath resolves a slash-delimited Path (e.g. "network/vlans/iot") to a Page,
+// falling back to recorded Path redirects when no live Page exists at the Path.
 func (s *Service) GetPageByPath(ctx context.Context, rawPath string) (Page, error) {
 	cleaned := strings.Trim(strings.TrimSpace(rawPath), "/")
 	if cleaned == "" {
 		return Page{}, fmt.Errorf("%w: path is required", ErrValidation)
 	}
-	segments := strings.Split(cleaned, "/")
+	rawSegments := strings.Split(cleaned, "/")
+	segments := make([]string, 0, len(rawSegments))
+	for _, seg := range rawSegments {
+		seg = strings.ToLower(strings.TrimSpace(seg))
+		if seg == "" {
+			return Page{}, ErrNotFound
+		}
+		segments = append(segments, seg)
+	}
 
 	all, err := s.repo.ListAllWikiPages(ctx)
 	if err != nil {
@@ -191,10 +204,6 @@ func (s *Service) GetPageByPath(ctx context.Context, rawPath string) (Page, erro
 	var currentParent string
 	var matched *db.WikiPageRecord
 	for _, seg := range segments {
-		seg = strings.ToLower(strings.TrimSpace(seg))
-		if seg == "" {
-			return Page{}, ErrNotFound
-		}
 		var found *db.WikiPageRecord
 		for _, candidate := range idx.children[currentParent] {
 			if candidate.Slug == seg {
@@ -204,15 +213,29 @@ func (s *Service) GetPageByPath(ctx context.Context, rawPath string) (Page, erro
 			}
 		}
 		if found == nil {
-			return Page{}, ErrNotFound
+			matched = nil
+			break
 		}
 		matched = found
 		currentParent = found.ID
 	}
-	if matched == nil {
+	if matched != nil {
+		return idx.toPage(matched.ID), nil
+	}
+
+	// Fall back to recorded redirects.
+	normalizedPath := strings.Join(segments, "/")
+	targetID, err := s.repo.GetWikiPathRedirect(ctx, normalizedPath)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Page{}, ErrNotFound
+		}
+		return Page{}, err
+	}
+	if _, ok := idx.byID[targetID]; !ok {
 		return Page{}, ErrNotFound
 	}
-	return idx.toPage(matched.ID), nil
+	return idx.toPage(targetID), nil
 }
 
 // GetTree returns the full Wiki Page hierarchy with siblings sorted alphabetically by title.
@@ -325,7 +348,13 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 		UpdatedAt:    time.Now().UTC(),
 	}
 
-	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec); err != nil {
+	newPrefix := slug
+	if parentID != nil {
+		newPrefix = idx.pathOf(*parentID) + "/" + slug
+	}
+	redirects := idx.redirectChangesForSubtree(existing.ID, newPrefix)
+
+	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec, redirects); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Page{}, ErrNotFound
 		}
@@ -352,7 +381,16 @@ func (s *Service) MovePage(ctx context.Context, id string, parentPageID *string,
 
 // DeletePage permanently deletes a Page and re-parents its direct children to its parent (or root).
 func (s *Service) DeletePage(ctx context.Context, id string) error {
-	deleted, collisions, err := s.repo.DeleteWikiPageReparentingChildren(ctx, strings.TrimSpace(id))
+	trimmedID := strings.TrimSpace(id)
+
+	all, err := s.repo.ListAllWikiPages(ctx)
+	if err != nil {
+		return err
+	}
+	idx := buildPageIndex(all)
+	redirects := idx.redirectChangesForReparentedChildren(trimmedID)
+
+	deleted, collisions, err := s.repo.DeleteWikiPageReparentingChildren(ctx, trimmedID, redirects)
 	if err != nil {
 		return err
 	}
@@ -468,6 +506,62 @@ func (idx pageIndex) pathOf(id string) string {
 		return ""
 	}
 	return crumbs[len(crumbs)-1].Path
+}
+
+func (idx pageIndex) subtreeIDs(rootID string) []string {
+	if _, ok := idx.byID[rootID]; !ok {
+		return nil
+	}
+	var out []string
+	var walk func(string)
+	walk = func(id string) {
+		out = append(out, id)
+		for _, child := range idx.children[id] {
+			walk(child.ID)
+		}
+	}
+	walk(rootID)
+	return out
+}
+
+func (idx pageIndex) redirectChangesForSubtree(rootID, newPrefix string) db.WikiRedirectChanges {
+	oldPrefix := idx.pathOf(rootID)
+	if oldPrefix == "" || oldPrefix == newPrefix {
+		return db.WikiRedirectChanges{}
+	}
+	var changes db.WikiRedirectChanges
+	for _, nodeID := range idx.subtreeIDs(rootID) {
+		oldPath := idx.pathOf(nodeID)
+		newPath := newPrefix + strings.TrimPrefix(oldPath, oldPrefix)
+		changes.Add = append(changes.Add, db.WikiPathRedirect{
+			OldPath: oldPath,
+			PageID:  nodeID,
+		})
+		changes.Clear = append(changes.Clear, newPath)
+	}
+	return changes
+}
+
+func (idx pageIndex) redirectChangesForReparentedChildren(deletedID string) db.WikiRedirectChanges {
+	target, ok := idx.byID[deletedID]
+	if !ok || len(idx.children[deletedID]) == 0 {
+		return db.WikiRedirectChanges{}
+	}
+	newParentPrefix := ""
+	if target.ParentPageID != nil {
+		newParentPrefix = idx.pathOf(*target.ParentPageID)
+	}
+	var combined db.WikiRedirectChanges
+	for _, child := range idx.children[deletedID] {
+		newChildPrefix := child.Slug
+		if newParentPrefix != "" {
+			newChildPrefix = newParentPrefix + "/" + child.Slug
+		}
+		childChanges := idx.redirectChangesForSubtree(child.ID, newChildPrefix)
+		combined.Add = append(combined.Add, childChanges.Add...)
+		combined.Clear = append(combined.Clear, childChanges.Clear...)
+	}
+	return combined
 }
 
 func (idx pageIndex) toPage(id string) Page {

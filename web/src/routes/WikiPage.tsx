@@ -18,7 +18,7 @@ import { findWikiNodeByPath, parseWikiSplat } from "@/lib/wiki";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, Clock, FilePlus, Pencil, Plus, Trash2, User } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 function LandingTreeList({ items, depth = 0 }: { items: WikiPageTreeItem[]; depth?: number }) {
   return (
@@ -392,12 +392,22 @@ export function WikiPage() {
   const currentPage = pageQuery.data;
   const childCount = currentPage?.child_count ?? 0;
 
+  useEffect(() => {
+    if (!currentPage || !activePagePath || currentPage.path === activePagePath) {
+      return;
+    }
+    queryClient.setQueryData(["wiki", "page", "by-path", currentPage.path], currentPage);
+    const targetUrl =
+      route.kind === "edit" ? `/wiki/${currentPage.path}/-/edit` : `/wiki/${currentPage.path}`;
+    void navigate({ to: targetUrl, replace: true });
+  }, [activePagePath, currentPage, navigate, queryClient, route.kind]);
+
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
       <WikiTreeSidebar
         roots={tree}
         isLoading={treeQuery.isLoading}
-        activePath={activePagePath || undefined}
+        activePath={currentPage?.path ?? (activePagePath || undefined)}
       />
 
       <div className="min-w-0 flex-1">

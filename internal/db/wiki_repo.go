@@ -34,14 +34,27 @@ type WikiSlugCollision struct {
 	ConflictingPageTitle string
 }
 
-// WikiRepository abstracts persistence for Wiki Pages.
+// WikiPathRedirect represents a redirect from a historical Path to a Wiki Page ID.
+type WikiPathRedirect struct {
+	OldPath string
+	PageID  string
+}
+
+// WikiRedirectChanges describes redirects to upsert and Paths whose redirects should be cleared.
+type WikiRedirectChanges struct {
+	Add   []WikiPathRedirect
+	Clear []string
+}
+
+// WikiRepository abstracts persistence for Wiki Pages and Path redirects.
 type WikiRepository interface {
-	CreateWikiPage(ctx context.Context, page WikiPageRecord) (WikiPageRecord, error)
+	CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string) (WikiPageRecord, error)
 	GetWikiPageByID(ctx context.Context, id string) (WikiPageRecord, error)
 	ListAllWikiPages(ctx context.Context) ([]WikiPageRecord, error)
 	ListRecentWikiPages(ctx context.Context, limit int) ([]WikiPageRecord, error)
-	UpdateWikiPage(ctx context.Context, page WikiPageRecord) (WikiPageRecord, error)
-	DeleteWikiPageReparentingChildren(ctx context.Context, id string) (bool, []WikiSlugCollision, error)
+	UpdateWikiPage(ctx context.Context, page WikiPageRecord, redirects WikiRedirectChanges) (WikiPageRecord, error)
+	DeleteWikiPageReparentingChildren(ctx context.Context, id string, redirects WikiRedirectChanges) (bool, []WikiSlugCollision, error)
+	GetWikiPathRedirect(ctx context.Context, oldPath string) (string, error)
 }
 
 // SQLiteWikiRepository implements WikiRepository against SQLite via sqlc.
@@ -58,9 +71,19 @@ func NewSQLiteWikiRepository(conn *sql.DB) *SQLiteWikiRepository {
 	}
 }
 
-// CreateWikiPage inserts a new Wiki Page and returns it with joined editor info.
-func (r *SQLiteWikiRepository) CreateWikiPage(ctx context.Context, page WikiPageRecord) (WikiPageRecord, error) {
-	_, err := r.queries.CreateWikiPage(ctx, sqlc.CreateWikiPageParams{
+// CreateWikiPage inserts a new Wiki Page, removes any redirect occupying its Path,
+// and returns the created Page with joined editor info.
+func (r *SQLiteWikiRepository) CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string) (WikiPageRecord, error) {
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return WikiPageRecord{}, fmt.Errorf("begin create wiki page tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	_, err = qtx.CreateWikiPage(ctx, sqlc.CreateWikiPageParams{
 		ID:           page.ID,
 		Title:        page.Title,
 		Slug:         page.Slug,
@@ -75,6 +98,16 @@ func (r *SQLiteWikiRepository) CreateWikiPage(ctx context.Context, page WikiPage
 			return WikiPageRecord{}, ErrConflict
 		}
 		return WikiPageRecord{}, fmt.Errorf("insert wiki page: %w", err)
+	}
+
+	if clearRedirectPath != "" {
+		if err := qtx.DeleteWikiPathRedirect(ctx, clearRedirectPath); err != nil {
+			return WikiPageRecord{}, fmt.Errorf("clear wiki path redirect on create: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return WikiPageRecord{}, fmt.Errorf("commit create wiki page tx: %w", err)
 	}
 	return r.GetWikiPageByID(ctx, page.ID)
 }
@@ -158,15 +191,30 @@ func (r *SQLiteWikiRepository) ListRecentWikiPages(ctx context.Context, limit in
 	return out, nil
 }
 
-// UpdateWikiPage updates an existing Wiki Page and returns it with joined editor info.
-func (r *SQLiteWikiRepository) UpdateWikiPage(ctx context.Context, page WikiPageRecord) (WikiPageRecord, error) {
-	_, err := r.queries.UpdateWikiPage(ctx, sqlc.UpdateWikiPageParams{
+// UpdateWikiPage updates an existing Wiki Page, atomically records any old-Path redirects
+// and clears redirects for newly occupied Paths, and returns it with joined editor info.
+func (r *SQLiteWikiRepository) UpdateWikiPage(
+	ctx context.Context,
+	page WikiPageRecord,
+	redirects WikiRedirectChanges,
+) (WikiPageRecord, error) {
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return WikiPageRecord{}, fmt.Errorf("begin update wiki page tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	nowStr := page.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	_, err = qtx.UpdateWikiPage(ctx, sqlc.UpdateWikiPageParams{
 		Title:        page.Title,
 		Slug:         page.Slug,
 		Body:         page.Body,
 		ParentPageID: nullableStringPtr(page.ParentPageID),
 		LastEditedBy: nullableStringPtr(page.LastEditedBy),
-		UpdatedAt:    page.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:    nowStr,
 		ID:           page.ID,
 	})
 	if err != nil {
@@ -178,6 +226,14 @@ func (r *SQLiteWikiRepository) UpdateWikiPage(ctx context.Context, page WikiPage
 		}
 		return WikiPageRecord{}, fmt.Errorf("update wiki page: %w", err)
 	}
+
+	if err := applyWikiRedirectChanges(ctx, qtx, redirects, nowStr); err != nil {
+		return WikiPageRecord{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return WikiPageRecord{}, fmt.Errorf("commit update wiki page tx: %w", err)
+	}
 	return r.GetWikiPageByID(ctx, page.ID)
 }
 
@@ -185,7 +241,11 @@ func (r *SQLiteWikiRepository) UpdateWikiPage(ctx context.Context, page WikiPage
 // to the deleted Page's parent (or root) in a single transaction. If any re-parented child's
 // slug would collide with an existing sibling at the target parent, the transaction is rolled
 // back and the collisions are returned.
-func (r *SQLiteWikiRepository) DeleteWikiPageReparentingChildren(ctx context.Context, id string) (bool, []WikiSlugCollision, error) {
+func (r *SQLiteWikiRepository) DeleteWikiPageReparentingChildren(
+	ctx context.Context,
+	id string,
+	redirects WikiRedirectChanges,
+) (bool, []WikiSlugCollision, error) {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return false, nil, fmt.Errorf("begin delete wiki page tx: %w", err)
@@ -246,8 +306,10 @@ func (r *SQLiteWikiRepository) DeleteWikiPageReparentingChildren(ctx context.Con
 	}
 
 	// Delete the page first to free its own slug at target.ParentPageID (in case a child
-	// has the same slug as the deleted page). The FK is DEFERRABLE INITIALLY DEFERRED so
-	// children can be re-parented immediately afterwards before COMMIT.
+	// has the same slug as the deleted page). The FK on wiki_pages.parent_page_id is
+	// DEFERRABLE INITIALLY DEFERRED so children can be re-parented immediately afterwards
+	// before COMMIT, while wiki_path_redirects.page_id ON DELETE CASCADE cleans up all
+	// redirects pointing to the deleted page.
 	affected, err := qtx.DeleteWikiPage(ctx, id)
 	if err != nil {
 		return false, nil, fmt.Errorf("delete wiki page: %w", err)
@@ -265,10 +327,56 @@ func (r *SQLiteWikiRepository) DeleteWikiPageReparentingChildren(ctx context.Con
 		}
 	}
 
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	if err := applyWikiRedirectChanges(ctx, qtx, redirects, nowStr); err != nil {
+		return false, nil, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return false, nil, fmt.Errorf("commit delete wiki page tx: %w", err)
 	}
 	return true, nil, nil
+}
+
+// GetWikiPathRedirect resolves a historical Path to its target Wiki Page ID.
+func (r *SQLiteWikiRepository) GetWikiPathRedirect(ctx context.Context, oldPath string) (string, error) {
+	pageID, err := r.queries.GetWikiPathRedirect(ctx, oldPath)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", sql.ErrNoRows
+		}
+		return "", fmt.Errorf("get wiki path redirect: %w", err)
+	}
+	return pageID, nil
+}
+
+func applyWikiRedirectChanges(
+	ctx context.Context,
+	qtx *sqlc.Queries,
+	redirects WikiRedirectChanges,
+	nowStr string,
+) error {
+	for _, redir := range redirects.Add {
+		if redir.OldPath == "" || redir.PageID == "" {
+			continue
+		}
+		if err := qtx.UpsertWikiPathRedirect(ctx, sqlc.UpsertWikiPathRedirectParams{
+			OldPath:   redir.OldPath,
+			PageID:    redir.PageID,
+			CreatedAt: nowStr,
+		}); err != nil {
+			return fmt.Errorf("upsert wiki path redirect %q: %w", redir.OldPath, err)
+		}
+	}
+	for _, path := range redirects.Clear {
+		if path == "" {
+			continue
+		}
+		if err := qtx.DeleteWikiPathRedirect(ctx, path); err != nil {
+			return fmt.Errorf("delete wiki path redirect %q: %w", path, err)
+		}
+	}
+	return nil
 }
 
 func mapWikiPageRow(

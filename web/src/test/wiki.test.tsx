@@ -22,8 +22,9 @@ const mockEditor = {
   email: "admin@homa.local",
 };
 
-function createWikiMockState(initial: MockPage[]) {
+function createWikiMockState(initial: MockPage[], initialRedirects: Record<string, string> = {}) {
   const pages = new Map<string, MockPage>(initial.map((p) => [p.id, { ...p }]));
+  const redirects = new Map<string, string>(Object.entries(initialRedirects));
 
   const computeBreadcrumbs = (id: string) => {
     const chain: MockPage[] = [];
@@ -98,6 +99,13 @@ function createWikiMockState(initial: MockPage[]) {
     for (const p of pages.values()) {
       if (computePath(p.id) === targetPath) {
         return toWikiPage(p);
+      }
+    }
+    const redirectedId = redirects.get(targetPath);
+    if (redirectedId) {
+      const target = pages.get(redirectedId);
+      if (target) {
+        return toWikiPage(target);
       }
     }
     return null;
@@ -408,5 +416,67 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Storage" })).toBeInTheDocument();
     });
+  });
+
+  it("redirects an old Path to the canonical URL when viewing or editing a Page", async () => {
+    const state = createWikiMockState(
+      [
+        {
+          id: "page-net",
+          title: "Network",
+          slug: "network",
+          body: "Network root",
+          created_at: "2026-12-01T10:00:00Z",
+          updated_at: "2026-12-01T10:00:00Z",
+        },
+        {
+          id: "page-vlans",
+          title: "VLANs",
+          slug: "vlans",
+          body: "VLANs guide",
+          parent_page_id: "page-net",
+          created_at: "2026-12-01T10:00:00Z",
+          updated_at: "2026-12-01T10:00:00Z",
+        },
+        {
+          id: "page-iot",
+          title: "IoT",
+          slug: "iot",
+          body: "Isolated VLAN 30.",
+          parent_page_id: "page-vlans",
+          created_at: "2026-12-01T10:00:00Z",
+          updated_at: "2026-12-02T15:00:00Z",
+        },
+      ],
+      {
+        "net/vlans/iot": "page-iot",
+      },
+    );
+    state.registerHandlers();
+
+    try {
+      window.history.replaceState({}, "", "/wiki/net/vlans/iot");
+      const { unmount } = render(<App />);
+
+      expect(await screen.findByRole("heading", { name: "IoT" })).toBeInTheDocument();
+      expect(screen.getByText("/wiki/network/vlans/iot")).toBeInTheDocument();
+
+      await waitFor(() => {
+        expect(window.location.pathname).toBe("/wiki/network/vlans/iot");
+      });
+
+      unmount();
+
+      window.history.replaceState({}, "", "/wiki/net/vlans/iot/-/edit");
+      render(<App />);
+
+      expect(await screen.findByRole("heading", { name: "Edit Wiki Page" })).toBeInTheDocument();
+
+      await waitFor(() => {
+        expect(window.location.pathname).toBe("/wiki/network/vlans/iot/-/edit");
+      });
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
   });
 });

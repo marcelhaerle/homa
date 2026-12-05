@@ -466,3 +466,9 @@ type WikiPage struct {
 	CreatedAt    string         `json:"created_at"`
 	UpdatedAt    string         `json:"updated_at"`
 }
+
+type WikiPathRedirect struct {
+	OldPath   string `json:"old_path"`
+	PageID    string `json:"page_id"`
+	CreatedAt string `json:"created_at"`
+}
