@@ -43,17 +43,19 @@ const (
 
 // Default and bounding values for Check configuration.
 const (
-	MinIntervalSeconds      = 10
-	MaxIntervalSeconds      = 86400
-	DefaultIntervalSeconds  = 60
-	MinTimeoutSeconds       = 1
-	MaxTimeoutSeconds       = 300
-	DefaultTimeoutSeconds   = 10
-	DefaultFailureThreshold = 3
-	DefaultSuccessThreshold = 2
-	MaxThreshold            = 100
-	MaxNameLength           = 120
-	MaxTargetLength         = 2048
+	MinIntervalSeconds         = 10
+	MaxIntervalSeconds         = 86400
+	DefaultIntervalSeconds     = 60
+	MinTimeoutSeconds          = 1
+	MaxTimeoutSeconds          = 300
+	DefaultTimeoutSeconds      = 10
+	DefaultFailureThreshold    = 3
+	DefaultSuccessThreshold    = 2
+	MaxThreshold               = 100
+	MinReminderIntervalSeconds = 10
+	MaxReminderIntervalSeconds = 604800
+	MaxNameLength              = 120
+	MaxTargetLength            = 2048
 )
 
 // GapReasonHomaDowntime marks a no-data gap caused by Homa not running.
@@ -115,31 +117,33 @@ type HTTPAuthInput struct {
 
 // Check is a first-class monitoring Entity with its configuration and derived Health.
 type Check struct {
-	ID                   string          `json:"id" doc:"Unique Check identifier"`
-	Name                 string          `json:"name" doc:"Human-readable Check name"`
-	Type                 CheckType       `json:"type" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
-	Target               string          `json:"target" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
-	HTTPMethod           string          `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
-	HTTPAuth             *HTTPAuthStatus `json:"http_auth,omitempty" doc:"Masked HTTP credential metadata for http Checks (never exposes plaintext secrets)"`
-	DNSRecordType        string          `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV)"`
-	DNSResolver          string          `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
-	IntervalSeconds      int             `json:"interval_seconds" doc:"Execution interval in seconds (minimum 10)"`
-	TimeoutSeconds       int             `json:"timeout_seconds" doc:"Per-run timeout in seconds"`
-	Conditions           []Condition     `json:"conditions" doc:"Typed Conditions that must all pass (AND)"`
-	FailureThreshold     int             `json:"failure_threshold" doc:"Consecutive failures required to flip Health to unhealthy"`
-	SuccessThreshold     int             `json:"success_threshold" doc:"Consecutive successes required to flip Health back to healthy"`
-	Enabled              bool            `json:"enabled" doc:"Whether the runner executes this Check"`
-	Notes                string          `json:"notes,omitempty" doc:"Markdown documentation Notes"`
-	Health               HealthState     `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy)"`
-	ConsecutiveFailures  int             `json:"consecutive_failures" doc:"Current consecutive failed runs"`
-	ConsecutiveSuccesses int             `json:"consecutive_successes" doc:"Current consecutive passing runs"`
-	LastRunAt            *time.Time      `json:"last_run_at,omitempty" doc:"Timestamp of the most recent Check run"`
-	LastStateChangeAt    *time.Time      `json:"last_state_change_at,omitempty" doc:"Timestamp of the most recent Health transition"`
-	LastResponseTimeMS   *int64          `json:"last_response_time_ms,omitempty" doc:"Response time in milliseconds of the most recent run"`
-	LastPassed           *bool           `json:"last_passed,omitempty" doc:"Whether the most recent run passed"`
-	LastError            string          `json:"last_error,omitempty" doc:"Error message from the most recent run, if any"`
-	CreatedAt            time.Time       `json:"created_at" doc:"Creation timestamp"`
-	UpdatedAt            time.Time       `json:"updated_at" doc:"Last modification timestamp"`
+	ID                      string          `json:"id" doc:"Unique Check identifier"`
+	Name                    string          `json:"name" doc:"Human-readable Check name"`
+	Type                    CheckType       `json:"type" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
+	Target                  string          `json:"target" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
+	HTTPMethod              string          `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
+	HTTPAuth                *HTTPAuthStatus `json:"http_auth,omitempty" doc:"Masked HTTP credential metadata for http Checks (never exposes plaintext secrets)"`
+	DNSRecordType           string          `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV)"`
+	DNSResolver             string          `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
+	IntervalSeconds         int             `json:"interval_seconds" doc:"Execution interval in seconds (minimum 10)"`
+	TimeoutSeconds          int             `json:"timeout_seconds" doc:"Per-run timeout in seconds"`
+	Conditions              []Condition     `json:"conditions" doc:"Typed Conditions that must all pass (AND)"`
+	FailureThreshold        int             `json:"failure_threshold" doc:"Consecutive failures required to flip Health to unhealthy"`
+	SuccessThreshold        int             `json:"success_threshold" doc:"Consecutive successes required to flip Health back to healthy"`
+	ReminderIntervalSeconds int             `json:"reminder_interval_seconds" doc:"Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
+	Enabled                 bool            `json:"enabled" doc:"Whether the runner executes this Check"`
+	Notes                   string          `json:"notes,omitempty" doc:"Markdown documentation Notes"`
+	Health                  HealthState     `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy)"`
+	ConsecutiveFailures     int             `json:"consecutive_failures" doc:"Current consecutive failed runs"`
+	ConsecutiveSuccesses    int             `json:"consecutive_successes" doc:"Current consecutive passing runs"`
+	LastRunAt               *time.Time      `json:"last_run_at,omitempty" doc:"Timestamp of the most recent Check run"`
+	LastStateChangeAt       *time.Time      `json:"last_state_change_at,omitempty" doc:"Timestamp of the most recent Health transition"`
+	LastAlertedAt           *time.Time      `json:"last_alerted_at,omitempty" doc:"Timestamp of the most recent check.unhealthy alert or reminder"`
+	LastResponseTimeMS      *int64          `json:"last_response_time_ms,omitempty" doc:"Response time in milliseconds of the most recent run"`
+	LastPassed              *bool           `json:"last_passed,omitempty" doc:"Whether the most recent run passed"`
+	LastError               string          `json:"last_error,omitempty" doc:"Error message from the most recent run, if any"`
+	CreatedAt               time.Time       `json:"created_at" doc:"Creation timestamp"`
+	UpdatedAt               time.Time       `json:"updated_at" doc:"Last modification timestamp"`
 }
 
 // CheckResult is the recorded outcome of one execution of a Check.
@@ -214,38 +218,40 @@ type SearchCheckHit struct {
 
 // CreateCheckInput contains fields for creating a new Check.
 type CreateCheckInput struct {
-	Name             string
-	Type             string
-	Target           string
-	HTTPMethod       string
-	HTTPAuth         *HTTPAuthInput
-	DNSRecordType    string
-	DNSResolver      string
-	IntervalSeconds  int
-	TimeoutSeconds   int
-	Conditions       []Condition
-	FailureThreshold int
-	SuccessThreshold int
-	Enabled          *bool
-	Notes            string
+	Name                    string
+	Type                    string
+	Target                  string
+	HTTPMethod              string
+	HTTPAuth                *HTTPAuthInput
+	DNSRecordType           string
+	DNSResolver             string
+	IntervalSeconds         int
+	TimeoutSeconds          int
+	Conditions              []Condition
+	FailureThreshold        int
+	SuccessThreshold        int
+	ReminderIntervalSeconds int
+	Enabled                 *bool
+	Notes                   string
 }
 
 // UpdateCheckInput contains optional fields for patching an existing Check.
 type UpdateCheckInput struct {
-	Name             *string
-	Type             *string
-	Target           *string
-	HTTPMethod       *string
-	HTTPAuth         *HTTPAuthInput
-	DNSRecordType    *string
-	DNSResolver      *string
-	IntervalSeconds  *int
-	TimeoutSeconds   *int
-	Conditions       *[]Condition
-	FailureThreshold *int
-	SuccessThreshold *int
-	Enabled          *bool
-	Notes            *string
+	Name                    *string
+	Type                    *string
+	Target                  *string
+	HTTPMethod              *string
+	HTTPAuth                *HTTPAuthInput
+	DNSRecordType           *string
+	DNSResolver             *string
+	IntervalSeconds         *int
+	TimeoutSeconds          *int
+	Conditions              *[]Condition
+	FailureThreshold        *int
+	SuccessThreshold        *int
+	ReminderIntervalSeconds *int
+	Enabled                 *bool
+	Notes                   *string
 }
 
 // ListChecksInput defines filtering, sorting, and pagination options for listing Checks.
@@ -637,4 +643,14 @@ func isHTTPTokenChar(c byte) bool {
 	default:
 		return false
 	}
+}
+
+func validateReminderInterval(seconds int) (int, error) {
+	if seconds == 0 {
+		return 0, nil
+	}
+	if seconds < MinReminderIntervalSeconds || seconds > MaxReminderIntervalSeconds {
+		return 0, fmt.Errorf("%w: reminder_interval_seconds must be 0 (off) or between %d and %d seconds", ErrInvalidInput, MinReminderIntervalSeconds, MaxReminderIntervalSeconds)
+	}
+	return seconds, nil
 }

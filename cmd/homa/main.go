@@ -119,6 +119,7 @@ func run() error {
 	defer webhookSvc.Stop()
 	autoSvc.SetEventHook(webhookSvc.Emit)
 	discSvc.SetEventHook(webhookSvc.Emit)
+	checkSvc.SetEventHook(webhookSvc.Emit)
 	if err := jobRunner.Start(ctx); err != nil {
 		return fmt.Errorf("start background job runner: %w", err)
 	}

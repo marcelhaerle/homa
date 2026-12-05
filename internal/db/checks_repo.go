@@ -12,30 +12,32 @@ import (
 
 // CheckRecord represents a persisted monitoring Check Entity and its current Health state.
 type CheckRecord struct {
-	ID                   string
-	Name                 string
-	Type                 string
-	Target               string
-	HTTPMethod           string
-	DNSRecordType        string
-	DNSResolver          string
-	IntervalSeconds      int
-	TimeoutSeconds       int
-	ConditionsJSON       string
-	FailureThreshold     int
-	SuccessThreshold     int
-	Enabled              bool
-	Notes                string
-	Health               string
-	ConsecutiveFailures  int
-	ConsecutiveSuccesses int
-	LastRunAt            *time.Time
-	LastStateChangeAt    *time.Time
-	LastResponseTimeMS   *int64
-	LastPassed           *bool
-	LastError            string
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	ID                      string
+	Name                    string
+	Type                    string
+	Target                  string
+	HTTPMethod              string
+	DNSRecordType           string
+	DNSResolver             string
+	IntervalSeconds         int
+	TimeoutSeconds          int
+	ConditionsJSON          string
+	FailureThreshold        int
+	SuccessThreshold        int
+	ReminderIntervalSeconds int
+	Enabled                 bool
+	Notes                   string
+	Health                  string
+	ConsecutiveFailures     int
+	ConsecutiveSuccesses    int
+	LastRunAt               *time.Time
+	LastStateChangeAt       *time.Time
+	LastAlertedAt           *time.Time
+	LastResponseTimeMS      *int64
+	LastPassed              *bool
+	LastError               string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
 }
 
 // CheckStateUpdate holds the persisted Health state and counters updated after a Check run.
@@ -46,6 +48,7 @@ type CheckStateUpdate struct {
 	ConsecutiveSuccesses int
 	LastRunAt            time.Time
 	LastStateChangeAt    *time.Time
+	LastAlertedAt        *time.Time
 	LastResponseTimeMS   int64
 	LastPassed           bool
 	LastError            string
@@ -142,25 +145,26 @@ func NewSQLCheckResultRepository(conn *sql.DB) *SQLCheckResultRepository {
 // CreateCheck inserts a new Check Entity row.
 func (r *SQLiteCheckRepository) CreateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error) {
 	row, err := r.queries.CreateCheck(ctx, sqlc.CreateCheckParams{
-		ID:                   rec.ID,
-		Name:                 rec.Name,
-		Type:                 rec.Type,
-		Target:               rec.Target,
-		HttpMethod:           rec.HTTPMethod,
-		DnsRecordType:        rec.DNSRecordType,
-		DnsResolver:          rec.DNSResolver,
-		IntervalSeconds:      int64(rec.IntervalSeconds),
-		TimeoutSeconds:       int64(rec.TimeoutSeconds),
-		ConditionsJson:       rec.ConditionsJSON,
-		FailureThreshold:     int64(rec.FailureThreshold),
-		SuccessThreshold:     int64(rec.SuccessThreshold),
-		Enabled:              boolToInt64(rec.Enabled),
-		Notes:                rec.Notes,
-		Health:               rec.Health,
-		ConsecutiveFailures:  int64(rec.ConsecutiveFailures),
-		ConsecutiveSuccesses: int64(rec.ConsecutiveSuccesses),
-		CreatedAt:            rec.CreatedAt.UTC().Format(time.RFC3339Nano),
-		UpdatedAt:            rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID:                      rec.ID,
+		Name:                    rec.Name,
+		Type:                    rec.Type,
+		Target:                  rec.Target,
+		HttpMethod:              rec.HTTPMethod,
+		DnsRecordType:           rec.DNSRecordType,
+		DnsResolver:             rec.DNSResolver,
+		IntervalSeconds:         int64(rec.IntervalSeconds),
+		TimeoutSeconds:          int64(rec.TimeoutSeconds),
+		ConditionsJson:          rec.ConditionsJSON,
+		FailureThreshold:        int64(rec.FailureThreshold),
+		SuccessThreshold:        int64(rec.SuccessThreshold),
+		ReminderIntervalSeconds: int64(rec.ReminderIntervalSeconds),
+		Enabled:                 boolToInt64(rec.Enabled),
+		Notes:                   rec.Notes,
+		Health:                  rec.Health,
+		ConsecutiveFailures:     int64(rec.ConsecutiveFailures),
+		ConsecutiveSuccesses:    int64(rec.ConsecutiveSuccesses),
+		CreatedAt:               rec.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:               rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		return CheckRecord{}, fmt.Errorf("create check: %w", err)
@@ -200,21 +204,22 @@ func (r *SQLiteCheckRepository) ListAllChecks(ctx context.Context) ([]CheckRecor
 // UpdateCheck updates a Check's configuration and metadata.
 func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error) {
 	row, err := r.queries.UpdateCheck(ctx, sqlc.UpdateCheckParams{
-		Name:             rec.Name,
-		Type:             rec.Type,
-		Target:           rec.Target,
-		HttpMethod:       rec.HTTPMethod,
-		DnsRecordType:    rec.DNSRecordType,
-		DnsResolver:      rec.DNSResolver,
-		IntervalSeconds:  int64(rec.IntervalSeconds),
-		TimeoutSeconds:   int64(rec.TimeoutSeconds),
-		ConditionsJson:   rec.ConditionsJSON,
-		FailureThreshold: int64(rec.FailureThreshold),
-		SuccessThreshold: int64(rec.SuccessThreshold),
-		Enabled:          boolToInt64(rec.Enabled),
-		Notes:            rec.Notes,
-		UpdatedAt:        rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		ID:               rec.ID,
+		Name:                    rec.Name,
+		Type:                    rec.Type,
+		Target:                  rec.Target,
+		HttpMethod:              rec.HTTPMethod,
+		DnsRecordType:           rec.DNSRecordType,
+		DnsResolver:             rec.DNSResolver,
+		IntervalSeconds:         int64(rec.IntervalSeconds),
+		TimeoutSeconds:          int64(rec.TimeoutSeconds),
+		ConditionsJson:          rec.ConditionsJSON,
+		FailureThreshold:        int64(rec.FailureThreshold),
+		SuccessThreshold:        int64(rec.SuccessThreshold),
+		ReminderIntervalSeconds: int64(rec.ReminderIntervalSeconds),
+		Enabled:                 boolToInt64(rec.Enabled),
+		Notes:                   rec.Notes,
+		UpdatedAt:               rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID:                      rec.ID,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -267,6 +272,13 @@ func (r *SQLiteCheckRepository) RecordCheckState(ctx context.Context, state Chec
 			Valid:  true,
 		}
 	}
+	var lastAlerted sql.NullString
+	if state.LastAlertedAt != nil {
+		lastAlerted = sql.NullString{
+			String: state.LastAlertedAt.UTC().Format(time.RFC3339Nano),
+			Valid:  true,
+		}
+	}
 
 	if err := qtx.UpdateCheckState(ctx, sqlc.UpdateCheckStateParams{
 		Health:               state.Health,
@@ -277,6 +289,7 @@ func (r *SQLiteCheckRepository) RecordCheckState(ctx context.Context, state Chec
 			Valid:  true,
 		},
 		LastStateChangeAt: lastStateChange,
+		LastAlertedAt:     lastAlerted,
 		LastResponseTimeMs: sql.NullInt64{
 			Int64: state.LastResponseTimeMS,
 			Valid: true,
@@ -539,6 +552,14 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 		}
 		lastStateChangeAt = &t
 	}
+	var lastAlertedAt *time.Time
+	if row.LastAlertedAt.Valid && row.LastAlertedAt.String != "" {
+		t, err := time.Parse(time.RFC3339Nano, row.LastAlertedAt.String)
+		if err != nil {
+			return CheckRecord{}, fmt.Errorf("parse check last_alerted_at: %w", err)
+		}
+		lastAlertedAt = &t
+	}
 	var lastResponseTimeMS *int64
 	if row.LastResponseTimeMs.Valid {
 		v := row.LastResponseTimeMs.Int64
@@ -551,29 +572,31 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 	}
 
 	return CheckRecord{
-		ID:                   row.ID,
-		Name:                 row.Name,
-		Type:                 row.Type,
-		Target:               row.Target,
-		HTTPMethod:           row.HttpMethod,
-		DNSRecordType:        row.DnsRecordType,
-		DNSResolver:          row.DnsResolver,
-		IntervalSeconds:      int(row.IntervalSeconds),
-		TimeoutSeconds:       int(row.TimeoutSeconds),
-		ConditionsJSON:       row.ConditionsJson,
-		FailureThreshold:     int(row.FailureThreshold),
-		SuccessThreshold:     int(row.SuccessThreshold),
-		Enabled:              row.Enabled != 0,
-		Notes:                row.Notes,
-		Health:               row.Health,
-		ConsecutiveFailures:  int(row.ConsecutiveFailures),
-		ConsecutiveSuccesses: int(row.ConsecutiveSuccesses),
-		LastRunAt:            lastRunAt,
-		LastStateChangeAt:    lastStateChangeAt,
-		LastResponseTimeMS:   lastResponseTimeMS,
-		LastPassed:           lastPassed,
-		LastError:            row.LastError,
-		CreatedAt:            createdAt,
-		UpdatedAt:            updatedAt,
+		ID:                      row.ID,
+		Name:                    row.Name,
+		Type:                    row.Type,
+		Target:                  row.Target,
+		HTTPMethod:              row.HttpMethod,
+		DNSRecordType:           row.DnsRecordType,
+		DNSResolver:             row.DnsResolver,
+		IntervalSeconds:         int(row.IntervalSeconds),
+		TimeoutSeconds:          int(row.TimeoutSeconds),
+		ConditionsJSON:          row.ConditionsJson,
+		FailureThreshold:        int(row.FailureThreshold),
+		SuccessThreshold:        int(row.SuccessThreshold),
+		ReminderIntervalSeconds: int(row.ReminderIntervalSeconds),
+		Enabled:                 row.Enabled != 0,
+		Notes:                   row.Notes,
+		Health:                  row.Health,
+		ConsecutiveFailures:     int(row.ConsecutiveFailures),
+		ConsecutiveSuccesses:    int(row.ConsecutiveSuccesses),
+		LastRunAt:               lastRunAt,
+		LastStateChangeAt:       lastStateChangeAt,
+		LastAlertedAt:           lastAlertedAt,
+		LastResponseTimeMS:      lastResponseTimeMS,
+		LastPassed:              lastPassed,
+		LastError:               row.LastError,
+		CreatedAt:               createdAt,
+		UpdatedAt:               updatedAt,
 	}, nil
 }

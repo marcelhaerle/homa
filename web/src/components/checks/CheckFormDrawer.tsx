@@ -72,6 +72,7 @@ export function CheckFormDrawer({
   const timeoutId = useId();
   const failThresholdId = useId();
   const succThresholdId = useId();
+  const reminderIntervalId = useId();
   const notesId = useId();
 
   const [name, setName] = useState("");
@@ -91,6 +92,7 @@ export function CheckFormDrawer({
   const [timeoutSeconds, setTimeoutSeconds] = useState("10");
   const [failureThreshold, setFailureThreshold] = useState("3");
   const [successThreshold, setSuccessThreshold] = useState("2");
+  const [reminderIntervalSeconds, setReminderIntervalSeconds] = useState("0");
   const [enabled, setEnabled] = useState(true);
   const [conditions, setConditions] = useState<CheckCondition[]>(() =>
     defaultConditionsForType("http"),
@@ -130,6 +132,7 @@ export function CheckFormDrawer({
       setTimeoutSeconds(String(editingCheck.timeout_seconds));
       setFailureThreshold(String(editingCheck.failure_threshold));
       setSuccessThreshold(String(editingCheck.success_threshold));
+      setReminderIntervalSeconds(String(editingCheck.reminder_interval_seconds ?? 0));
       setEnabled(editingCheck.enabled);
       setConditions(
         editingCheck.conditions && editingCheck.conditions.length > 0
@@ -149,6 +152,7 @@ export function CheckFormDrawer({
       setTimeoutSeconds("10");
       setFailureThreshold("3");
       setSuccessThreshold("2");
+      setReminderIntervalSeconds("0");
       setEnabled(true);
       setConditions(defaultConditionsForType("http"));
       setNotes("");
@@ -206,6 +210,8 @@ export function CheckFormDrawer({
       const parsedTimeout = Number.parseInt(timeoutSeconds, 10);
       const parsedFailure = Number.parseInt(failureThreshold, 10);
       const parsedSuccess = Number.parseInt(successThreshold, 10);
+      const parsedReminder =
+        reminderIntervalSeconds.trim() === "" ? 0 : Number.parseInt(reminderIntervalSeconds, 10);
       const httpAuth = buildHTTPAuthPayload();
 
       if (editingCheck) {
@@ -221,6 +227,7 @@ export function CheckFormDrawer({
           timeout_seconds: Number.isNaN(parsedTimeout) ? 0 : parsedTimeout,
           failure_threshold: Number.isNaN(parsedFailure) ? 0 : parsedFailure,
           success_threshold: Number.isNaN(parsedSuccess) ? 0 : parsedSuccess,
+          reminder_interval_seconds: Number.isNaN(parsedReminder) ? 0 : parsedReminder,
           enabled,
           conditions,
           notes,
@@ -240,6 +247,7 @@ export function CheckFormDrawer({
         timeout_seconds: Number.isNaN(parsedTimeout) ? 0 : parsedTimeout,
         failure_threshold: Number.isNaN(parsedFailure) ? 0 : parsedFailure,
         success_threshold: Number.isNaN(parsedSuccess) ? 0 : parsedSuccess,
+        reminder_interval_seconds: Number.isNaN(parsedReminder) ? 0 : parsedReminder,
         enabled,
         conditions,
         notes,
@@ -797,6 +805,29 @@ export function CheckFormDrawer({
               className="font-mono tabular-nums"
             />
           </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={reminderIntervalId}
+            className="block text-[12px] font-medium text-ink-muted"
+          >
+            Unhealthy Reminder Interval (s)
+          </label>
+          <Input
+            id={reminderIntervalId}
+            type="number"
+            min={0}
+            value={reminderIntervalSeconds}
+            onChange={(e) => setReminderIntervalSeconds(e.target.value)}
+            placeholder="0 (off)"
+            className="font-mono tabular-nums"
+          />
+          <p className="text-[12px] text-ink-subtle">
+            Optional repeat interval for <span className="font-mono">check.unhealthy</span> alerts
+            while the Check stays Unhealthy. Set to <span className="font-mono">0</span> to disable
+            reminders.
+          </p>
         </div>
 
         <div className="flex items-center justify-between bg-surface px-4 py-3">

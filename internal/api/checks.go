@@ -26,20 +26,21 @@ type listChecksOutput struct {
 }
 
 type createCheckBody struct {
-	Name             string                `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Human-readable Check name"`
-	Type             string                `json:"type" required:"true" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
-	Target           string                `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
-	HTTPMethod       string                `json:"http_method,omitempty" doc:"HTTP request method (for http Checks; defaults to GET)"`
-	HTTPAuth         *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials (Authorization header, Basic Auth, custom headers)"`
-	DNSRecordType    string                `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks; defaults to A)"`
-	DNSResolver      string                `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
-	IntervalSeconds  *int                  `json:"interval_seconds,omitempty" doc:"Execution interval in seconds (minimum 10, defaults to 60)"`
-	TimeoutSeconds   *int                  `json:"timeout_seconds,omitempty" doc:"Per-run timeout in seconds (defaults to 10)"`
-	Conditions       []checks.Condition    `json:"conditions,omitempty" doc:"Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type"`
-	FailureThreshold *int                  `json:"failure_threshold,omitempty" doc:"Consecutive failures required to flip Health to unhealthy (defaults to 3)"`
-	SuccessThreshold *int                  `json:"success_threshold,omitempty" doc:"Consecutive successes required to flip Health back to healthy (defaults to 2)"`
-	Enabled          *bool                 `json:"enabled,omitempty" doc:"Whether the runner executes this Check (defaults to true)"`
-	Notes            string                `json:"notes,omitempty" doc:"Markdown documentation Notes"`
+	Name                    string                `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Human-readable Check name"`
+	Type                    string                `json:"type" required:"true" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
+	Target                  string                `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
+	HTTPMethod              string                `json:"http_method,omitempty" doc:"HTTP request method (for http Checks; defaults to GET)"`
+	HTTPAuth                *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials (Authorization header, Basic Auth, custom headers)"`
+	DNSRecordType           string                `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks; defaults to A)"`
+	DNSResolver             string                `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
+	IntervalSeconds         *int                  `json:"interval_seconds,omitempty" doc:"Execution interval in seconds (minimum 10, defaults to 60)"`
+	TimeoutSeconds          *int                  `json:"timeout_seconds,omitempty" doc:"Per-run timeout in seconds (defaults to 10)"`
+	Conditions              []checks.Condition    `json:"conditions,omitempty" doc:"Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type"`
+	FailureThreshold        *int                  `json:"failure_threshold,omitempty" doc:"Consecutive failures required to flip Health to unhealthy (defaults to 3)"`
+	SuccessThreshold        *int                  `json:"success_threshold,omitempty" doc:"Consecutive successes required to flip Health back to healthy (defaults to 2)"`
+	ReminderIntervalSeconds *int                  `json:"reminder_interval_seconds,omitempty" doc:"Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
+	Enabled                 *bool                 `json:"enabled,omitempty" doc:"Whether the runner executes this Check (defaults to true)"`
+	Notes                   string                `json:"notes,omitempty" doc:"Markdown documentation Notes"`
 }
 
 type createCheckRequest struct {
@@ -47,20 +48,21 @@ type createCheckRequest struct {
 }
 
 type updateCheckBody struct {
-	Name             *string               `json:"name,omitempty" minLength:"1" maxLength:"120" doc:"Updated Check name"`
-	Type             *string               `json:"type,omitempty" doc:"Updated Check probe type (http, tcp, dns, icmp, or tls)"`
-	Target           *string               `json:"target,omitempty" minLength:"1" maxLength:"2048" doc:"Updated probe target"`
-	HTTPMethod       *string               `json:"http_method,omitempty" doc:"Updated HTTP request method"`
-	HTTPAuth         *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials update (omitted or blank fields keep stored values)"`
-	DNSRecordType    *string               `json:"dns_record_type,omitempty" doc:"Updated DNS record type (for dns Checks)"`
-	DNSResolver      *string               `json:"dns_resolver,omitempty" doc:"Updated DNS resolver address (for dns Checks; empty string uses system resolver)"`
-	IntervalSeconds  *int                  `json:"interval_seconds,omitempty" doc:"Updated execution interval in seconds (minimum 10)"`
-	TimeoutSeconds   *int                  `json:"timeout_seconds,omitempty" doc:"Updated per-run timeout in seconds"`
-	Conditions       *[]checks.Condition   `json:"conditions,omitempty" doc:"Complete replacement list of Conditions"`
-	FailureThreshold *int                  `json:"failure_threshold,omitempty" doc:"Updated consecutive failure threshold"`
-	SuccessThreshold *int                  `json:"success_threshold,omitempty" doc:"Updated consecutive success threshold"`
-	Enabled          *bool                 `json:"enabled,omitempty" doc:"Updated enabled flag"`
-	Notes            *string               `json:"notes,omitempty" doc:"Updated Markdown documentation Notes"`
+	Name                    *string               `json:"name,omitempty" minLength:"1" maxLength:"120" doc:"Updated Check name"`
+	Type                    *string               `json:"type,omitempty" doc:"Updated Check probe type (http, tcp, dns, icmp, or tls)"`
+	Target                  *string               `json:"target,omitempty" minLength:"1" maxLength:"2048" doc:"Updated probe target"`
+	HTTPMethod              *string               `json:"http_method,omitempty" doc:"Updated HTTP request method"`
+	HTTPAuth                *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials update (omitted or blank fields keep stored values)"`
+	DNSRecordType           *string               `json:"dns_record_type,omitempty" doc:"Updated DNS record type (for dns Checks)"`
+	DNSResolver             *string               `json:"dns_resolver,omitempty" doc:"Updated DNS resolver address (for dns Checks; empty string uses system resolver)"`
+	IntervalSeconds         *int                  `json:"interval_seconds,omitempty" doc:"Updated execution interval in seconds (minimum 10)"`
+	TimeoutSeconds          *int                  `json:"timeout_seconds,omitempty" doc:"Updated per-run timeout in seconds"`
+	Conditions              *[]checks.Condition   `json:"conditions,omitempty" doc:"Complete replacement list of Conditions"`
+	FailureThreshold        *int                  `json:"failure_threshold,omitempty" doc:"Updated consecutive failure threshold"`
+	SuccessThreshold        *int                  `json:"success_threshold,omitempty" doc:"Updated consecutive success threshold"`
+	ReminderIntervalSeconds *int                  `json:"reminder_interval_seconds,omitempty" doc:"Updated repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
+	Enabled                 *bool                 `json:"enabled,omitempty" doc:"Updated enabled flag"`
+	Notes                   *string               `json:"notes,omitempty" doc:"Updated Markdown documentation Notes"`
 }
 
 type updateCheckRequest struct {
@@ -172,6 +174,9 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			}
 			in.SuccessThreshold = *input.Body.SuccessThreshold
 		}
+		if input.Body.ReminderIntervalSeconds != nil {
+			in.ReminderIntervalSeconds = *input.Body.ReminderIntervalSeconds
+		}
 
 		chk, err := checkSvc.CreateCheck(ctx, in)
 		if err != nil {
@@ -208,20 +213,21 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
 	}, func(ctx context.Context, input *updateCheckRequest) (*checkOutput, error) {
 		chk, err := checkSvc.UpdateCheck(ctx, input.ID, checks.UpdateCheckInput{
-			Name:             input.Body.Name,
-			Type:             input.Body.Type,
-			Target:           input.Body.Target,
-			HTTPMethod:       input.Body.HTTPMethod,
-			HTTPAuth:         input.Body.HTTPAuth,
-			DNSRecordType:    input.Body.DNSRecordType,
-			DNSResolver:      input.Body.DNSResolver,
-			IntervalSeconds:  input.Body.IntervalSeconds,
-			TimeoutSeconds:   input.Body.TimeoutSeconds,
-			Conditions:       input.Body.Conditions,
-			FailureThreshold: input.Body.FailureThreshold,
-			SuccessThreshold: input.Body.SuccessThreshold,
-			Enabled:          input.Body.Enabled,
-			Notes:            input.Body.Notes,
+			Name:                    input.Body.Name,
+			Type:                    input.Body.Type,
+			Target:                  input.Body.Target,
+			HTTPMethod:              input.Body.HTTPMethod,
+			HTTPAuth:                input.Body.HTTPAuth,
+			DNSRecordType:           input.Body.DNSRecordType,
+			DNSResolver:             input.Body.DNSResolver,
+			IntervalSeconds:         input.Body.IntervalSeconds,
+			TimeoutSeconds:          input.Body.TimeoutSeconds,
+			Conditions:              input.Body.Conditions,
+			FailureThreshold:        input.Body.FailureThreshold,
+			SuccessThreshold:        input.Body.SuccessThreshold,
+			ReminderIntervalSeconds: input.Body.ReminderIntervalSeconds,
+			Enabled:                 input.Body.Enabled,
+			Notes:                   input.Body.Notes,
 		})
 		if err != nil {
 			return nil, mapCheckError(err)

@@ -116,30 +116,32 @@ type AutomationTargetState struct {
 }
 
 type Check struct {
-	ID                   string         `json:"id"`
-	Name                 string         `json:"name"`
-	Type                 string         `json:"type"`
-	Target               string         `json:"target"`
-	HttpMethod           string         `json:"http_method"`
-	IntervalSeconds      int64          `json:"interval_seconds"`
-	TimeoutSeconds       int64          `json:"timeout_seconds"`
-	ConditionsJson       string         `json:"conditions_json"`
-	FailureThreshold     int64          `json:"failure_threshold"`
-	SuccessThreshold     int64          `json:"success_threshold"`
-	Enabled              int64          `json:"enabled"`
-	Notes                string         `json:"notes"`
-	Health               string         `json:"health"`
-	ConsecutiveFailures  int64          `json:"consecutive_failures"`
-	ConsecutiveSuccesses int64          `json:"consecutive_successes"`
-	LastRunAt            sql.NullString `json:"last_run_at"`
-	LastStateChangeAt    sql.NullString `json:"last_state_change_at"`
-	LastResponseTimeMs   sql.NullInt64  `json:"last_response_time_ms"`
-	LastPassed           sql.NullInt64  `json:"last_passed"`
-	LastError            string         `json:"last_error"`
-	CreatedAt            string         `json:"created_at"`
-	UpdatedAt            string         `json:"updated_at"`
-	DnsRecordType        string         `json:"dns_record_type"`
-	DnsResolver          string         `json:"dns_resolver"`
+	ID                      string         `json:"id"`
+	Name                    string         `json:"name"`
+	Type                    string         `json:"type"`
+	Target                  string         `json:"target"`
+	HttpMethod              string         `json:"http_method"`
+	IntervalSeconds         int64          `json:"interval_seconds"`
+	TimeoutSeconds          int64          `json:"timeout_seconds"`
+	ConditionsJson          string         `json:"conditions_json"`
+	FailureThreshold        int64          `json:"failure_threshold"`
+	SuccessThreshold        int64          `json:"success_threshold"`
+	Enabled                 int64          `json:"enabled"`
+	Notes                   string         `json:"notes"`
+	Health                  string         `json:"health"`
+	ConsecutiveFailures     int64          `json:"consecutive_failures"`
+	ConsecutiveSuccesses    int64          `json:"consecutive_successes"`
+	LastRunAt               sql.NullString `json:"last_run_at"`
+	LastStateChangeAt       sql.NullString `json:"last_state_change_at"`
+	LastResponseTimeMs      sql.NullInt64  `json:"last_response_time_ms"`
+	LastPassed              sql.NullInt64  `json:"last_passed"`
+	LastError               string         `json:"last_error"`
+	CreatedAt               string         `json:"created_at"`
+	UpdatedAt               string         `json:"updated_at"`
+	DnsRecordType           string         `json:"dns_record_type"`
+	DnsResolver             string         `json:"dns_resolver"`
+	ReminderIntervalSeconds int64          `json:"reminder_interval_seconds"`
+	LastAlertedAt           sql.NullString `json:"last_alerted_at"`
 }
 
 type CheckGap struct {

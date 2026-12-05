@@ -1859,6 +1859,11 @@ export interface components {
              * @description Execution interval in seconds (minimum 10)
              */
             interval_seconds: number;
+            /**
+             * Format: date-time
+             * @description Timestamp of the most recent check.unhealthy alert or reminder
+             */
+            last_alerted_at?: string;
             /** @description Error message from the most recent run, if any */
             last_error?: string;
             /** @description Whether the most recent run passed */
@@ -1882,6 +1887,11 @@ export interface components {
             name: string;
             /** @description Markdown documentation Notes */
             notes?: string;
+            /**
+             * Format: int64
+             * @description Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
+             */
+            reminder_interval_seconds: number;
             /**
              * Format: int64
              * @description Consecutive successes required to flip Health back to healthy
@@ -2188,6 +2198,11 @@ export interface components {
             notes?: string;
             /**
              * Format: int64
+             * @description Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
+             */
+            reminder_interval_seconds?: number;
+            /**
+             * Format: int64
              * @description Consecutive successes required to flip Health back to healthy (defaults to 2)
              */
             success_threshold?: number;
@@ -2482,7 +2497,7 @@ export interface components {
             auth_header_name?: string;
             /** @description Whether deliveries are enabled (defaults to true) */
             enabled?: boolean;
-            /** @description Subscribed event types (discovery.new_items, automation.drift_detected, automation.apply_succeeded, automation.apply_failed) */
+            /** @description Subscribed event types (discovery.new_items, automation.drift_detected, automation.apply_succeeded, automation.apply_failed, check.unhealthy, check.recovered) */
             events: string[] | null;
             /**
              * Format: int64
@@ -5501,6 +5516,11 @@ export interface components {
             name?: string;
             /** @description Updated Markdown documentation Notes */
             notes?: string;
+            /**
+             * Format: int64
+             * @description Updated repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
+             */
+            reminder_interval_seconds?: number;
             /**
              * Format: int64
              * @description Updated consecutive success threshold

@@ -31,6 +31,7 @@ import (
 	"homa/internal/jobs"
 	"homa/internal/secrets"
 	"homa/internal/system"
+	"homa/internal/webhooks"
 	"homa/internal/wiki"
 )
 
@@ -56,13 +57,14 @@ func (c *fakeClock) Advance(d time.Duration) {
 }
 
 type checksTestEnv struct {
-	handler   http.Handler
-	conn      *sql.DB
-	dbPath    string
-	clock     *fakeClock
-	prober    *fakeCheckNetProber
-	checksSvc *checks.Service
-	cookie    *http.Cookie
+	handler     http.Handler
+	conn        *sql.DB
+	dbPath      string
+	clock       *fakeClock
+	prober      *fakeCheckNetProber
+	checksSvc   *checks.Service
+	webhooksSvc *webhooks.Service
+	cookie      *http.Cookie
 }
 
 type fakeDNSResponse struct {
@@ -193,6 +195,17 @@ func openChecksTestEnvWithVault(t *testing.T, dbPath string, clock *fakeClock, b
 		checkSvc.Stop()
 	})
 
+	webhookSvc := webhooks.NewService(db.NewSQLiteWebhookRepository(conn), vault, webhooks.Options{
+		WorkerCount:    2,
+		RetryBaseDelay: 5 * time.Millisecond,
+		NowFunc:        clock.Now,
+	})
+	webhookSvc.Start(ctx)
+	t.Cleanup(func() {
+		webhookSvc.Stop()
+	})
+	checkSvc.SetEventHook(webhookSvc.Emit)
+
 	wikiRepo := db.NewSQLiteWikiRepository(conn)
 	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.AllEntityMentionables(invRepo, autoRepo, checkRepo)...))
 
@@ -202,17 +215,19 @@ func openChecksTestEnvWithVault(t *testing.T, dbPath string, clock *fakeClock, b
 		Inventory:  invSvc,
 		Automation: autoSvc,
 		Jobs:       jobRunner,
+		Webhooks:   webhookSvc,
 		Wiki:       wikiSvc,
 		Checks:     checkSvc,
 	}).Handler()
 
 	env := &checksTestEnv{
-		handler:   handler,
-		conn:      conn,
-		dbPath:    dbPath,
-		clock:     clock,
-		prober:    prober,
-		checksSvc: checkSvc,
+		handler:     handler,
+		conn:        conn,
+		dbPath:      dbPath,
+		clock:       clock,
+		prober:      prober,
+		checksSvc:   checkSvc,
+		webhooksSvc: webhookSvc,
 	}
 
 	if bootstrap {

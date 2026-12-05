@@ -170,6 +170,8 @@ describe("Outgoing Webhooks Settings UI", () => {
     );
     await user.selectOptions(within(drawer).getByLabelText(/payload format/i), "ntfy");
     await user.click(within(drawer).getByLabelText(/automation: apply succeeded/i));
+    await user.click(within(drawer).getByLabelText(/check: unhealthy/i));
+    await user.click(within(drawer).getByLabelText(/check: recovered/i));
     await user.type(within(drawer).getByLabelText(/secret \/ token/i), "tk_super_secret");
     await user.click(within(drawer).getByRole("button", { name: /create webhook/i }));
 
@@ -185,6 +187,8 @@ describe("Outgoing Webhooks Settings UI", () => {
           "automation.drift_detected",
           "automation.apply_succeeded",
           "automation.apply_failed",
+          "check.unhealthy",
+          "check.recovered",
         ]),
       });
     });

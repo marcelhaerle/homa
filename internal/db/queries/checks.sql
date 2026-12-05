@@ -12,6 +12,7 @@ INSERT INTO checks (
     conditions_json,
     failure_threshold,
     success_threshold,
+    reminder_interval_seconds,
     enabled,
     notes,
     health,
@@ -19,7 +20,7 @@ INSERT INTO checks (
     consecutive_successes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetCheckByID :one
@@ -45,6 +46,7 @@ SET name = ?,
     conditions_json = ?,
     failure_threshold = ?,
     success_threshold = ?,
+    reminder_interval_seconds = ?,
     enabled = ?,
     notes = ?,
     updated_at = ?
@@ -58,6 +60,7 @@ SET health = ?,
     consecutive_successes = ?,
     last_run_at = ?,
     last_state_change_at = ?,
+    last_alerted_at = ?,
     last_response_time_ms = ?,
     last_passed = ?,
     last_error = ?

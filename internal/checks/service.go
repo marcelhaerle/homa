@@ -17,6 +17,7 @@ import (
 
 	"homa/internal/db"
 	"homa/internal/secrets"
+	"homa/internal/webhooks"
 )
 
 const (
@@ -32,6 +33,7 @@ type Options struct {
 	NetProber  NetProber
 	Jitter     func(max time.Duration) time.Duration
 	Vault      *secrets.Vault
+	EventHook  func(webhooks.Event)
 }
 
 // Service manages Check Entities, runs recurring probes, persists Check Results,
@@ -44,6 +46,7 @@ type Service struct {
 	httpClient *http.Client
 	prober     NetProber
 	jitter     func(max time.Duration) time.Duration
+	eventHook  func(webhooks.Event)
 
 	mu         sync.Mutex
 	running    bool
@@ -85,8 +88,25 @@ func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts 
 		httpClient: client,
 		prober:     prober,
 		jitter:     jitter,
+		eventHook:  opts.EventHook,
 		loops:      make(map[string]context.CancelFunc),
 		checkLocks: make(map[string]*sync.Mutex),
+	}
+}
+
+// SetEventHook attaches an outgoing webhook emitter invoked on Health transitions and reminders.
+func (s *Service) SetEventHook(hook func(webhooks.Event)) {
+	s.mu.Lock()
+	s.eventHook = hook
+	s.mu.Unlock()
+}
+
+func (s *Service) emitWebhookEvent(ev webhooks.Event) {
+	s.mu.Lock()
+	hook := s.eventHook
+	s.mu.Unlock()
+	if hook != nil {
+		hook(ev)
 	}
 }
 
@@ -313,6 +333,11 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 		return Check{}, err
 	}
 
+	reminderInterval, err := validateReminderInterval(input.ReminderIntervalSeconds)
+	if err != nil {
+		return Check{}, err
+	}
+
 	conds := input.Conditions
 	if len(conds) == 0 {
 		conds = DefaultConditions(checkType)
@@ -340,23 +365,24 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 	}
 
 	rec, err := s.repo.CreateCheck(ctx, db.CheckRecord{
-		ID:               checkID,
-		Name:             name,
-		Type:             string(checkType),
-		Target:           target,
-		HTTPMethod:       httpMethod,
-		DNSRecordType:    dnsRecordType,
-		DNSResolver:      dnsResolver,
-		IntervalSeconds:  interval,
-		TimeoutSeconds:   timeout,
-		ConditionsJSON:   string(condsJSON),
-		FailureThreshold: failureThreshold,
-		SuccessThreshold: successThreshold,
-		Enabled:          enabled,
-		Notes:            strings.TrimSpace(input.Notes),
-		Health:           string(HealthUnknown),
-		CreatedAt:        now,
-		UpdatedAt:        now,
+		ID:                      checkID,
+		Name:                    name,
+		Type:                    string(checkType),
+		Target:                  target,
+		HTTPMethod:              httpMethod,
+		DNSRecordType:           dnsRecordType,
+		DNSResolver:             dnsResolver,
+		IntervalSeconds:         interval,
+		TimeoutSeconds:          timeout,
+		ConditionsJSON:          string(condsJSON),
+		FailureThreshold:        failureThreshold,
+		SuccessThreshold:        successThreshold,
+		ReminderIntervalSeconds: reminderInterval,
+		Enabled:                 enabled,
+		Notes:                   strings.TrimSpace(input.Notes),
+		Health:                  string(HealthUnknown),
+		CreatedAt:               now,
+		UpdatedAt:               now,
 	})
 	if err != nil {
 		return Check{}, err
@@ -586,6 +612,14 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		return Check{}, err
 	}
 
+	reminderInterval := existing.ReminderIntervalSeconds
+	if input.ReminderIntervalSeconds != nil {
+		reminderInterval, err = validateReminderInterval(*input.ReminderIntervalSeconds)
+		if err != nil {
+			return Check{}, err
+		}
+	}
+
 	conds := existing.Conditions
 	if input.Conditions != nil {
 		conds = *input.Conditions
@@ -621,21 +655,22 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 	}
 
 	updatedRec, err := s.repo.UpdateCheck(ctx, db.CheckRecord{
-		ID:               existing.ID,
-		Name:             name,
-		Type:             string(checkType),
-		Target:           target,
-		HTTPMethod:       httpMethod,
-		DNSRecordType:    dnsRecordType,
-		DNSResolver:      dnsResolver,
-		IntervalSeconds:  interval,
-		TimeoutSeconds:   timeout,
-		ConditionsJSON:   string(condsJSON),
-		FailureThreshold: failureThreshold,
-		SuccessThreshold: successThreshold,
-		Enabled:          enabled,
-		Notes:            notes,
-		UpdatedAt:        now,
+		ID:                      existing.ID,
+		Name:                    name,
+		Type:                    string(checkType),
+		Target:                  target,
+		HTTPMethod:              httpMethod,
+		DNSRecordType:           dnsRecordType,
+		DNSResolver:             dnsResolver,
+		IntervalSeconds:         interval,
+		TimeoutSeconds:          timeout,
+		ConditionsJSON:          string(condsJSON),
+		FailureThreshold:        failureThreshold,
+		SuccessThreshold:        successThreshold,
+		ReminderIntervalSeconds: reminderInterval,
+		Enabled:                 enabled,
+		Notes:                   notes,
+		UpdatedAt:               now,
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
@@ -753,10 +788,46 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 	}
 
 	nextHealth, nextFailures, nextSuccesses, transition := evaluateHealthTransition(chk, passed, checkedAt)
+	prevLastStateChangeAt := chk.LastStateChangeAt
 	lastStateChangeAt := chk.LastStateChangeAt
 	if transition != nil {
 		ts := transition.OccurredAt
 		lastStateChangeAt = &ts
+	}
+
+	lastAlertedAt := chk.LastAlertedAt
+	var (
+		emitUnhealthy bool
+		isReminder    bool
+		emitRecovered bool
+		reminderDown  time.Duration
+	)
+	if chk.Enabled {
+		if transition != nil {
+			switch {
+			case HealthState(transition.ToHealth) == HealthUnhealthy:
+				emitUnhealthy = true
+				ts := checkedAt
+				lastAlertedAt = &ts
+			case HealthState(transition.FromHealth) == HealthUnhealthy && HealthState(transition.ToHealth) == HealthHealthy:
+				emitRecovered = true
+				lastAlertedAt = nil
+			}
+		} else if !passed && nextHealth == HealthUnhealthy && chk.ReminderIntervalSeconds > 0 {
+			baseline := chk.LastAlertedAt
+			if baseline == nil {
+				baseline = chk.LastStateChangeAt
+			}
+			if baseline != nil && checkedAt.Sub(baseline.UTC()) >= time.Duration(chk.ReminderIntervalSeconds)*time.Second {
+				emitUnhealthy = true
+				isReminder = true
+				if chk.LastStateChangeAt != nil && checkedAt.After(chk.LastStateChangeAt.UTC()) {
+					reminderDown = checkedAt.Sub(chk.LastStateChangeAt.UTC()).Truncate(time.Second)
+				}
+				ts := checkedAt
+				lastAlertedAt = &ts
+			}
+		}
 	}
 
 	stateUpdate := db.CheckStateUpdate{
@@ -766,6 +837,7 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 		ConsecutiveSuccesses: nextSuccesses,
 		LastRunAt:            checkedAt,
 		LastStateChangeAt:    lastStateChangeAt,
+		LastAlertedAt:        lastAlertedAt,
 		LastResponseTimeMS:   outcome.ResponseTimeMS,
 		LastPassed:           passed,
 		LastError:            outcome.ErrorMessage,
@@ -784,18 +856,26 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 	}
 	updatedCheck.HTTPAuth = buildHTTPAuthStatus(updatedCheck.Type, secretRecords)
 
+	result := CheckResult{
+		ID:               resultRec.ID,
+		CheckID:          resultRec.CheckID,
+		CheckedAt:        resultRec.CheckedAt,
+		Passed:           resultRec.Passed,
+		ResponseTimeMS:   resultRec.ResponseTimeMS,
+		StatusCode:       resultRec.StatusCode,
+		ErrorMessage:     resultRec.ErrorMessage,
+		ConditionResults: condResults,
+	}
+
+	if emitUnhealthy {
+		s.emitWebhookEvent(buildUnhealthyWebhookEvent(updatedCheck, result, isReminder, reminderDown, checkedAt))
+	} else if emitRecovered {
+		s.emitWebhookEvent(buildRecoveredWebhookEvent(updatedCheck, result, prevLastStateChangeAt, checkedAt))
+	}
+
 	return RunCheckOutput{
-		Check: updatedCheck,
-		Result: CheckResult{
-			ID:               resultRec.ID,
-			CheckID:          resultRec.CheckID,
-			CheckedAt:        resultRec.CheckedAt,
-			Passed:           resultRec.Passed,
-			ResponseTimeMS:   resultRec.ResponseTimeMS,
-			StatusCode:       resultRec.StatusCode,
-			ErrorMessage:     resultRec.ErrorMessage,
-			ConditionResults: condResults,
-		},
+		Check:  updatedCheck,
+		Result: result,
 	}, nil
 }
 
@@ -1004,30 +1084,32 @@ func mapCheckRecord(rec db.CheckRecord) (Check, error) {
 		health = HealthUnknown
 	}
 	return Check{
-		ID:                   rec.ID,
-		Name:                 rec.Name,
-		Type:                 CheckType(rec.Type),
-		Target:               rec.Target,
-		HTTPMethod:           rec.HTTPMethod,
-		DNSRecordType:        rec.DNSRecordType,
-		DNSResolver:          rec.DNSResolver,
-		IntervalSeconds:      rec.IntervalSeconds,
-		TimeoutSeconds:       rec.TimeoutSeconds,
-		Conditions:           conds,
-		FailureThreshold:     rec.FailureThreshold,
-		SuccessThreshold:     rec.SuccessThreshold,
-		Enabled:              rec.Enabled,
-		Notes:                rec.Notes,
-		Health:               health,
-		ConsecutiveFailures:  rec.ConsecutiveFailures,
-		ConsecutiveSuccesses: rec.ConsecutiveSuccesses,
-		LastRunAt:            rec.LastRunAt,
-		LastStateChangeAt:    rec.LastStateChangeAt,
-		LastResponseTimeMS:   rec.LastResponseTimeMS,
-		LastPassed:           rec.LastPassed,
-		LastError:            rec.LastError,
-		CreatedAt:            rec.CreatedAt,
-		UpdatedAt:            rec.UpdatedAt,
+		ID:                      rec.ID,
+		Name:                    rec.Name,
+		Type:                    CheckType(rec.Type),
+		Target:                  rec.Target,
+		HTTPMethod:              rec.HTTPMethod,
+		DNSRecordType:           rec.DNSRecordType,
+		DNSResolver:             rec.DNSResolver,
+		IntervalSeconds:         rec.IntervalSeconds,
+		TimeoutSeconds:          rec.TimeoutSeconds,
+		Conditions:              conds,
+		FailureThreshold:        rec.FailureThreshold,
+		SuccessThreshold:        rec.SuccessThreshold,
+		ReminderIntervalSeconds: rec.ReminderIntervalSeconds,
+		Enabled:                 rec.Enabled,
+		Notes:                   rec.Notes,
+		Health:                  health,
+		ConsecutiveFailures:     rec.ConsecutiveFailures,
+		ConsecutiveSuccesses:    rec.ConsecutiveSuccesses,
+		LastRunAt:               rec.LastRunAt,
+		LastStateChangeAt:       rec.LastStateChangeAt,
+		LastAlertedAt:           rec.LastAlertedAt,
+		LastResponseTimeMS:      rec.LastResponseTimeMS,
+		LastPassed:              rec.LastPassed,
+		LastError:               rec.LastError,
+		CreatedAt:               rec.CreatedAt,
+		UpdatedAt:               rec.UpdatedAt,
 	}, nil
 }
 

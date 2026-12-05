@@ -37,6 +37,7 @@ INSERT INTO checks (
     conditions_json,
     failure_threshold,
     success_threshold,
+    reminder_interval_seconds,
     enabled,
     notes,
     health,
@@ -44,30 +45,31 @@ INSERT INTO checks (
     consecutive_successes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
 `
 
 type CreateCheckParams struct {
-	ID                   string `json:"id"`
-	Name                 string `json:"name"`
-	Type                 string `json:"type"`
-	Target               string `json:"target"`
-	HttpMethod           string `json:"http_method"`
-	DnsRecordType        string `json:"dns_record_type"`
-	DnsResolver          string `json:"dns_resolver"`
-	IntervalSeconds      int64  `json:"interval_seconds"`
-	TimeoutSeconds       int64  `json:"timeout_seconds"`
-	ConditionsJson       string `json:"conditions_json"`
-	FailureThreshold     int64  `json:"failure_threshold"`
-	SuccessThreshold     int64  `json:"success_threshold"`
-	Enabled              int64  `json:"enabled"`
-	Notes                string `json:"notes"`
-	Health               string `json:"health"`
-	ConsecutiveFailures  int64  `json:"consecutive_failures"`
-	ConsecutiveSuccesses int64  `json:"consecutive_successes"`
-	CreatedAt            string `json:"created_at"`
-	UpdatedAt            string `json:"updated_at"`
+	ID                      string `json:"id"`
+	Name                    string `json:"name"`
+	Type                    string `json:"type"`
+	Target                  string `json:"target"`
+	HttpMethod              string `json:"http_method"`
+	DnsRecordType           string `json:"dns_record_type"`
+	DnsResolver             string `json:"dns_resolver"`
+	IntervalSeconds         int64  `json:"interval_seconds"`
+	TimeoutSeconds          int64  `json:"timeout_seconds"`
+	ConditionsJson          string `json:"conditions_json"`
+	FailureThreshold        int64  `json:"failure_threshold"`
+	SuccessThreshold        int64  `json:"success_threshold"`
+	ReminderIntervalSeconds int64  `json:"reminder_interval_seconds"`
+	Enabled                 int64  `json:"enabled"`
+	Notes                   string `json:"notes"`
+	Health                  string `json:"health"`
+	ConsecutiveFailures     int64  `json:"consecutive_failures"`
+	ConsecutiveSuccesses    int64  `json:"consecutive_successes"`
+	CreatedAt               string `json:"created_at"`
+	UpdatedAt               string `json:"updated_at"`
 }
 
 func (q *Queries) CreateCheck(ctx context.Context, arg CreateCheckParams) (Check, error) {
@@ -84,6 +86,7 @@ func (q *Queries) CreateCheck(ctx context.Context, arg CreateCheckParams) (Check
 		arg.ConditionsJson,
 		arg.FailureThreshold,
 		arg.SuccessThreshold,
+		arg.ReminderIntervalSeconds,
 		arg.Enabled,
 		arg.Notes,
 		arg.Health,
@@ -118,6 +121,8 @@ func (q *Queries) CreateCheck(ctx context.Context, arg CreateCheckParams) (Check
 		&i.UpdatedAt,
 		&i.DnsRecordType,
 		&i.DnsResolver,
+		&i.ReminderIntervalSeconds,
+		&i.LastAlertedAt,
 	)
 	return i, err
 }
@@ -146,7 +151,7 @@ func (q *Queries) DeleteCheckSecretsByCheckID(ctx context.Context, checkID strin
 }
 
 const getCheckByID = `-- name: GetCheckByID :one
-SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver
+SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
 FROM checks
 WHERE id = ?
 `
@@ -179,6 +184,8 @@ func (q *Queries) GetCheckByID(ctx context.Context, id string) (Check, error) {
 		&i.UpdatedAt,
 		&i.DnsRecordType,
 		&i.DnsResolver,
+		&i.ReminderIntervalSeconds,
+		&i.LastAlertedAt,
 	)
 	return i, err
 }
@@ -317,7 +324,7 @@ func (q *Queries) ListAllCheckSecrets(ctx context.Context) ([]CheckSecret, error
 }
 
 const listAllChecks = `-- name: ListAllChecks :many
-SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver
+SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
 FROM checks
 ORDER BY LOWER(name) ASC, id ASC
 `
@@ -356,6 +363,8 @@ func (q *Queries) ListAllChecks(ctx context.Context) ([]Check, error) {
 			&i.UpdatedAt,
 			&i.DnsRecordType,
 			&i.DnsResolver,
+			&i.ReminderIntervalSeconds,
+			&i.LastAlertedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -549,29 +558,31 @@ SET name = ?,
     conditions_json = ?,
     failure_threshold = ?,
     success_threshold = ?,
+    reminder_interval_seconds = ?,
     enabled = ?,
     notes = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver
+RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
 `
 
 type UpdateCheckParams struct {
-	Name             string `json:"name"`
-	Type             string `json:"type"`
-	Target           string `json:"target"`
-	HttpMethod       string `json:"http_method"`
-	DnsRecordType    string `json:"dns_record_type"`
-	DnsResolver      string `json:"dns_resolver"`
-	IntervalSeconds  int64  `json:"interval_seconds"`
-	TimeoutSeconds   int64  `json:"timeout_seconds"`
-	ConditionsJson   string `json:"conditions_json"`
-	FailureThreshold int64  `json:"failure_threshold"`
-	SuccessThreshold int64  `json:"success_threshold"`
-	Enabled          int64  `json:"enabled"`
-	Notes            string `json:"notes"`
-	UpdatedAt        string `json:"updated_at"`
-	ID               string `json:"id"`
+	Name                    string `json:"name"`
+	Type                    string `json:"type"`
+	Target                  string `json:"target"`
+	HttpMethod              string `json:"http_method"`
+	DnsRecordType           string `json:"dns_record_type"`
+	DnsResolver             string `json:"dns_resolver"`
+	IntervalSeconds         int64  `json:"interval_seconds"`
+	TimeoutSeconds          int64  `json:"timeout_seconds"`
+	ConditionsJson          string `json:"conditions_json"`
+	FailureThreshold        int64  `json:"failure_threshold"`
+	SuccessThreshold        int64  `json:"success_threshold"`
+	ReminderIntervalSeconds int64  `json:"reminder_interval_seconds"`
+	Enabled                 int64  `json:"enabled"`
+	Notes                   string `json:"notes"`
+	UpdatedAt               string `json:"updated_at"`
+	ID                      string `json:"id"`
 }
 
 func (q *Queries) UpdateCheck(ctx context.Context, arg UpdateCheckParams) (Check, error) {
@@ -587,6 +598,7 @@ func (q *Queries) UpdateCheck(ctx context.Context, arg UpdateCheckParams) (Check
 		arg.ConditionsJson,
 		arg.FailureThreshold,
 		arg.SuccessThreshold,
+		arg.ReminderIntervalSeconds,
 		arg.Enabled,
 		arg.Notes,
 		arg.UpdatedAt,
@@ -618,6 +630,8 @@ func (q *Queries) UpdateCheck(ctx context.Context, arg UpdateCheckParams) (Check
 		&i.UpdatedAt,
 		&i.DnsRecordType,
 		&i.DnsResolver,
+		&i.ReminderIntervalSeconds,
+		&i.LastAlertedAt,
 	)
 	return i, err
 }
@@ -629,6 +643,7 @@ SET health = ?,
     consecutive_successes = ?,
     last_run_at = ?,
     last_state_change_at = ?,
+    last_alerted_at = ?,
     last_response_time_ms = ?,
     last_passed = ?,
     last_error = ?
@@ -641,6 +656,7 @@ type UpdateCheckStateParams struct {
 	ConsecutiveSuccesses int64          `json:"consecutive_successes"`
 	LastRunAt            sql.NullString `json:"last_run_at"`
 	LastStateChangeAt    sql.NullString `json:"last_state_change_at"`
+	LastAlertedAt        sql.NullString `json:"last_alerted_at"`
 	LastResponseTimeMs   sql.NullInt64  `json:"last_response_time_ms"`
 	LastPassed           sql.NullInt64  `json:"last_passed"`
 	LastError            string         `json:"last_error"`
@@ -654,6 +670,7 @@ func (q *Queries) UpdateCheckState(ctx context.Context, arg UpdateCheckStatePara
 		arg.ConsecutiveSuccesses,
 		arg.LastRunAt,
 		arg.LastStateChangeAt,
+		arg.LastAlertedAt,
 		arg.LastResponseTimeMs,
 		arg.LastPassed,
 		arg.LastError,
