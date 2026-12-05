@@ -97,6 +97,15 @@ func (r *MentionRegistry) Register(spec MentionableType) {
 	r.byType[key] = spec
 }
 
+// Lookup returns the registered MentionableType for typeKey, if present.
+func (r *MentionRegistry) Lookup(typeKey string) (MentionableType, bool) {
+	if r == nil {
+		return MentionableType{}, false
+	}
+	spec, ok := r.byType[strings.TrimSpace(typeKey)]
+	return spec, ok
+}
+
 // Resolve batch-resolves all referenced targets across registered mentionable types.
 // Missing or unregistered targets are omitted from the returned map.
 func (r *MentionRegistry) Resolve(ctx context.Context, mentions []ParsedMention) (map[MentionKey]MentionTargetInfo, error) {
@@ -458,6 +467,24 @@ func mentionMatchScore(label, ctxText, q string) int {
 // in the Wiki mentionable registry.
 type NodeMentionStore interface {
 	ListAllNodes(ctx context.Context) ([]db.NodeRecord, error)
+}
+
+// InventoryMentionStore is the narrow read interface required to register all
+// inventory Entity types in the Wiki mentionable registry.
+type InventoryMentionStore interface {
+	ListAllNodes(ctx context.Context) ([]db.NodeRecord, error)
+	ListAllSubnets(ctx context.Context) ([]db.SubnetRecord, error)
+	ListAllIPAllocations(ctx context.Context) ([]db.IPAllocationRecord, error)
+	ListAllServices(ctx context.Context) ([]db.ServiceRecord, error)
+	ListAllDNSZones(ctx context.Context) ([]db.DNSZoneRecord, error)
+	ListAllDNSRecords(ctx context.Context) ([]db.DNSRecordRow, error)
+	ListAllReverseProxyRoutes(ctx context.Context) ([]db.ReverseProxyRouteRecord, error)
+}
+
+// AutomationTargetMentionStore is the narrow read interface required to register
+// Automation Targets in the Wiki mentionable registry.
+type AutomationTargetMentionStore interface {
+	ListAllTargets(ctx context.Context) ([]db.AutomationTargetRecord, error)
 }
 
 // NewNodeMentionable builds the MentionableType registration for Inventory Nodes.

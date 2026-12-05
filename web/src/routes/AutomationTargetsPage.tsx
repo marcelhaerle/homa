@@ -10,6 +10,7 @@ import {
   type AutomationTarget,
   type ConnectionTestResult,
   deleteAutomationTarget,
+  getAutomationTarget,
   listAutomationProviders,
   listAutomationTargets,
   testAutomationTargetConnection,
@@ -26,6 +27,7 @@ import {
   testStatusLabel,
   testStatusTone,
 } from "@/lib/automation";
+import { useDeepLinkEntity } from "@/lib/use-deep-link-entity";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ColumnDef,
@@ -87,6 +89,17 @@ export function AutomationTargetsPage() {
   const [targetToDelete, setTargetToDelete] = useState<AutomationTarget | null>(null);
   const [testingTargetId, setTestingTargetId] = useState<string | null>(null);
   const [testFeedback, setTestFeedback] = useState<ActiveTestFeedback | null>(null);
+
+  const { clearParam: clearTargetParam } = useDeepLinkEntity({
+    paramName: "target",
+    basePath: "/targets",
+    queryKeyPrefix: ["automation", "targets", "detail"],
+    fetcher: getAutomationTarget,
+    onOpen: (target) => {
+      setEditingTarget(target);
+      setDrawerOpen(true);
+    },
+  });
 
   const invalidateTargets = async () => {
     await queryClient.invalidateQueries({ queryKey: ["automation", "targets"] });
@@ -758,6 +771,7 @@ export function AutomationTargetsPage() {
         onClose={() => {
           setDrawerOpen(false);
           setEditingTarget(null);
+          clearTargetParam();
         }}
       />
 

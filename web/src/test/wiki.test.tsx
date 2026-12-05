@@ -941,4 +941,237 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
     });
     expect(backlinkLink).toHaveAttribute("href", "/wiki/backup-runbook");
   });
+
+  it("mentions a Proxy Route via autocomplete with disambiguating context and follows its chip to open the drawer", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([]);
+    state.registerHandlers();
+
+    const edgeRoute = {
+      id: "route-edge",
+      hostname: "app.lab.internal",
+      upstream_url: "http://10.0.10.20:8080",
+      resolved_upstream: "http://10.0.10.20:8080",
+      target_id: "caddy-edge",
+      tls_mode: "auto",
+      custom_directives: "",
+      enabled: true,
+      notes: "Public edge route",
+      tags: [],
+      created_at: "2026-12-01T10:00:00Z",
+      updated_at: "2026-12-03T12:00:00Z",
+    };
+
+    const candidates: WikiMentionSearchResult[] = [
+      {
+        type: "proxy_route",
+        id: "route-edge",
+        label: "app.lab.internal",
+        detail_url: "/proxy-routes?route=route-edge",
+        context: "http://10.0.10.20:8080 · caddy-edge",
+      },
+      {
+        type: "proxy_route",
+        id: "route-lan",
+        label: "app.lab.internal",
+        detail_url: "/proxy-routes?route=route-lan",
+        context: "http://10.0.10.21:8080 · caddy-lan",
+      },
+    ];
+
+    server.use(
+      http.get("/api/v1/wiki/mentions/autocomplete", ({ request }) => {
+        const url = new URL(request.url);
+        const q = (url.searchParams.get("q") ?? "").toLowerCase();
+        const filtered = candidates.filter(
+          (c) =>
+            !q || c.label.toLowerCase().includes(q) || (c.context ?? "").toLowerCase().includes(q),
+        );
+        return HttpResponse.json({ query: q, results: filtered });
+      }),
+      http.post("/api/v1/wiki/pages", async ({ request }) => {
+        const payload = (await request.json()) as { title?: string; slug?: string; body?: string };
+        const created: WikiPage = {
+          id: "page-ingress",
+          title: payload.title ?? "Ingress",
+          slug: payload.slug ?? "ingress",
+          path: payload.slug ?? "ingress",
+          body: payload.body ?? "",
+          breadcrumbs: [
+            {
+              id: "page-ingress",
+              title: payload.title ?? "Ingress",
+              slug: payload.slug ?? "ingress",
+              path: payload.slug ?? "ingress",
+            },
+          ],
+          child_count: 0,
+          mentions: [
+            {
+              type: "proxy_route",
+              id: "route-edge",
+              label: "app.lab.internal",
+              detail_url: "/proxy-routes?route=route-edge",
+              deleted: false,
+            },
+          ],
+          last_edited_by: mockEditor,
+          created_at: "2026-12-05T10:00:00Z",
+          updated_at: "2026-12-05T10:00:00Z",
+        };
+        server.use(
+          http.get("/api/v1/wiki/pages/by-path", ({ request: req }) => {
+            const p = new URL(req.url).searchParams.get("path");
+            if (p === created.path) {
+              return HttpResponse.json(created);
+            }
+            return HttpResponse.json({ detail: "not found" }, { status: 404 });
+          }),
+        );
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.get("/api/v1/proxy-routes", () =>
+        HttpResponse.json({
+          items: [edgeRoute],
+          total: 1,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        }),
+      ),
+      http.get("/api/v1/proxy-routes/:id", ({ params }) => {
+        if (params.id === "route-edge") {
+          return HttpResponse.json(edgeRoute);
+        }
+        return HttpResponse.json({ detail: "not found" }, { status: 404 });
+      }),
+    );
+
+    render(<App initialPath="/wiki/-/new" />);
+
+    expect(await screen.findByRole("heading", { name: "New Wiki Page" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Title"), "Ingress Routing");
+
+    const editorContent = await screen.findByLabelText("Markdown Content");
+    await user.click(editorContent);
+    await user.paste("Exposed via [[app.lab");
+
+    const suggestions = await screen.findByRole("region", { name: "Mention suggestions" });
+    // Both routes share the hostname label, disambiguated by context and labeled "Proxy Route".
+    const edgeOption = await within(suggestions).findByRole("button", { name: /caddy-edge/ });
+    expect(within(suggestions).getByRole("button", { name: /caddy-lan/ })).toBeInTheDocument();
+    expect(edgeOption).toHaveTextContent(/Proxy Route/i);
+
+    await user.click(edgeOption);
+    await waitFor(() => {
+      expect(editorContent.textContent).toContain("[[proxy_route:route-edge|app.lab.internal]]");
+    });
+
+    await user.click(screen.getByRole("button", { name: "Create Page" }));
+
+    expect(await screen.findByRole("heading", { name: "Ingress Routing" })).toBeInTheDocument();
+    const article = screen.getByRole("article");
+    const routeChip = within(article).getByRole("link", { name: "app.lab.internal" });
+    expect(routeChip).toHaveAttribute("href", "/proxy-routes?route=route-edge");
+
+    // Following the chip opens the Proxy Routes list page with that route's edit drawer open.
+    await user.click(routeChip);
+
+    const drawer = await screen.findByRole("dialog", { name: "Edit app.lab.internal" });
+    expect(await within(drawer).findByDisplayValue("app.lab.internal")).toBeInTheDocument();
+    expect(await within(drawer).findByDisplayValue("http://10.0.10.20:8080")).toBeInTheDocument();
+  });
+
+  it("follows a DNS Record chip to the DNS Records list with that record's drawer open", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([
+      {
+        id: "page-dns",
+        title: "DNS Overview",
+        slug: "dns-overview",
+        body: "Primary record [[dns_record:rec-1|A pve01.lab.internal]].",
+        mentions: [
+          {
+            type: "dns_record",
+            id: "rec-1",
+            label: "A pve01.lab.internal",
+            detail_url: "/dns?tab=records&record=rec-1",
+            deleted: false,
+          },
+        ],
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-03T12:00:00Z",
+      },
+    ]);
+    state.registerHandlers();
+
+    const dnsZone = {
+      id: "zone-1",
+      name: "lab.internal",
+      default_ttl: 300,
+      notes: "",
+      tags: [],
+      record_count: 1,
+      impacted_record_count: 0,
+      created_at: "2026-12-01T10:00:00Z",
+      updated_at: "2026-12-01T10:00:00Z",
+    };
+
+    const dnsRecord = {
+      id: "rec-1",
+      zone_id: "zone-1",
+      zone_name: "lab.internal",
+      record_type: "A",
+      name: "pve01",
+      fqdn: "pve01.lab.internal",
+      value: "10.0.10.20",
+      resolved_value: "10.0.10.20",
+      last_resolved_value: "10.0.10.20",
+      ip_changed: false,
+      effective_ttl: 300,
+      managed: true,
+      notes: "",
+      created_at: "2026-12-01T10:00:00Z",
+      updated_at: "2026-12-01T10:00:00Z",
+    };
+
+    server.use(
+      http.get("/api/v1/dns/zones", () =>
+        HttpResponse.json({
+          items: [dnsZone],
+          total: 1,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        }),
+      ),
+      http.get("/api/v1/dns/records", () =>
+        HttpResponse.json({
+          items: [dnsRecord],
+          total: 1,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        }),
+      ),
+      http.get("/api/v1/dns/records/:id", ({ params }) => {
+        if (params.id === "rec-1") {
+          return HttpResponse.json(dnsRecord);
+        }
+        return HttpResponse.json({ detail: "not found" }, { status: 404 });
+      }),
+    );
+
+    render(<App initialPath="/wiki/dns-overview" />);
+
+    expect(await screen.findByRole("heading", { name: "DNS Overview" })).toBeInTheDocument();
+    const recordChip = screen.getByRole("link", { name: "A pve01.lab.internal" });
+    expect(recordChip).toHaveAttribute("href", "/dns?tab=records&record=rec-1");
+
+    await user.click(recordChip);
+
+    const drawer = await screen.findByRole("dialog", { name: "Edit pve01.lab.internal" });
+    expect(await within(drawer).findByDisplayValue("pve01")).toBeInTheDocument();
+    expect(await within(drawer).findByDisplayValue("10.0.10.20")).toBeInTheDocument();
+  });
 });

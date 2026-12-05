@@ -12,10 +12,12 @@ import {
   type InventoryDNSRecord,
   type InventoryDNSZone,
   deleteDNSZone,
+  getDNSRecord,
   listDNSZones,
   listTags,
 } from "@/lib/api/client";
 import { formatTTL } from "@/lib/dns";
+import { useDeepLinkEntity } from "@/lib/use-deep-link-entity";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -55,7 +57,7 @@ export function DNSPage() {
   const initialParams = useMemo(() => new URLSearchParams(searchStr), [searchStr]);
 
   const [activeTab, setActiveTab] = useState<ViewTab>(
-    initialParams.get("tab") === "records" ? "records" : "zones",
+    initialParams.get("tab") === "records" || initialParams.get("record") ? "records" : "zones",
   );
   const [reviewImpactedOnly, setReviewImpactedOnly] = useState(
     initialParams.get("ip_changed") === "true",
@@ -77,6 +79,18 @@ export function DNSPage() {
   const [recordDrawerOpen, setRecordDrawerOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<InventoryDNSRecord | null>(null);
 
+  const { clearParam: clearRecordParam } = useDeepLinkEntity({
+    paramName: "record",
+    basePath: "/dns",
+    queryKeyPrefix: ["inventory", "dns", "records", "detail"],
+    fetcher: getDNSRecord,
+    onOpen: (rec) => {
+      setActiveTab("records");
+      setEditingRecord(rec);
+      setRecordDrawerOpen(true);
+    },
+  });
+
   useEffect(() => {
     const params = new URLSearchParams(searchStr);
     const nextTag = params.get("tag_id");
@@ -85,7 +99,7 @@ export function DNSPage() {
       setTagId(nextTag);
       setPage(1);
     }
-    if (params.get("tab") === "records") {
+    if (params.get("tab") === "records" || params.get("record")) {
       setActiveTab("records");
     }
   }, [searchStr]);
@@ -613,6 +627,7 @@ export function DNSPage() {
         onClose={() => {
           setRecordDrawerOpen(false);
           setEditingRecord(null);
+          clearRecordParam();
         }}
       />
 

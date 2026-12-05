@@ -7,6 +7,22 @@ export interface MentionTrigger {
   query: string;
 }
 
+const MENTION_TYPE_LABELS: Record<string, string> = {
+  node: "Node",
+  subnet: "Subnet",
+  ip: "IP",
+  service: "Service",
+  dns_zone: "DNS Zone",
+  dns_record: "DNS Record",
+  proxy_route: "Proxy Route",
+  automation_target: "Target",
+  page: "Page",
+};
+
+export function mentionTypeLabel(type: string): string {
+  return MENTION_TYPE_LABELS[type] ?? type.replace(/_/g, " ");
+}
+
 export function mentionKey(type: string, id: string): string {
   return `${type}:${id}`;
 }

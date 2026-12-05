@@ -1017,3 +1017,314 @@ func TestWikiMentionAutocompleteAcrossNodesAndPages(t *testing.T) {
 		t.Fatalf("expected both node vm-media (context pve01) and page Media Stack (context /guides/media-stack), got %+v", acPayload.Results)
 	}
 }
+
+func TestWikiMentionsEveryEntityTypeAutocompleteResolutionAndDeletion(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	mustCreateID := func(path string, body map[string]any) string {
+		t.Helper()
+		rec := postJSON(t, handler, path, body, cookie)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("POST %s: expected 201, got %d: %s", path, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.ID == "" {
+			t.Fatalf("POST %s: decode id failed (%v): %s", path, err, rec.Body.String())
+		}
+		return out.ID
+	}
+
+	// Create one Entity of every type (plus a second Proxy Route with the same hostname
+	// on a different target to verify context disambiguation in autocomplete).
+	nodeID := mustCreateID("/api/v1/nodes", map[string]any{
+		"name":      "pve01",
+		"node_type": "bare_metal",
+		"status":    "active",
+	})
+	subnetID := mustCreateID("/api/v1/subnets", map[string]any{
+		"name":    "Management",
+		"cidr":    "10.0.10.0/24",
+		"vlan_id": 10,
+	})
+	ipID := mustCreateID("/api/v1/ip-allocations", map[string]any{
+		"subnet_id":       subnetID,
+		"address":         "10.0.10.20",
+		"allocation_type": "static",
+		"status":          "active",
+		"node_id":         nodeID,
+	})
+	serviceID := mustCreateID("/api/v1/services", map[string]any{
+		"name":             "ssh",
+		"node_id":          nodeID,
+		"ip_allocation_id": ipID,
+		"port":             22,
+		"protocol":         "tcp",
+		"status":           "active",
+	})
+	dnsZoneID := mustCreateID("/api/v1/dns/zones", map[string]any{
+		"name":        "lab.internal",
+		"default_ttl": 300,
+	})
+	dnsRecordID := mustCreateID("/api/v1/dns/records", map[string]any{
+		"zone_id":     dnsZoneID,
+		"record_type": "A",
+		"name":        "pve01",
+		"value":       "10.0.10.20",
+		"managed":     true,
+	})
+	proxyRouteID := mustCreateID("/api/v1/proxy-routes", map[string]any{
+		"hostname":     "app.lab.internal",
+		"upstream_url": "http://10.0.10.20:8080",
+		"target_id":    "caddy-edge",
+		"tls_mode":     "auto",
+		"enabled":      true,
+	})
+	proxyRouteAltID := mustCreateID("/api/v1/proxy-routes", map[string]any{
+		"hostname":     "app.lab.internal",
+		"upstream_url": "http://10.0.10.21:8080",
+		"target_id":    "caddy-lan",
+		"tls_mode":     "internal",
+		"enabled":      true,
+	})
+	autoTargetID := mustCreateID("/api/v1/automation/targets", map[string]any{
+		"name":          "caddy-edge",
+		"provider_type": "caddy",
+		"config": map[string]any{
+			"delivery_mode": "local_file",
+			"file_path":     "/tmp/Caddyfile",
+		},
+	})
+
+	type expectedEntity struct {
+		mentionType string
+		id          string
+		query       string
+		wantLabel   string
+		wantURL     string
+		wantCtxSub  string
+		deletePath  string
+	}
+
+	cases := []expectedEntity{
+		{
+			mentionType: "subnet",
+			id:          subnetID,
+			query:       "Management",
+			wantLabel:   "Management",
+			wantURL:     "/networks/" + subnetID,
+			wantCtxSub:  "10.0.10.0/24",
+			deletePath:  "/api/v1/subnets/" + subnetID,
+		},
+		{
+			mentionType: "ip",
+			id:          ipID,
+			query:       "10.0.10.20",
+			wantLabel:   "10.0.10.20 (Management)",
+			wantURL:     "/ip-allocations/" + ipID,
+			wantCtxSub:  "pve01",
+			deletePath:  "/api/v1/ip-allocations/" + ipID,
+		},
+		{
+			mentionType: "service",
+			id:          serviceID,
+			query:       "ssh",
+			wantLabel:   "pve01 / ssh",
+			wantURL:     "/services/" + serviceID,
+			wantCtxSub:  "tcp/22",
+			deletePath:  "/api/v1/services/" + serviceID,
+		},
+		{
+			mentionType: "dns_zone",
+			id:          dnsZoneID,
+			query:       "lab.internal",
+			wantLabel:   "lab.internal",
+			wantURL:     "/dns/" + dnsZoneID,
+			wantCtxSub:  "TTL 300s",
+			deletePath:  "/api/v1/dns/zones/" + dnsZoneID,
+		},
+		{
+			mentionType: "dns_record",
+			id:          dnsRecordID,
+			query:       "pve01.lab.internal",
+			wantLabel:   "A pve01.lab.internal",
+			wantURL:     "/dns?tab=records&record=" + dnsRecordID,
+			wantCtxSub:  "10.0.10.20",
+			deletePath:  "/api/v1/dns/records/" + dnsRecordID,
+		},
+		{
+			mentionType: "proxy_route",
+			id:          proxyRouteID,
+			query:       "app.lab.internal",
+			wantLabel:   "app.lab.internal",
+			wantURL:     "/proxy-routes?route=" + proxyRouteID,
+			wantCtxSub:  "caddy-edge",
+			deletePath:  "/api/v1/proxy-routes/" + proxyRouteID,
+		},
+		{
+			mentionType: "automation_target",
+			id:          autoTargetID,
+			query:       "caddy-edge",
+			wantLabel:   "caddy-edge",
+			wantURL:     "/targets?target=" + autoTargetID,
+			wantCtxSub:  "caddy",
+			deletePath:  "/api/v1/automation/targets/" + autoTargetID,
+		},
+	}
+
+	// 1. Autocomplete finds every newly registered Entity type with expected label, URL, and context.
+	for _, tc := range cases {
+		acRec := getRequest(t, handler, "/api/v1/wiki/mentions/autocomplete?q="+tc.query+"&limit=25", "", cookie)
+		if acRec.Code != http.StatusOK {
+			t.Fatalf("autocomplete %s (%q): expected 200, got %d: %s", tc.mentionType, tc.query, acRec.Code, acRec.Body.String())
+		}
+		var acPayload struct {
+			Results []struct {
+				Type      string `json:"type"`
+				ID        string `json:"id"`
+				Label     string `json:"label"`
+				DetailURL string `json:"detail_url"`
+				Context   string `json:"context"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(acRec.Body.Bytes(), &acPayload); err != nil {
+			t.Fatalf("decode autocomplete for %s: %v", tc.mentionType, err)
+		}
+		found := false
+		for _, r := range acPayload.Results {
+			if r.Type == tc.mentionType && r.ID == tc.id {
+				found = true
+				if r.Label != tc.wantLabel {
+					t.Errorf("autocomplete %s label: got %q, want %q", tc.mentionType, r.Label, tc.wantLabel)
+				}
+				if r.DetailURL != tc.wantURL {
+					t.Errorf("autocomplete %s detail_url: got %q, want %q", tc.mentionType, r.DetailURL, tc.wantURL)
+				}
+				if !strings.Contains(r.Context, tc.wantCtxSub) {
+					t.Errorf("autocomplete %s context: got %q, want substring %q", tc.mentionType, r.Context, tc.wantCtxSub)
+				}
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("autocomplete %s (%q): did not find id %s in %+v", tc.mentionType, tc.query, tc.id, acPayload.Results)
+		}
+	}
+
+	// Verify disambiguating context when two Proxy Routes share the exact same hostname label.
+	dupAC := getRequest(t, handler, "/api/v1/wiki/mentions/autocomplete?q=app.lab.internal&limit=25", "", cookie)
+	var dupPayload struct {
+		Results []struct {
+			Type    string `json:"type"`
+			ID      string `json:"id"`
+			Label   string `json:"label"`
+			Context string `json:"context"`
+		} `json:"results"`
+	}
+	_ = json.Unmarshal(dupAC.Body.Bytes(), &dupPayload)
+	ctxByRouteID := map[string]string{}
+	for _, r := range dupPayload.Results {
+		if r.Type == "proxy_route" {
+			ctxByRouteID[r.ID] = r.Context
+		}
+	}
+	if ctxByRouteID[proxyRouteID] == "" || ctxByRouteID[proxyRouteAltID] == "" || ctxByRouteID[proxyRouteID] == ctxByRouteID[proxyRouteAltID] {
+		t.Fatalf("expected distinct disambiguating contexts for duplicate hostname proxy routes, got %+v", ctxByRouteID)
+	}
+
+	// 2. Create a Wiki Page mentioning every newly registered Entity type with stale labels.
+	// Saving must refresh all live labels and resolve each target with its detail URL.
+	var bodyParts []string
+	for _, tc := range cases {
+		bodyParts = append(bodyParts, "[["+tc.mentionType+":"+tc.id+"|stale-"+tc.mentionType+"]]")
+	}
+	pageRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title": "Lab Topology",
+		"slug":  "lab-topology",
+		"body":  strings.Join(bodyParts, " "),
+	}, cookie)
+	if pageRec.Code != http.StatusCreated {
+		t.Fatalf("create page: expected 201, got %d: %s", pageRec.Code, pageRec.Body.String())
+	}
+	var page wikiPageResponse
+	_ = json.Unmarshal(pageRec.Body.Bytes(), &page)
+
+	resolvedByKey := make(map[string]struct {
+		Label     string
+		DetailURL string
+		Deleted   bool
+	}, len(page.Mentions))
+	for _, m := range page.Mentions {
+		resolvedByKey[m.Type+":"+m.ID] = struct {
+			Label     string
+			DetailURL string
+			Deleted   bool
+		}{Label: m.Label, DetailURL: m.DetailURL, Deleted: m.Deleted}
+	}
+	for _, tc := range cases {
+		wantToken := "[[" + tc.mentionType + ":" + tc.id + "|" + tc.wantLabel + "]]"
+		if !strings.Contains(page.Body, wantToken) {
+			t.Errorf("expected refreshed mention token %q in body, got %q", wantToken, page.Body)
+		}
+		got, ok := resolvedByKey[tc.mentionType+":"+tc.id]
+		if !ok {
+			t.Errorf("missing resolved mention for %s:%s", tc.mentionType, tc.id)
+			continue
+		}
+		if got.Deleted || got.Label != tc.wantLabel || got.DetailURL != tc.wantURL {
+			t.Errorf("resolved %s: got %+v, want label=%q url=%q deleted=false", tc.mentionType, got, tc.wantLabel, tc.wantURL)
+		}
+	}
+
+	// 3. Delete every newly registered Entity (children before parents so FKs allow clean deletion)
+	// and verify each Mention stays in the Page body and resolves as deleted=true with last-known label.
+	deleteOrder := []string{
+		"/api/v1/proxy-routes/" + proxyRouteID,
+		"/api/v1/dns/records/" + dnsRecordID,
+		"/api/v1/dns/zones/" + dnsZoneID,
+		"/api/v1/services/" + serviceID,
+		"/api/v1/ip-allocations/" + ipID,
+		"/api/v1/subnets/" + subnetID,
+		"/api/v1/automation/targets/" + autoTargetID,
+	}
+	for _, delPath := range deleteOrder {
+		delRec := deleteRequest(t, handler, delPath, "", cookie)
+		if delRec.Code != http.StatusNoContent {
+			t.Fatalf("DELETE %s: expected 204, got %d: %s", delPath, delRec.Code, delRec.Body.String())
+		}
+	}
+
+	afterDelRec := getRequest(t, handler, "/api/v1/wiki/pages/"+page.ID, "", cookie)
+	if afterDelRec.Code != http.StatusOK {
+		t.Fatalf("GET page after deletes: expected 200, got %d: %s", afterDelRec.Code, afterDelRec.Body.String())
+	}
+	var afterDel wikiPageResponse
+	_ = json.Unmarshal(afterDelRec.Body.Bytes(), &afterDel)
+
+	deletedByKey := make(map[string]struct {
+		Label     string
+		DetailURL string
+		Deleted   bool
+	}, len(afterDel.Mentions))
+	for _, m := range afterDel.Mentions {
+		deletedByKey[m.Type+":"+m.ID] = struct {
+			Label     string
+			DetailURL string
+			Deleted   bool
+		}{Label: m.Label, DetailURL: m.DetailURL, Deleted: m.Deleted}
+	}
+	for _, tc := range cases {
+		got, ok := deletedByKey[tc.mentionType+":"+tc.id]
+		if !ok {
+			t.Errorf("missing deleted mention for %s:%s", tc.mentionType, tc.id)
+			continue
+		}
+		if !got.Deleted || got.Label != tc.wantLabel || got.DetailURL != "" {
+			t.Errorf("deleted %s: got %+v, want deleted=true label=%q detail_url=''", tc.mentionType, got, tc.wantLabel)
+		}
+	}
+}

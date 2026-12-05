@@ -1,4 +1,5 @@
 import { Checkbox } from "@/components/ui/checkbox";
+import { MentionIcon } from "@/components/wiki/MentionIcon";
 import { MermaidBlock } from "@/components/wiki/MermaidBlock";
 import type { WikiResolvedMention } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
@@ -7,7 +8,6 @@ import { Link } from "@tanstack/react-router";
 import dockerfile from "highlight.js/lib/languages/dockerfile";
 import nginx from "highlight.js/lib/languages/nginx";
 import { common } from "lowlight";
-import { FileText, Server } from "lucide-react";
 import { type ReactNode, isValidElement, useMemo } from "react";
 import Markdown from "react-markdown";
 import rehypeHighlight, { type Options as RehypeHighlightOptions } from "rehype-highlight";
@@ -30,13 +30,6 @@ interface WikiMarkdownViewProps {
   content: string;
   mentions?: WikiResolvedMention[];
   className?: string;
-}
-
-function MentionIcon({ type }: { type: string }) {
-  if (type === "node") {
-    return <Server size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
-  }
-  return <FileText size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
 }
 
 function extractTextContent(node: ReactNode): string {

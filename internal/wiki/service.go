@@ -153,6 +153,11 @@ func (s *Service) AutocompleteMentions(ctx context.Context, query string, limit 
 	return s.mentions.Search(ctx, query, limit)
 }
 
+// MentionRegistry returns the service's configured mentionable registry.
+func (s *Service) MentionRegistry() *MentionRegistry {
+	return s.mentions
+}
+
 // ListPageBacklinks returns the Wiki Pages that mention the specified Page ID.
 func (s *Service) ListPageBacklinks(ctx context.Context, pageID string) ([]PageSummary, error) {
 	trimmed := strings.TrimSpace(pageID)

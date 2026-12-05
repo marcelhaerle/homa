@@ -1,7 +1,13 @@
+import { MentionIcon } from "@/components/wiki/MentionIcon";
 import { type WikiMentionSearchResult, autocompleteWikiMentions } from "@/lib/api/client";
 import { type MarkdownFormatAction, computeMarkdownFormatChange } from "@/lib/markdown-formatting";
 import { cn } from "@/lib/utils";
-import { type MentionTrigger, detectMentionTrigger, formatWikiMention } from "@/lib/wiki-mentions";
+import {
+  type MentionTrigger,
+  detectMentionTrigger,
+  formatWikiMention,
+  mentionTypeLabel,
+} from "@/lib/wiki-mentions";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
@@ -9,7 +15,6 @@ import { EditorState, Prec } from "@codemirror/state";
 import { EditorView, placeholder as cmPlaceholder, drawSelection, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, Server } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 export interface CodeMirrorMarkdownEditorHandle {
@@ -347,7 +352,7 @@ const CodeMirrorMarkdownEditor = forwardRef<
         <section
           aria-label="Mention suggestions"
           style={{ top: `${popoverPos.top}px`, left: `${popoverPos.left}px` }}
-          className="absolute z-30 w-80 max-w-full border border-hairline bg-elevated"
+          className="absolute z-30 w-96 max-w-full border border-hairline bg-elevated"
         >
           <div className="border-b border-hairline px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
             Insert Mention
@@ -355,7 +360,9 @@ const CodeMirrorMarkdownEditor = forwardRef<
           {autocompleteQuery.isLoading ? (
             <div className="px-3 py-2 text-[12px] text-ink-subtle">Searching...</div>
           ) : mentionResults.length === 0 ? (
-            <div className="px-3 py-2 text-[12px] text-ink-subtle">No matching nodes or pages</div>
+            <div className="px-3 py-2 text-[12px] text-ink-subtle">
+              No matching entities or pages
+            </div>
           ) : (
             <ul className="max-h-56 overflow-y-auto py-1">
               {mentionResults.map((result, index) => {
@@ -376,29 +383,19 @@ const CodeMirrorMarkdownEditor = forwardRef<
                       )}
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        {result.type === "node" ? (
-                          <Server
-                            size={14}
-                            strokeWidth={1.5}
-                            className="shrink-0 text-ink-subtle"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <FileText
-                            size={14}
-                            strokeWidth={1.5}
-                            className="shrink-0 text-ink-subtle"
-                            aria-hidden="true"
-                          />
-                        )}
+                        <MentionIcon
+                          type={result.type}
+                          size={14}
+                          className="shrink-0 text-ink-subtle"
+                        />
                         <span className="truncate font-medium text-ink">{result.label}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-ink-subtle">
                         {result.context && (
-                          <span className="max-w-28 truncate font-mono">{result.context}</span>
+                          <span className="max-w-36 truncate font-mono">{result.context}</span>
                         )}
                         <span className="bg-surface px-1 py-0.5 uppercase tracking-wider">
-                          {result.type}
+                          {mentionTypeLabel(result.type)}
                         </span>
                       </span>
                     </button>

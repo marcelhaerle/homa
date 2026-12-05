@@ -659,6 +659,16 @@ export async function listDNSRecords(
   return data;
 }
 
+export async function getDNSRecord(id: string): Promise<InventoryDNSRecord> {
+  const { data, error } = await apiClient.GET("/api/v1/dns/records/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load DNS record"));
+  }
+  return data;
+}
+
 export async function createDNSRecord(
   payload: CreateDNSRecordPayload,
 ): Promise<InventoryDNSRecord> {
@@ -710,6 +720,16 @@ export async function listProxyRoutes(
   });
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to load reverse proxy routes"));
+  }
+  return data;
+}
+
+export async function getProxyRoute(id: string): Promise<InventoryProxyRoute> {
+  const { data, error } = await apiClient.GET("/api/v1/proxy-routes/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load reverse proxy route"));
   }
   return data;
 }

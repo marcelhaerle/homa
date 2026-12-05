@@ -15,11 +15,11 @@ import (
 
 const (
 	defaultTagColor      = "#4c8fd6"
-	entityTypeNode       = "node"
-	entityTypeSubnet     = "subnet"
-	entityTypeService    = "service"
-	entityTypeDNSZone    = "dns_zone"
-	entityTypeProxyRoute = "proxy_route"
+	entityTypeNode       = string(EntityTypeNode)
+	entityTypeSubnet     = string(EntityTypeSubnet)
+	entityTypeService    = string(EntityTypeService)
+	entityTypeDNSZone    = string(EntityTypeDNSZone)
+	entityTypeProxyRoute = string(EntityTypeProxyRoute)
 )
 
 var (

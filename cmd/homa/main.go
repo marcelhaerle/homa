@@ -109,7 +109,7 @@ func run() error {
 	webhookRepo := db.NewSQLiteWebhookRepository(conn)
 	webhookSvc := webhooks.NewService(webhookRepo, vault, webhooks.Options{})
 	wikiRepo := db.NewSQLiteWikiRepository(conn)
-	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.NewNodeMentionable(invRepo)))
+	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.AllEntityMentionables(invRepo, autoRepo)...))
 	webhookSvc.Start(ctx)
 	defer webhookSvc.Stop()
 	autoSvc.SetEventHook(webhookSvc.Emit)

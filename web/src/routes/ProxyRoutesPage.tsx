@@ -9,11 +9,13 @@ import { TagChip } from "@/components/ui/tag-chip";
 import {
   type InventoryProxyRoute,
   deleteProxyRoute,
+  getProxyRoute,
   listProxyRoutes,
   listTags,
   updateProxyRoute,
 } from "@/lib/api/client";
 import { PROXY_TLS_MODE_OPTIONS, type ProxyTLSModeValue, formatTLSMode } from "@/lib/proxy-routes";
+import { useDeepLinkEntity } from "@/lib/use-deep-link-entity";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
@@ -63,6 +65,17 @@ export function ProxyRoutesPage() {
   const [routeDrawerOpen, setRouteDrawerOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState<InventoryProxyRoute | null>(null);
   const [routeToDelete, setRouteToDelete] = useState<InventoryProxyRoute | null>(null);
+
+  const { clearParam: clearRouteParam } = useDeepLinkEntity({
+    paramName: "route",
+    basePath: "/proxy-routes",
+    queryKeyPrefix: ["inventory", "proxy-routes", "detail"],
+    fetcher: getProxyRoute,
+    onOpen: (route) => {
+      setEditingRoute(route);
+      setRouteDrawerOpen(true);
+    },
+  });
 
   useEffect(() => {
     const params = new URLSearchParams(searchStr);
@@ -593,6 +606,7 @@ export function ProxyRoutesPage() {
         onClose={() => {
           setRouteDrawerOpen(false);
           setEditingRoute(null);
+          clearRouteParam();
         }}
       />
 

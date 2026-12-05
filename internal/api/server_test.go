@@ -46,7 +46,7 @@ func newTestHandler(t *testing.T) http.Handler {
 	jobRepo := db.NewSQLiteJobRepository(conn)
 	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{WorkerCount: 1, SchedulerInterval: time.Hour})
 	wikiRepo := db.NewSQLiteWikiRepository(conn)
-	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.NewNodeMentionable(invRepo)))
+	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.AllEntityMentionables(invRepo, autoRepo)...))
 
 	staticFS := fstest.MapFS{
 		"index.html":    &fstest.MapFile{Data: []byte("<!doctype html><html><body>Homa App</body></html>")},
