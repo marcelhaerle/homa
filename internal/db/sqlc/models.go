@@ -138,6 +138,8 @@ type Check struct {
 	LastError            string         `json:"last_error"`
 	CreatedAt            string         `json:"created_at"`
 	UpdatedAt            string         `json:"updated_at"`
+	DnsRecordType        string         `json:"dns_record_type"`
+	DnsResolver          string         `json:"dns_resolver"`
 }
 
 type CheckGap struct {

@@ -13,7 +13,7 @@ import (
 
 type listChecksInput struct {
 	Search   string `query:"search" doc:"Case-insensitive substring search by Check name, target, or notes"`
-	Type     string `query:"type" enum:",http,tcp" doc:"Filter by Check type"`
+	Type     string `query:"type" enum:",http,tcp,dns,icmp,tls" doc:"Filter by Check type"`
 	Health   string `query:"health" enum:",unknown,healthy,unhealthy" doc:"Filter by derived Health state"`
 	SortBy   string `query:"sort_by" default:"name" enum:"name,type,health,interval_seconds,last_run_at,updated_at" doc:"Column to sort by"`
 	SortDir  string `query:"sort_dir" default:"asc" enum:"asc,desc" doc:"Sort direction"`
@@ -27,10 +27,12 @@ type listChecksOutput struct {
 
 type createCheckBody struct {
 	Name             string                `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Human-readable Check name"`
-	Type             string                `json:"type" required:"true" doc:"Check probe type (http or tcp)"`
-	Target           string                `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Probe target (URL for http, host:port for tcp)"`
+	Type             string                `json:"type" required:"true" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
+	Target           string                `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
 	HTTPMethod       string                `json:"http_method,omitempty" doc:"HTTP request method (for http Checks; defaults to GET)"`
 	HTTPAuth         *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials (Authorization header, Basic Auth, custom headers)"`
+	DNSRecordType    string                `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks; defaults to A)"`
+	DNSResolver      string                `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
 	IntervalSeconds  *int                  `json:"interval_seconds,omitempty" doc:"Execution interval in seconds (minimum 10, defaults to 60)"`
 	TimeoutSeconds   *int                  `json:"timeout_seconds,omitempty" doc:"Per-run timeout in seconds (defaults to 10)"`
 	Conditions       []checks.Condition    `json:"conditions,omitempty" doc:"Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type"`
@@ -46,10 +48,12 @@ type createCheckRequest struct {
 
 type updateCheckBody struct {
 	Name             *string               `json:"name,omitempty" minLength:"1" maxLength:"120" doc:"Updated Check name"`
-	Type             *string               `json:"type,omitempty" doc:"Updated Check probe type (http or tcp)"`
+	Type             *string               `json:"type,omitempty" doc:"Updated Check probe type (http, tcp, dns, icmp, or tls)"`
 	Target           *string               `json:"target,omitempty" minLength:"1" maxLength:"2048" doc:"Updated probe target"`
 	HTTPMethod       *string               `json:"http_method,omitempty" doc:"Updated HTTP request method"`
 	HTTPAuth         *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials update (omitted or blank fields keep stored values)"`
+	DNSRecordType    *string               `json:"dns_record_type,omitempty" doc:"Updated DNS record type (for dns Checks)"`
+	DNSResolver      *string               `json:"dns_resolver,omitempty" doc:"Updated DNS resolver address (for dns Checks; empty string uses system resolver)"`
 	IntervalSeconds  *int                  `json:"interval_seconds,omitempty" doc:"Updated execution interval in seconds (minimum 10)"`
 	TimeoutSeconds   *int                  `json:"timeout_seconds,omitempty" doc:"Updated per-run timeout in seconds"`
 	Conditions       *[]checks.Condition   `json:"conditions,omitempty" doc:"Complete replacement list of Conditions"`
@@ -126,21 +130,23 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 		Method:        http.MethodPost,
 		Path:          "/api/v1/checks",
 		Summary:       "Create Check",
-		Description:   "Creates a new HTTP(S) or TCP monitoring Check Entity with typed Conditions and schedules it on the built-in runner.",
+		Description:   "Creates a new HTTP(S), TCP, DNS, ICMP, or TLS-certificate monitoring Check Entity with typed Conditions and schedules it on the built-in runner.",
 		Tags:          []string{"Checks"},
 		DefaultStatus: http.StatusCreated,
 		Security:      protectedSecurity(auth.ScopeWrite),
 		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
 	}, func(ctx context.Context, input *createCheckRequest) (*checkOutput, error) {
 		in := checks.CreateCheckInput{
-			Name:       input.Body.Name,
-			Type:       input.Body.Type,
-			Target:     input.Body.Target,
-			HTTPMethod: input.Body.HTTPMethod,
-			HTTPAuth:   input.Body.HTTPAuth,
-			Conditions: input.Body.Conditions,
-			Enabled:    input.Body.Enabled,
-			Notes:      input.Body.Notes,
+			Name:          input.Body.Name,
+			Type:          input.Body.Type,
+			Target:        input.Body.Target,
+			HTTPMethod:    input.Body.HTTPMethod,
+			HTTPAuth:      input.Body.HTTPAuth,
+			DNSRecordType: input.Body.DNSRecordType,
+			DNSResolver:   input.Body.DNSResolver,
+			Conditions:    input.Body.Conditions,
+			Enabled:       input.Body.Enabled,
+			Notes:         input.Body.Notes,
 		}
 		if input.Body.IntervalSeconds != nil {
 			if *input.Body.IntervalSeconds <= 0 {
@@ -207,6 +213,8 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			Target:           input.Body.Target,
 			HTTPMethod:       input.Body.HTTPMethod,
 			HTTPAuth:         input.Body.HTTPAuth,
+			DNSRecordType:    input.Body.DNSRecordType,
+			DNSResolver:      input.Body.DNSResolver,
 			IntervalSeconds:  input.Body.IntervalSeconds,
 			TimeoutSeconds:   input.Body.TimeoutSeconds,
 			Conditions:       input.Body.Conditions,

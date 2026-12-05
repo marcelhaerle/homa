@@ -29,11 +29,12 @@ const (
 type Options struct {
 	Clock      func() time.Time
 	HTTPClient *http.Client
+	NetProber  NetProber
 	Jitter     func(max time.Duration) time.Duration
 	Vault      *secrets.Vault
 }
 
-// Service manages Check Entities, runs recurring HTTP/TCP probes, persists Check Results,
+// Service manages Check Entities, runs recurring probes, persists Check Results,
 // and maintains each Check's derived Health state machine.
 type Service struct {
 	repo       db.CheckRepository
@@ -41,6 +42,7 @@ type Service struct {
 	vault      *secrets.Vault
 	clock      func() time.Time
 	httpClient *http.Client
+	prober     NetProber
 	jitter     func(max time.Duration) time.Duration
 
 	mu         sync.Mutex
@@ -62,6 +64,10 @@ func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts 
 	if client == nil {
 		client = &http.Client{}
 	}
+	prober := opts.NetProber
+	if prober == nil {
+		prober = NewRealNetProber()
+	}
 	jitter := opts.Jitter
 	if jitter == nil {
 		jitter = func(max time.Duration) time.Duration {
@@ -77,6 +83,7 @@ func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts 
 		vault:      opts.Vault,
 		clock:      clock,
 		httpClient: client,
+		prober:     prober,
 		jitter:     jitter,
 		loops:      make(map[string]context.CancelFunc),
 		checkLocks: make(map[string]*sync.Mutex),
@@ -272,6 +279,10 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 	if err != nil {
 		return Check{}, err
 	}
+	dnsRecordType, dnsResolver, err := validateDNSFields(checkType, input.DNSRecordType, input.DNSResolver)
+	if err != nil {
+		return Check{}, err
+	}
 
 	interval := input.IntervalSeconds
 	if interval == 0 {
@@ -334,6 +345,8 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 		Type:             string(checkType),
 		Target:           target,
 		HTTPMethod:       httpMethod,
+		DNSRecordType:    dnsRecordType,
+		DNSResolver:      dnsResolver,
 		IntervalSeconds:  interval,
 		TimeoutSeconds:   timeout,
 		ConditionsJSON:   string(condsJSON),
@@ -526,6 +539,27 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		return Check{}, err
 	}
 
+	dnsRecordType := existing.DNSRecordType
+	dnsResolver := existing.DNSResolver
+	if typeChanged && checkType != CheckTypeDNS {
+		if input.DNSRecordType == nil {
+			dnsRecordType = ""
+		}
+		if input.DNSResolver == nil {
+			dnsResolver = ""
+		}
+	}
+	if input.DNSRecordType != nil {
+		dnsRecordType = *input.DNSRecordType
+	}
+	if input.DNSResolver != nil {
+		dnsResolver = *input.DNSResolver
+	}
+	dnsRecordType, dnsResolver, err = validateDNSFields(checkType, dnsRecordType, dnsResolver)
+	if err != nil {
+		return Check{}, err
+	}
+
 	interval := existing.IntervalSeconds
 	if input.IntervalSeconds != nil {
 		interval = *input.IntervalSeconds
@@ -592,6 +626,8 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		Type:             string(checkType),
 		Target:           target,
 		HTTPMethod:       httpMethod,
+		DNSRecordType:    dnsRecordType,
+		DNSResolver:      dnsResolver,
 		IntervalSeconds:  interval,
 		TimeoutSeconds:   timeout,
 		ConditionsJSON:   string(condsJSON),
@@ -692,7 +728,7 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 	if outcome.ErrorMessage == "" {
 		probeCtx, cancel := context.WithTimeout(ctx, time.Duration(chk.TimeoutSeconds)*time.Second)
 		defer cancel()
-		outcome = executeProbe(probeCtx, s.httpClient, chk, creds)
+		outcome = executeProbe(probeCtx, s.httpClient, s.prober, s.clock().UTC(), chk, creds)
 	}
 	passed, condResults := evaluateConditions(chk.Type, chk.Conditions, outcome)
 	checkedAt := s.clock().UTC()
@@ -973,6 +1009,8 @@ func mapCheckRecord(rec db.CheckRecord) (Check, error) {
 		Type:                 CheckType(rec.Type),
 		Target:               rec.Target,
 		HTTPMethod:           rec.HTTPMethod,
+		DNSRecordType:        rec.DNSRecordType,
+		DNSResolver:          rec.DNSResolver,
 		IntervalSeconds:      rec.IntervalSeconds,
 		TimeoutSeconds:       rec.TimeoutSeconds,
 		Conditions:           conds,

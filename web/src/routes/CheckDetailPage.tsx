@@ -144,7 +144,9 @@ export function CheckDetailPage() {
             </div>
             <p className="font-mono text-[13px] text-ink-muted">
               {formatCheckType(check.type)}
-              {check.http_method ? ` · ${check.http_method}` : ""} · {check.target}
+              {check.http_method ? ` · ${check.http_method}` : ""}
+              {check.dns_record_type ? ` · ${check.dns_record_type}` : ""} · {check.target}
+              {check.dns_resolver ? ` · resolver ${check.dns_resolver}` : ""}
             </p>
           </div>
 

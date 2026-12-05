@@ -16,12 +16,34 @@ export function resolveCheckHealth(health: string): ResolvedHealth {
   }
 }
 
+export type CheckType = "http" | "tcp" | "dns" | "icmp" | "tls";
+
+export const DNS_RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "NS", "PTR", "SRV"] as const;
+
+export function parseCheckType(raw: string): CheckType {
+  switch (raw) {
+    case "tcp":
+    case "dns":
+    case "icmp":
+    case "tls":
+      return raw;
+    default:
+      return "http";
+  }
+}
+
 export function formatCheckType(type: string): string {
   switch (type) {
     case "http":
       return "HTTP(S)";
     case "tcp":
       return "TCP";
+    case "dns":
+      return "DNS";
+    case "icmp":
+      return "ICMP";
+    case "tls":
+      return "TLS";
     default:
       return type.toUpperCase();
   }
@@ -54,30 +76,57 @@ export function formatConditionSummary(cond: CheckCondition): string {
   return `${cond.field} ${opLabel[cond.operator] ?? cond.operator} ${cond.value}`;
 }
 
-export function defaultConditionsForType(type: "http" | "tcp"): CheckCondition[] {
-  if (type === "tcp") {
-    return [{ field: "connected", operator: "eq", value: "true" }];
+export function defaultConditionsForType(type: CheckType): CheckCondition[] {
+  switch (type) {
+    case "tcp":
+      return [{ field: "connected", operator: "eq", value: "true" }];
+    case "dns":
+      return [{ field: "resolved", operator: "eq", value: "true" }];
+    case "icmp":
+      return [{ field: "reachable", operator: "eq", value: "true" }];
+    case "tls":
+      return [{ field: "cert_days_remaining", operator: "gte", value: "14" }];
+    default:
+      return [{ field: "status", operator: "eq", value: "2xx" }];
   }
-  return [{ field: "status", operator: "eq", value: "2xx" }];
 }
 
-export function conditionFieldsForType(type: "http" | "tcp"): { value: string; label: string }[] {
-  if (type === "tcp") {
-    return [
-      { value: "connected", label: "Connected" },
-      { value: "response_time_ms", label: "Response time (ms)" },
-    ];
+export function conditionFieldsForType(type: CheckType): { value: string; label: string }[] {
+  switch (type) {
+    case "tcp":
+      return [
+        { value: "connected", label: "Connected" },
+        { value: "response_time_ms", label: "Response time (ms)" },
+      ];
+    case "dns":
+      return [
+        { value: "resolved", label: "Resolved" },
+        { value: "answer", label: "DNS answer" },
+        { value: "response_time_ms", label: "Response time (ms)" },
+      ];
+    case "icmp":
+      return [
+        { value: "reachable", label: "Reachable" },
+        { value: "response_time_ms", label: "Response time (ms)" },
+      ];
+    case "tls":
+      return [
+        { value: "cert_days_remaining", label: "Cert days remaining" },
+        { value: "response_time_ms", label: "Response time (ms)" },
+      ];
+    default:
+      return [
+        { value: "status", label: "HTTP status" },
+        { value: "response_time_ms", label: "Response time (ms)" },
+        { value: "body", label: "Response body" },
+      ];
   }
-  return [
-    { value: "status", label: "HTTP status" },
-    { value: "response_time_ms", label: "Response time (ms)" },
-    { value: "body", label: "Response body" },
-  ];
 }
 
 export function conditionOperatorsForField(field: string): { value: string; label: string }[] {
   switch (field) {
     case "status":
+    case "cert_days_remaining":
       return [
         { value: "eq", label: "equals" },
         { value: "ne", label: "not equals" },
@@ -98,7 +147,16 @@ export function conditionOperatorsForField(field: string): { value: string; labe
         { value: "contains", label: "contains" },
         { value: "not_contains", label: "does not contain" },
       ];
+    case "answer":
+      return [
+        { value: "eq", label: "equals" },
+        { value: "ne", label: "not equals" },
+        { value: "contains", label: "contains" },
+        { value: "not_contains", label: "does not contain" },
+      ];
     case "connected":
+    case "resolved":
+    case "reachable":
       return [{ value: "eq", label: "equals" }];
     default:
       return [{ value: "eq", label: "equals" }];
@@ -115,7 +173,53 @@ export function defaultConditionForField(field: string): CheckCondition {
       return { field: "body", operator: "contains", value: "" };
     case "connected":
       return { field: "connected", operator: "eq", value: "true" };
+    case "resolved":
+      return { field: "resolved", operator: "eq", value: "true" };
+    case "answer":
+      return { field: "answer", operator: "eq", value: "" };
+    case "reachable":
+      return { field: "reachable", operator: "eq", value: "true" };
+    case "cert_days_remaining":
+      return { field: "cert_days_remaining", operator: "gte", value: "14" };
     default:
       return { field, operator: "eq", value: "" };
+  }
+}
+
+export function isBooleanConditionField(field: string): boolean {
+  return field === "connected" || field === "resolved" || field === "reachable";
+}
+
+export function targetPlaceholderForType(type: CheckType): string {
+  switch (type) {
+    case "http":
+      return "https://service.homelab.local/health";
+    case "tcp":
+      return "10.0.10.5:5432";
+    case "dns":
+      return "app.homelab.local";
+    case "icmp":
+      return "10.0.10.1 or nas.homelab.local";
+    case "tls":
+      return "edge.homelab.local:443";
+  }
+}
+
+export function conditionValuePlaceholder(field: string): string {
+  switch (field) {
+    case "status":
+      return "2xx or 200";
+    case "response_time_ms":
+      return "500";
+    case "cert_days_remaining":
+      return "14";
+    case "answer":
+      return "10.0.10.42";
+    case "connected":
+    case "resolved":
+    case "reachable":
+      return "true";
+    default:
+      return "ok";
   }
 }

@@ -3,8 +3,15 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"database/sql"
 	"encoding/json"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -53,8 +60,84 @@ type checksTestEnv struct {
 	conn      *sql.DB
 	dbPath    string
 	clock     *fakeClock
+	prober    *fakeCheckNetProber
 	checksSvc *checks.Service
 	cookie    *http.Cookie
+}
+
+type fakeDNSResponse struct {
+	answers []string
+	rttMS   int64
+	err     error
+}
+
+type fakeICMPResponse struct {
+	reachable bool
+	rttMS     int64
+	err       error
+}
+
+type fakeDNSCall struct {
+	name       string
+	recordType string
+	resolver   string
+}
+
+type fakeCheckNetProber struct {
+	mu        sync.Mutex
+	dns       map[string]fakeDNSResponse
+	icmp      map[string]fakeICMPResponse
+	dnsCalls  []fakeDNSCall
+	icmpCalls []string
+}
+
+func newFakeCheckNetProber() *fakeCheckNetProber {
+	return &fakeCheckNetProber{
+		dns:  make(map[string]fakeDNSResponse),
+		icmp: make(map[string]fakeICMPResponse),
+	}
+}
+
+func fakeDNSKey(name, recordType, resolver string) string {
+	return strings.ToLower(strings.TrimSpace(name)) + "|" + strings.ToUpper(strings.TrimSpace(recordType)) + "|" + strings.TrimSpace(resolver)
+}
+
+func (f *fakeCheckNetProber) setDNS(name, recordType, resolver string, resp fakeDNSResponse) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dns[fakeDNSKey(name, recordType, resolver)] = resp
+}
+
+func (f *fakeCheckNetProber) setICMP(host string, resp fakeICMPResponse) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.icmp[strings.ToLower(strings.TrimSpace(host))] = resp
+}
+
+func (f *fakeCheckNetProber) LookupDNS(_ context.Context, name, recordType, resolver string) (checks.DNSProbeResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dnsCalls = append(f.dnsCalls, fakeDNSCall{name: name, recordType: recordType, resolver: resolver})
+	if resp, ok := f.dns[fakeDNSKey(name, recordType, resolver)]; ok {
+		return checks.DNSProbeResult{
+			Answers:        append([]string(nil), resp.answers...),
+			ResponseTimeMS: resp.rttMS,
+		}, resp.err
+	}
+	return checks.DNSProbeResult{}, nil
+}
+
+func (f *fakeCheckNetProber) PingICMP(_ context.Context, host string) (checks.ICMPProbeResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.icmpCalls = append(f.icmpCalls, host)
+	if resp, ok := f.icmp[strings.ToLower(strings.TrimSpace(host))]; ok {
+		return checks.ICMPProbeResult{
+			Reachable:      resp.reachable,
+			ResponseTimeMS: resp.rttMS,
+		}, resp.err
+	}
+	return checks.ICMPProbeResult{Reachable: false}, nil
 }
 
 func newChecksTestEnv(t *testing.T) *checksTestEnv {
@@ -94,12 +177,14 @@ func openChecksTestEnvWithVault(t *testing.T, dbPath string, clock *fakeClock, b
 	autoSvc := automation.NewService(autoRepo, secrets.NewVault(""), automation.DefaultRegistry(nil))
 	jobRepo := db.NewSQLiteJobRepository(conn)
 	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{WorkerCount: 1, SchedulerInterval: time.Hour})
+	prober := newFakeCheckNetProber()
 	checkRepo := db.NewSQLiteCheckRepository(conn)
 	checkResultRepo := db.NewSQLCheckResultRepository(conn)
 	checkSvc := checks.NewService(checkRepo, checkResultRepo, checks.Options{
-		Clock:  clock.Now,
-		Jitter: func(time.Duration) time.Duration { return 0 },
-		Vault:  vault,
+		Clock:     clock.Now,
+		NetProber: prober,
+		Jitter:    func(time.Duration) time.Duration { return 0 },
+		Vault:     vault,
 	})
 	if err := checkSvc.Start(ctx); err != nil {
 		t.Fatalf("start check runner: %v", err)
@@ -126,6 +211,7 @@ func openChecksTestEnvWithVault(t *testing.T, dbPath string, clock *fakeClock, b
 		conn:      conn,
 		dbPath:    dbPath,
 		clock:     clock,
+		prober:    prober,
 		checksSvc: checkSvc,
 	}
 
@@ -1013,5 +1099,399 @@ func TestChecksHTTPBasicAuthAndVaultErrors(t *testing.T) {
 	_ = json.Unmarshal(noVaultListRec.Body.Bytes(), &noVaultList)
 	if noVaultList.VaultConfigured || noVaultList.VaultError == "" {
 		t.Fatalf("expected vault_configured=false with vault_error, got %+v", noVaultList)
+	}
+}
+
+func TestChecksDNSAPI(t *testing.T) {
+	env := newChecksTestEnv(t)
+
+	// 1. Create DNS Check with default Condition and custom resolver.
+	env.prober.setDNS("app.homelab.local", "A", "10.0.10.53:53", fakeDNSResponse{
+		answers: []string{"10.0.10.42"},
+		rttMS:   12,
+	})
+
+	createRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":            "App DNS",
+		"type":            "dns",
+		"target":          "app.homelab.local",
+		"dns_record_type": "a",
+		"dns_resolver":    "10.0.10.53:53",
+	}, env.cookie, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create DNS check failed (%d): %s", createRec.Code, createRec.Body.String())
+	}
+	var created checks.Check
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if created.Type != checks.CheckTypeDNS || created.DNSRecordType != "A" || created.DNSResolver != "10.0.10.53:53" {
+		t.Fatalf("unexpected DNS check fields: %+v", created)
+	}
+	if len(created.Conditions) != 1 || created.Conditions[0].Field != "resolved" || created.Conditions[0].Operator != "eq" || created.Conditions[0].Value != "true" {
+		t.Fatalf("expected default resolved=true condition, got %+v", created.Conditions)
+	}
+
+	// Run now -> passes default Condition and flips Health to healthy.
+	runRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runRec.Code != http.StatusOK {
+		t.Fatalf("run DNS check failed (%d): %s", runRec.Code, runRec.Body.String())
+	}
+	var runOut checks.RunCheckOutput
+	_ = json.Unmarshal(runRec.Body.Bytes(), &runOut)
+	if !runOut.Result.Passed || runOut.Check.Health != checks.HealthHealthy {
+		t.Fatalf("expected passing DNS run and healthy state, got %+v", runOut)
+	}
+	if len(env.prober.dnsCalls) != 1 || env.prober.dnsCalls[0].resolver != "10.0.10.53:53" || env.prober.dnsCalls[0].recordType != "A" {
+		t.Fatalf("unexpected DNS prober calls: %+v", env.prober.dnsCalls)
+	}
+
+	// 2. Update DNS Check with answer eq + contains + response_time_ms Conditions.
+	patchRec := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"failure_threshold": 2,
+		"conditions": []map[string]any{
+			{"field": "answer", "operator": "eq", "value": "10.0.10.42"},
+			{"field": "answer", "operator": "contains", "value": "10.0.10."},
+			{"field": "response_time_ms", "operator": "lt", "value": "50"},
+		},
+	}, env.cookie, "")
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch DNS check failed (%d): %s", patchRec.Code, patchRec.Body.String())
+	}
+
+	runPassRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runPassRec.Code != http.StatusOK {
+		t.Fatalf("run DNS check (matching answer) failed (%d): %s", runPassRec.Code, runPassRec.Body.String())
+	}
+	var runPassOut checks.RunCheckOutput
+	_ = json.Unmarshal(runPassRec.Body.Bytes(), &runPassOut)
+	if !runPassOut.Result.Passed {
+		t.Fatalf("expected DNS answer conditions to pass, got %+v", runPassOut.Result)
+	}
+
+	// Drift the DNS answer -> 2 consecutive failures flip Health to unhealthy.
+	env.prober.setDNS("app.homelab.local", "A", "10.0.10.53:53", fakeDNSResponse{
+		answers: []string{"10.0.99.99"},
+		rttMS:   15,
+	})
+	for i := 0; i < 2; i++ {
+		rec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("run DNS drift %d failed (%d): %s", i, rec.Code, rec.Body.String())
+		}
+		var out checks.RunCheckOutput
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		if out.Result.Passed {
+			t.Fatalf("expected drifted DNS run %d to fail", i)
+		}
+		if i == 1 && out.Check.Health != checks.HealthUnhealthy {
+			t.Fatalf("expected unhealthy after 2 consecutive DNS failures, got %s", out.Check.Health)
+		}
+	}
+
+	// Filter list by type=dns.
+	listRec := env.doJSON(t, http.MethodGet, "/api/v1/checks?type=dns", nil, env.cookie, "")
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list dns checks failed (%d): %s", listRec.Code, listRec.Body.String())
+	}
+	var listRes checks.CheckListResult
+	_ = json.Unmarshal(listRec.Body.Bytes(), &listRes)
+	if listRes.Total != 1 || listRes.Items[0].ID != created.ID {
+		t.Fatalf("expected 1 DNS check in filtered list, got %+v", listRes)
+	}
+
+	// Validation: invalid record type and invalid resolver rejected with 422.
+	badTypeRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":            "Bad DNS Type",
+		"type":            "dns",
+		"target":          "app.homelab.local",
+		"dns_record_type": "BOGUS",
+	}, env.cookie, "")
+	if badTypeRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for invalid dns_record_type, got %d: %s", badTypeRec.Code, badTypeRec.Body.String())
+	}
+
+	badResolverRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":         "Bad DNS Resolver",
+		"type":         "dns",
+		"target":       "app.homelab.local",
+		"dns_resolver": "not a resolver://bad",
+	}, env.cookie, "")
+	if badResolverRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for invalid dns_resolver, got %d: %s", badResolverRec.Code, badResolverRec.Body.String())
+	}
+}
+
+func TestChecksICMPAPI(t *testing.T) {
+	env := newChecksTestEnv(t)
+
+	// 1. Create ICMP Check with default Condition (reachable eq true).
+	env.prober.setICMP("10.0.10.1", fakeICMPResponse{reachable: true, rttMS: 8})
+	createRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":              "Core Router Ping",
+		"type":              "icmp",
+		"target":            "10.0.10.1",
+		"failure_threshold": 2,
+	}, env.cookie, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create ICMP check failed (%d): %s", createRec.Code, createRec.Body.String())
+	}
+	var created checks.Check
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if created.Type != checks.CheckTypeICMP {
+		t.Fatalf("expected icmp check type, got %q", created.Type)
+	}
+	if len(created.Conditions) != 1 || created.Conditions[0].Field != "reachable" || created.Conditions[0].Operator != "eq" || created.Conditions[0].Value != "true" {
+		t.Fatalf("expected default reachable=true condition, got %+v", created.Conditions)
+	}
+
+	// Run now -> passes and transitions to healthy.
+	runRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runRec.Code != http.StatusOK {
+		t.Fatalf("run ICMP check failed (%d): %s", runRec.Code, runRec.Body.String())
+	}
+	var runOut checks.RunCheckOutput
+	_ = json.Unmarshal(runRec.Body.Bytes(), &runOut)
+	if !runOut.Result.Passed || runOut.Check.Health != checks.HealthHealthy {
+		t.Fatalf("expected passing ICMP run and healthy state, got %+v", runOut)
+	}
+
+	// 2. Add response_time_ms condition and verify latency threshold enforcement.
+	patchRec := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"conditions": []map[string]any{
+			{"field": "reachable", "operator": "eq", "value": "true"},
+			{"field": "response_time_ms", "operator": "lt", "value": "20"},
+		},
+	}, env.cookie, "")
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch ICMP check failed (%d): %s", patchRec.Code, patchRec.Body.String())
+	}
+
+	env.prober.setICMP("10.0.10.1", fakeICMPResponse{reachable: true, rttMS: 35})
+	slowRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if slowRec.Code != http.StatusOK {
+		t.Fatalf("run slow ICMP check failed (%d): %s", slowRec.Code, slowRec.Body.String())
+	}
+	var slowOut checks.RunCheckOutput
+	_ = json.Unmarshal(slowRec.Body.Bytes(), &slowOut)
+	if slowOut.Result.Passed {
+		t.Fatalf("expected slow ICMP run to fail response_time_ms condition, got %+v", slowOut.Result)
+	}
+
+	// 3. Environment without unprivileged ICMP permission reports a clear, actionable error.
+	env.prober.setICMP("10.0.10.1", fakeICMPResponse{err: checks.ErrICMPPermissionDenied})
+	permRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if permRec.Code != http.StatusOK {
+		t.Fatalf("run ICMP check with permission error failed (%d): %s", permRec.Code, permRec.Body.String())
+	}
+	var permOut checks.RunCheckOutput
+	_ = json.Unmarshal(permRec.Body.Bytes(), &permOut)
+	if permOut.Result.Passed {
+		t.Fatalf("expected ICMP run with permission error to fail")
+	}
+	if !strings.Contains(permOut.Result.ErrorMessage, "ping_group_range") {
+		t.Fatalf("expected actionable ping_group_range guidance in error message, got %q", permOut.Result.ErrorMessage)
+	}
+	if permOut.Check.Health != checks.HealthUnhealthy {
+		t.Fatalf("expected unhealthy after 2 consecutive ICMP failures, got %s", permOut.Check.Health)
+	}
+
+	// Filter list by type=icmp.
+	listRec := env.doJSON(t, http.MethodGet, "/api/v1/checks?type=icmp", nil, env.cookie, "")
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list icmp checks failed (%d): %s", listRec.Code, listRec.Body.String())
+	}
+	var listRes checks.CheckListResult
+	_ = json.Unmarshal(listRec.Body.Bytes(), &listRes)
+	if listRes.Total != 1 || listRes.Items[0].ID != created.ID {
+		t.Fatalf("expected 1 ICMP check in filtered list, got %+v", listRes)
+	}
+
+	// Validation: IPv6 literal is accepted; URL scheme and host:port are rejected.
+	ipv6Rec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "IPv6 Gateway",
+		"type":   "icmp",
+		"target": "fe80::1",
+	}, env.cookie, "")
+	if ipv6Rec.Code != http.StatusCreated {
+		t.Fatalf("expected IPv6 ICMP target to be accepted, got %d: %s", ipv6Rec.Code, ipv6Rec.Body.String())
+	}
+
+	badHostPortRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Bad ICMP Target",
+		"type":   "icmp",
+		"target": "nas.homelab.local:22",
+	}, env.cookie, "")
+	if badHostPortRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for ICMP target with port, got %d: %s", badHostPortRec.Code, badHostPortRec.Body.String())
+	}
+}
+
+func startCheckLoopbackTLSListener(t *testing.T, notBefore, notAfter time.Time) string {
+	t.Helper()
+
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa key: %v", err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "edge.homelab.local"},
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
+		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:     []string{"edge.homelab.local"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatalf("create self-signed cert: %v", err)
+	}
+	cert := tls.Certificate{
+		Certificate: [][]byte{der},
+		PrivateKey:  priv,
+	}
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+	})
+	if err != nil {
+		t.Fatalf("listen loopback tls: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = ln.Close()
+	})
+
+	go func() {
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				if tlsConn, ok := c.(*tls.Conn); ok {
+					_ = tlsConn.HandshakeContext(context.Background())
+				}
+			}(conn)
+		}
+	}()
+
+	return ln.Addr().String()
+}
+
+func TestChecksTLSAPI(t *testing.T) {
+	env := newChecksTestEnv(t)
+	now := env.clock.Now()
+
+	healthyAddr := startCheckLoopbackTLSListener(t, now.Add(-24*time.Hour), now.Add(30*24*time.Hour+2*time.Hour))
+	expiringAddr := startCheckLoopbackTLSListener(t, now.Add(-24*time.Hour), now.Add(5*24*time.Hour+2*time.Hour))
+	expiredAddr := startCheckLoopbackTLSListener(t, now.Add(-10*24*time.Hour), now.Add(-48*time.Hour))
+
+	// 1. Create TLS Check with default Condition (cert_days_remaining gte 14).
+	createRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":              "Edge TLS Cert",
+		"type":              "tls",
+		"target":            healthyAddr,
+		"failure_threshold": 2,
+	}, env.cookie, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create TLS check failed (%d): %s", createRec.Code, createRec.Body.String())
+	}
+	var created checks.Check
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if created.Type != checks.CheckTypeTLS {
+		t.Fatalf("expected tls check type, got %q", created.Type)
+	}
+	if len(created.Conditions) != 1 || created.Conditions[0].Field != "cert_days_remaining" || created.Conditions[0].Operator != "gte" || created.Conditions[0].Value != "14" {
+		t.Fatalf("expected default cert_days_remaining>=14 condition, got %+v", created.Conditions)
+	}
+
+	// Run against 30-day cert -> passes and transitions to healthy.
+	runRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runRec.Code != http.StatusOK {
+		t.Fatalf("run TLS check failed (%d): %s", runRec.Code, runRec.Body.String())
+	}
+	var runOut checks.RunCheckOutput
+	_ = json.Unmarshal(runRec.Body.Bytes(), &runOut)
+	if !runOut.Result.Passed || runOut.Check.Health != checks.HealthHealthy {
+		t.Fatalf("expected passing TLS run and healthy state, got %+v", runOut)
+	}
+	if len(runOut.Result.ConditionResults) != 1 || runOut.Result.ConditionResults[0].Observed != "30" {
+		t.Fatalf("expected observed 30 days remaining, got %+v", runOut.Result.ConditionResults)
+	}
+
+	// 2. Point check at 5-day expiring cert -> fails default 14-day condition; 2 failures flip to unhealthy.
+	patchExpiring := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"target": expiringAddr,
+	}, env.cookie, "")
+	if patchExpiring.Code != http.StatusOK {
+		t.Fatalf("patch TLS target failed (%d): %s", patchExpiring.Code, patchExpiring.Body.String())
+	}
+
+	for i := 0; i < 2; i++ {
+		rec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("run expiring TLS check %d failed (%d): %s", i, rec.Code, rec.Body.String())
+		}
+		var out checks.RunCheckOutput
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		if out.Result.Passed {
+			t.Fatalf("expected expiring TLS check %d to fail", i)
+		}
+		if out.Result.ConditionResults[0].Observed != "5" {
+			t.Fatalf("expected observed 5 days remaining, got %+v", out.Result.ConditionResults)
+		}
+		if i == 1 && out.Check.Health != checks.HealthUnhealthy {
+			t.Fatalf("expected unhealthy after 2 consecutive TLS failures, got %s", out.Check.Health)
+		}
+	}
+
+	// 3. Lower threshold to >= 3 days -> passes on the 5-day cert.
+	patchThreshold := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"conditions": []map[string]any{
+			{"field": "cert_days_remaining", "operator": "gte", "value": "3"},
+		},
+	}, env.cookie, "")
+	if patchThreshold.Code != http.StatusOK {
+		t.Fatalf("patch TLS condition failed (%d): %s", patchThreshold.Code, patchThreshold.Body.String())
+	}
+	passLower := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	var passLowerOut checks.RunCheckOutput
+	_ = json.Unmarshal(passLower.Body.Bytes(), &passLowerOut)
+	if !passLowerOut.Result.Passed {
+		t.Fatalf("expected 5-day cert to pass >=3 condition, got %+v", passLowerOut.Result)
+	}
+
+	// 4. Point at already-expired cert -> observed -2 days, fails.
+	_ = env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"target": expiredAddr,
+	}, env.cookie, "")
+	expiredRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	var expiredOut checks.RunCheckOutput
+	_ = json.Unmarshal(expiredRec.Body.Bytes(), &expiredOut)
+	if expiredOut.Result.Passed || expiredOut.Result.ConditionResults[0].Observed != "-2" {
+		t.Fatalf("expected expired cert to fail with observed -2, got %+v", expiredOut.Result)
+	}
+
+	// Filter list by type=tls.
+	listRec := env.doJSON(t, http.MethodGet, "/api/v1/checks?type=tls", nil, env.cookie, "")
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list tls checks failed (%d): %s", listRec.Code, listRec.Body.String())
+	}
+	var listRes checks.CheckListResult
+	_ = json.Unmarshal(listRec.Body.Bytes(), &listRes)
+	if listRes.Total != 1 || listRes.Items[0].ID != created.ID {
+		t.Fatalf("expected 1 TLS check in filtered list, got %+v", listRes)
+	}
+
+	// Validation: TLS target without port is rejected with 422.
+	badTargetRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Bad TLS Target",
+		"type":   "tls",
+		"target": "edge.homelab.local",
+	}, env.cookie, "")
+	if badTargetRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for TLS target without port, got %d: %s", badTargetRec.Code, badTargetRec.Body.String())
 	}
 }

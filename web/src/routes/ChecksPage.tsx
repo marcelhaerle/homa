@@ -4,7 +4,12 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { type Check, listChecks, runCheckNow } from "@/lib/api/client";
-import { formatCheckType, formatIntervalSeconds, resolveCheckHealth } from "@/lib/checks";
+import {
+  type CheckType,
+  formatCheckType,
+  formatIntervalSeconds,
+  resolveCheckHealth,
+} from "@/lib/checks";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -15,7 +20,7 @@ export function ChecksPage() {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"" | "http" | "tcp">("");
+  const [typeFilter, setTypeFilter] = useState<"" | CheckType>("");
   const [healthFilter, setHealthFilter] = useState<"" | "unknown" | "healthy" | "unhealthy">("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingCheck, setEditingCheck] = useState<Check | null>(null);
@@ -65,7 +70,8 @@ export function ChecksPage() {
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight text-ink">Checks</h1>
           <p className="text-[13px] text-ink-muted">
-            Recurring HTTP(S) and TCP probes with typed Conditions and threshold-based Health.
+            Recurring HTTP(S), TCP, DNS, ICMP, and TLS-certificate Checks with typed Conditions and
+            threshold-based Health.
           </p>
         </div>
         <Button variant="primary" size="sm" onClick={handleOpenCreate}>
@@ -93,12 +99,15 @@ export function ChecksPage() {
         <Select
           aria-label="Filter by check type"
           value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as "" | "http" | "tcp")}
+          onChange={(e) => setTypeFilter(e.target.value as "" | CheckType)}
           className="w-36"
         >
           <option value="">All types</option>
           <option value="http">HTTP(S)</option>
           <option value="tcp">TCP</option>
+          <option value="dns">DNS</option>
+          <option value="icmp">ICMP</option>
+          <option value="tls">TLS</option>
         </Select>
 
         <Select
@@ -137,7 +146,8 @@ export function ChecksPage() {
         <div className="bg-surface px-6 py-10 text-center space-y-3">
           <p className="text-[14px] font-medium text-ink">No Checks configured</p>
           <p className="text-[13px] text-ink-muted">
-            Create an HTTP(S) or TCP Check to start monitoring targets and tracking Health.
+            Create an HTTP(S), TCP, DNS, ICMP, or TLS Check to start monitoring targets and tracking
+            Health.
           </p>
           <div className="pt-1">
             <Button variant="primary" size="sm" onClick={handleOpenCreate}>

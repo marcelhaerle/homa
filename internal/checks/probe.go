@@ -2,8 +2,10 @@ package checks
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -27,19 +29,28 @@ type resolvedHTTPCredentials struct {
 }
 
 type probeOutcome struct {
-	Connected      bool
-	StatusCode     *int
-	Body           string
-	ResponseTimeMS int64
-	ErrorMessage   string
+	Connected         bool
+	Reachable         bool
+	StatusCode        *int
+	Body              string
+	DNSAnswers        []string
+	CertDaysRemaining *int64
+	ResponseTimeMS    int64
+	ErrorMessage      string
 }
 
-func executeProbe(ctx context.Context, client *http.Client, check Check, creds resolvedHTTPCredentials) probeOutcome {
+func executeProbe(ctx context.Context, client *http.Client, prober NetProber, now time.Time, check Check, creds resolvedHTTPCredentials) probeOutcome {
 	switch check.Type {
 	case CheckTypeHTTP:
 		return executeHTTPProbe(ctx, client, check, creds)
 	case CheckTypeTCP:
 		return executeTCPProbe(ctx, check)
+	case CheckTypeDNS:
+		return executeDNSProbe(ctx, prober, check)
+	case CheckTypeICMP:
+		return executeICMPProbe(ctx, prober, check)
+	case CheckTypeTLS:
+		return executeTLSProbe(ctx, now, check)
 	default:
 		return probeOutcome{
 			ErrorMessage: fmt.Sprintf("unsupported check type %q", check.Type),
@@ -121,6 +132,94 @@ func executeTCPProbe(ctx context.Context, check Check) probeOutcome {
 	}
 }
 
+func executeDNSProbe(ctx context.Context, prober NetProber, check Check) probeOutcome {
+	if prober == nil {
+		prober = NewRealNetProber()
+	}
+	res, err := prober.LookupDNS(ctx, check.Target, check.DNSRecordType, check.DNSResolver)
+	if err != nil {
+		return probeOutcome{
+			ResponseTimeMS: res.ResponseTimeMS,
+			ErrorMessage:   err.Error(),
+		}
+	}
+	return probeOutcome{
+		Connected:      len(res.Answers) > 0,
+		DNSAnswers:     res.Answers,
+		ResponseTimeMS: res.ResponseTimeMS,
+	}
+}
+
+func executeICMPProbe(ctx context.Context, prober NetProber, check Check) probeOutcome {
+	if prober == nil {
+		prober = NewRealNetProber()
+	}
+	res, err := prober.PingICMP(ctx, check.Target)
+	if err != nil {
+		return probeOutcome{
+			Reachable:      false,
+			ResponseTimeMS: res.ResponseTimeMS,
+			ErrorMessage:   err.Error(),
+		}
+	}
+	return probeOutcome{
+		Reachable:      res.Reachable,
+		ResponseTimeMS: res.ResponseTimeMS,
+	}
+}
+
+func executeTLSProbe(ctx context.Context, now time.Time, check Check) probeOutcome {
+	host, _, err := net.SplitHostPort(check.Target)
+	if err != nil {
+		return probeOutcome{ErrorMessage: fmt.Sprintf("invalid TLS target %q: %v", check.Target, err)}
+	}
+	var dialer net.Dialer
+	start := time.Now()
+	rawConn, err := dialer.DialContext(ctx, "tcp", check.Target)
+	if err != nil {
+		return probeOutcome{
+			Connected:      false,
+			ResponseTimeMS: time.Since(start).Milliseconds(),
+			ErrorMessage:   err.Error(),
+		}
+	}
+	defer func() {
+		_ = rawConn.Close()
+	}()
+
+	cfg := &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec // Must inspect self-signed/internal homelab TLS certificates to measure expiry.
+	}
+	if net.ParseIP(host) == nil {
+		cfg.ServerName = host
+	}
+	tlsConn := tls.Client(rawConn, cfg)
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		return probeOutcome{
+			Connected:      false,
+			ResponseTimeMS: time.Since(start).Milliseconds(),
+			ErrorMessage:   fmt.Sprintf("TLS handshake failed: %v", err),
+		}
+	}
+	elapsedMS := time.Since(start).Milliseconds()
+
+	state := tlsConn.ConnectionState()
+	if len(state.PeerCertificates) == 0 {
+		return probeOutcome{
+			Connected:      true,
+			ResponseTimeMS: elapsedMS,
+			ErrorMessage:   "peer presented no TLS certificates",
+		}
+	}
+	leaf := state.PeerCertificates[0]
+	days := int64(math.Floor(leaf.NotAfter.UTC().Sub(now.UTC()).Hours() / 24))
+	return probeOutcome{
+		Connected:         true,
+		CertDaysRemaining: &days,
+		ResponseTimeMS:    elapsedMS,
+	}
+}
+
 func evaluateConditions(checkType CheckType, conditions []Condition, outcome probeOutcome) (bool, []ConditionResult) {
 	results := make([]ConditionResult, 0, len(conditions))
 	allPassed := outcome.ErrorMessage == ""
@@ -148,6 +247,12 @@ func evaluateSingleCondition(checkType CheckType, cond Condition, outcome probeO
 		return res
 	}
 
+	if cond.Field == "response_time_ms" {
+		res.Observed = strconv.FormatInt(outcome.ResponseTimeMS, 10)
+		res.Passed = matchInt64(outcome.ResponseTimeMS, cond.Operator, cond.Value)
+		return res
+	}
+
 	switch checkType {
 	case CheckTypeHTTP:
 		switch cond.Field {
@@ -160,10 +265,6 @@ func evaluateSingleCondition(checkType CheckType, cond Condition, outcome probeO
 			code := *outcome.StatusCode
 			res.Observed = strconv.Itoa(code)
 			res.Passed = matchStatus(code, cond.Operator, cond.Value)
-			return res
-		case "response_time_ms":
-			res.Observed = strconv.FormatInt(outcome.ResponseTimeMS, 10)
-			res.Passed = matchInt64(outcome.ResponseTimeMS, cond.Operator, cond.Value)
 			return res
 		case "body":
 			contains := strings.Contains(outcome.Body, cond.Value)
@@ -186,14 +287,43 @@ func evaluateSingleCondition(checkType CheckType, cond Condition, outcome probeO
 			return res
 		}
 	case CheckTypeTCP:
-		switch cond.Field {
-		case "connected":
+		if cond.Field == "connected" {
 			res.Observed = strconv.FormatBool(outcome.Connected)
 			res.Passed = outcome.Connected && strings.ToLower(cond.Value) == "true"
 			return res
-		case "response_time_ms":
-			res.Observed = strconv.FormatInt(outcome.ResponseTimeMS, 10)
-			res.Passed = matchInt64(outcome.ResponseTimeMS, cond.Operator, cond.Value)
+		}
+	case CheckTypeDNS:
+		switch cond.Field {
+		case "resolved":
+			resolved := len(outcome.DNSAnswers) > 0
+			res.Observed = strconv.FormatBool(resolved)
+			res.Passed = resolved && strings.ToLower(cond.Value) == "true"
+			return res
+		case "answer":
+			if len(outcome.DNSAnswers) == 0 {
+				res.Observed = "(empty)"
+			} else {
+				res.Observed = strings.Join(outcome.DNSAnswers, ", ")
+			}
+			res.Passed = matchDNSAnswer(outcome.DNSAnswers, cond.Operator, cond.Value)
+			return res
+		}
+	case CheckTypeICMP:
+		if cond.Field == "reachable" {
+			res.Observed = strconv.FormatBool(outcome.Reachable)
+			res.Passed = outcome.Reachable && strings.ToLower(cond.Value) == "true"
+			return res
+		}
+	case CheckTypeTLS:
+		if cond.Field == "cert_days_remaining" {
+			if outcome.CertDaysRemaining == nil {
+				res.Observed = ""
+				res.Passed = false
+				return res
+			}
+			days := *outcome.CertDaysRemaining
+			res.Observed = strconv.FormatInt(days, 10)
+			res.Passed = matchInt64(days, cond.Operator, cond.Value)
 			return res
 		}
 	}
@@ -238,12 +368,60 @@ func matchStatus(code int, op, expected string) bool {
 	}
 }
 
+func matchDNSAnswer(answers []string, op, expected string) bool {
+	want := strings.TrimSuffix(strings.TrimSpace(expected), ".")
+	switch op {
+	case "eq":
+		for _, a := range answers {
+			if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(a), "."), want) {
+				return true
+			}
+		}
+		return false
+	case "ne":
+		if len(answers) == 0 {
+			return false
+		}
+		for _, a := range answers {
+			if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(a), "."), want) {
+				return false
+			}
+		}
+		return true
+	case "contains":
+		wantLower := strings.ToLower(want)
+		for _, a := range answers {
+			if strings.Contains(strings.ToLower(a), wantLower) {
+				return true
+			}
+		}
+		return false
+	case "not_contains":
+		if len(answers) == 0 {
+			return false
+		}
+		wantLower := strings.ToLower(want)
+		for _, a := range answers {
+			if strings.Contains(strings.ToLower(a), wantLower) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func matchInt64(observed int64, op, expected string) bool {
 	target, err := strconv.ParseInt(expected, 10, 64)
 	if err != nil {
 		return false
 	}
 	switch op {
+	case "eq":
+		return observed == target
+	case "ne":
+		return observed != target
 	case "lt":
 		return observed < target
 	case "lte":

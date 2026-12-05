@@ -1500,7 +1500,7 @@ export type UpdateCheckPayload = components["schemas"]["UpdateCheckBody"];
 
 export interface ListChecksParams {
   search?: string;
-  type?: "" | "http" | "tcp";
+  type?: "" | "http" | "tcp" | "dns" | "icmp" | "tls";
   health?: "" | "unknown" | "healthy" | "unhealthy";
   sort_by?: "name" | "type" | "health" | "interval_seconds" | "last_run_at" | "updated_at";
   sort_dir?: "asc" | "desc";

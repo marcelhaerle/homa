@@ -17,6 +17,8 @@ type CheckRecord struct {
 	Type                 string
 	Target               string
 	HTTPMethod           string
+	DNSRecordType        string
+	DNSResolver          string
 	IntervalSeconds      int
 	TimeoutSeconds       int
 	ConditionsJSON       string
@@ -145,6 +147,8 @@ func (r *SQLiteCheckRepository) CreateCheck(ctx context.Context, rec CheckRecord
 		Type:                 rec.Type,
 		Target:               rec.Target,
 		HttpMethod:           rec.HTTPMethod,
+		DnsRecordType:        rec.DNSRecordType,
+		DnsResolver:          rec.DNSResolver,
 		IntervalSeconds:      int64(rec.IntervalSeconds),
 		TimeoutSeconds:       int64(rec.TimeoutSeconds),
 		ConditionsJson:       rec.ConditionsJSON,
@@ -200,6 +204,8 @@ func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord
 		Type:             rec.Type,
 		Target:           rec.Target,
 		HttpMethod:       rec.HTTPMethod,
+		DnsRecordType:    rec.DNSRecordType,
+		DnsResolver:      rec.DNSResolver,
 		IntervalSeconds:  int64(rec.IntervalSeconds),
 		TimeoutSeconds:   int64(rec.TimeoutSeconds),
 		ConditionsJson:   rec.ConditionsJSON,
@@ -550,6 +556,8 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 		Type:                 row.Type,
 		Target:               row.Target,
 		HTTPMethod:           row.HttpMethod,
+		DNSRecordType:        row.DnsRecordType,
+		DNSResolver:          row.DnsResolver,
 		IntervalSeconds:      int(row.IntervalSeconds),
 		TimeoutSeconds:       int(row.TimeoutSeconds),
 		ConditionsJSON:       row.ConditionsJson,

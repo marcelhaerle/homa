@@ -395,7 +395,7 @@ export interface paths {
         put?: never;
         /**
          * Create Check
-         * @description Creates a new HTTP(S) or TCP monitoring Check Entity with typed Conditions and schedules it on the built-in runner.
+         * @description Creates a new HTTP(S), TCP, DNS, ICMP, or TLS-certificate monitoring Check Entity with typed Conditions and schedules it on the built-in runner.
          */
         post: operations["create-check"];
         delete?: never;
@@ -1835,6 +1835,10 @@ export interface components {
              * @description Creation timestamp
              */
             created_at: string;
+            /** @description DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV) */
+            dns_record_type?: string;
+            /** @description Optional DNS resolver address (host or host:port) for dns Checks */
+            dns_resolver?: string;
             /** @description Whether the runner executes this Check */
             enabled: boolean;
             /**
@@ -1883,14 +1887,14 @@ export interface components {
              * @description Consecutive successes required to flip Health back to healthy
              */
             success_threshold: number;
-            /** @description Probe target (URL for http, host:port for tcp) */
+            /** @description Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp) */
             target: string;
             /**
              * Format: int64
              * @description Per-run timeout in seconds
              */
             timeout_seconds: number;
-            /** @description Check probe type (http or tcp) */
+            /** @description Check probe type (http, tcp, dns, icmp, or tls) */
             type: string;
             /**
              * Format: date-time
@@ -2027,11 +2031,11 @@ export interface components {
             to_health: string;
         };
         Condition: {
-            /** @description Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms) */
+            /** @description Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms; dns: resolved, answer, response_time_ms; icmp: reachable, response_time_ms; tls: cert_days_remaining, response_time_ms) */
             field: string;
             /** @description Comparison operator (eq, ne, lt, lte, gt, gte, contains, not_contains) */
             operator: string;
-            /** @description Expected value (e.g. 200, 2xx, 500, ok, true) */
+            /** @description Expected value (e.g. 200, 2xx, 500, ok, true, 14) */
             value: string;
         };
         ConditionResult: {
@@ -2158,6 +2162,10 @@ export interface components {
             readonly $schema?: string;
             /** @description Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type */
             conditions?: components["schemas"]["Condition"][] | null;
+            /** @description DNS record type to query (for dns Checks; defaults to A) */
+            dns_record_type?: string;
+            /** @description Optional DNS resolver address (host or host:port) for dns Checks */
+            dns_resolver?: string;
             /** @description Whether the runner executes this Check (defaults to true) */
             enabled?: boolean;
             /**
@@ -2183,14 +2191,14 @@ export interface components {
              * @description Consecutive successes required to flip Health back to healthy (defaults to 2)
              */
             success_threshold?: number;
-            /** @description Probe target (URL for http, host:port for tcp) */
+            /** @description Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp) */
             target: string;
             /**
              * Format: int64
              * @description Per-run timeout in seconds (defaults to 10)
              */
             timeout_seconds?: number;
-            /** @description Check probe type (http or tcp) */
+            /** @description Check probe type (http, tcp, dns, icmp, or tls) */
             type: string;
         };
         CreateDNSRecordBody: {
@@ -5469,6 +5477,10 @@ export interface components {
             readonly $schema?: string;
             /** @description Complete replacement list of Conditions */
             conditions?: components["schemas"]["Condition"][];
+            /** @description Updated DNS record type (for dns Checks) */
+            dns_record_type?: string;
+            /** @description Updated DNS resolver address (for dns Checks; empty string uses system resolver) */
+            dns_resolver?: string;
             /** @description Updated enabled flag */
             enabled?: boolean;
             /**
@@ -5501,7 +5513,7 @@ export interface components {
              * @description Updated per-run timeout in seconds
              */
             timeout_seconds?: number;
-            /** @description Updated Check probe type (http or tcp) */
+            /** @description Updated Check probe type (http, tcp, dns, icmp, or tls) */
             type?: string;
         };
         UpdateDNSRecordBody: {
@@ -6840,7 +6852,7 @@ export interface operations {
                 /** @description Case-insensitive substring search by Check name, target, or notes */
                 search?: string;
                 /** @description Filter by Check type */
-                type?: "" | "http" | "tcp";
+                type?: "" | "http" | "tcp" | "dns" | "icmp" | "tls";
                 /** @description Filter by derived Health state */
                 health?: "" | "unknown" | "healthy" | "unhealthy";
                 /** @description Column to sort by */

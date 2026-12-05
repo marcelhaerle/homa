@@ -14,10 +14,16 @@ import {
   updateCheck,
 } from "@/lib/api/client";
 import {
+  type CheckType,
+  DNS_RECORD_TYPES,
   conditionFieldsForType,
   conditionOperatorsForField,
+  conditionValuePlaceholder,
   defaultConditionForField,
   defaultConditionsForType,
+  isBooleanConditionField,
+  parseCheckType,
+  targetPlaceholderForType,
 } from "@/lib/checks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
@@ -54,6 +60,8 @@ export function CheckFormDrawer({
   const nameId = useId();
   const typeId = useId();
   const methodId = useId();
+  const dnsRecordTypeId = useId();
+  const dnsResolverId = useId();
   const targetId = useId();
   const authHeaderId = useId();
   const clearAuthHeaderId = useId();
@@ -67,8 +75,10 @@ export function CheckFormDrawer({
   const notesId = useId();
 
   const [name, setName] = useState("");
-  const [type, setType] = useState<"http" | "tcp">("http");
+  const [type, setType] = useState<CheckType>("http");
   const [httpMethod, setHttpMethod] = useState("GET");
+  const [dnsRecordType, setDnsRecordType] = useState("A");
+  const [dnsResolver, setDnsResolver] = useState("");
   const [target, setTarget] = useState("");
   const [authHeader, setAuthHeader] = useState("");
   const [clearAuthHeader, setClearAuthHeader] = useState(false);
@@ -100,10 +110,12 @@ export function CheckFormDrawer({
     setClearBasicAuth(false);
     setHeadersModified(false);
     if (editingCheck) {
-      const t = editingCheck.type === "tcp" ? "tcp" : "http";
+      const t = parseCheckType(editingCheck.type);
       setName(editingCheck.name);
       setType(t);
       setHttpMethod(editingCheck.http_method || "GET");
+      setDnsRecordType(editingCheck.dns_record_type || "A");
+      setDnsResolver(editingCheck.dns_resolver || "");
       setTarget(editingCheck.target);
       setCustomHeaders(
         (editingCheck.http_auth?.headers ?? []).map((h) => ({
@@ -129,6 +141,8 @@ export function CheckFormDrawer({
       setName("");
       setType("http");
       setHttpMethod("GET");
+      setDnsRecordType("A");
+      setDnsResolver("");
       setTarget("");
       setCustomHeaders([]);
       setIntervalSeconds("60");
@@ -201,6 +215,8 @@ export function CheckFormDrawer({
           target: target.trim(),
           http_method: type === "http" ? httpMethod : "",
           ...(httpAuth ? { http_auth: httpAuth } : {}),
+          dns_record_type: type === "dns" ? dnsRecordType : "",
+          dns_resolver: type === "dns" ? dnsResolver.trim() : "",
           interval_seconds: Number.isNaN(parsedInterval) ? 0 : parsedInterval,
           timeout_seconds: Number.isNaN(parsedTimeout) ? 0 : parsedTimeout,
           failure_threshold: Number.isNaN(parsedFailure) ? 0 : parsedFailure,
@@ -218,6 +234,8 @@ export function CheckFormDrawer({
         target: target.trim(),
         http_method: type === "http" ? httpMethod : undefined,
         ...(httpAuth ? { http_auth: httpAuth } : {}),
+        dns_record_type: type === "dns" ? dnsRecordType : undefined,
+        dns_resolver: type === "dns" && dnsResolver.trim() ? dnsResolver.trim() : undefined,
         interval_seconds: Number.isNaN(parsedInterval) ? 0 : parsedInterval,
         timeout_seconds: Number.isNaN(parsedTimeout) ? 0 : parsedTimeout,
         failure_threshold: Number.isNaN(parsedFailure) ? 0 : parsedFailure,
@@ -236,7 +254,7 @@ export function CheckFormDrawer({
     },
   });
 
-  const handleTypeChange = (nextType: "http" | "tcp") => {
+  const handleTypeChange = (nextType: CheckType) => {
     setType(nextType);
     setConditions(defaultConditionsForType(nextType));
   };
@@ -337,7 +355,7 @@ export function CheckFormDrawer({
       description={
         editingCheck
           ? "Update Check configuration, Conditions, thresholds, or Notes."
-          : "Define a recurring HTTP(S) or TCP Check with typed Conditions."
+          : "Define a recurring HTTP(S), TCP, DNS, ICMP, or TLS-certificate Check with typed Conditions."
       }
       size="lg"
       onClose={onClose}
@@ -374,10 +392,13 @@ export function CheckFormDrawer({
               <Select
                 id={typeId}
                 value={type}
-                onChange={(e) => handleTypeChange(e.target.value === "tcp" ? "tcp" : "http")}
+                onChange={(e) => handleTypeChange(parseCheckType(e.target.value))}
               >
                 <option value="http">HTTP(S)</option>
                 <option value="tcp">TCP</option>
+                <option value="dns">DNS</option>
+                <option value="icmp">ICMP Ping</option>
+                <option value="tls">TLS Certificate</option>
               </Select>
             </div>
 
@@ -399,6 +420,28 @@ export function CheckFormDrawer({
                 </Select>
               </div>
             )}
+
+            {type === "dns" && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={dnsRecordTypeId}
+                  className="block text-[12px] font-medium text-ink-muted"
+                >
+                  DNS Record Type
+                </label>
+                <Select
+                  id={dnsRecordTypeId}
+                  value={dnsRecordType}
+                  onChange={(e) => setDnsRecordType(e.target.value)}
+                >
+                  {DNS_RECORD_TYPES.map((rt) => (
+                    <option key={rt} value={rt}>
+                      {rt}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -409,13 +452,29 @@ export function CheckFormDrawer({
               id={targetId}
               value={target}
               onChange={(e) => setTarget(e.target.value)}
-              placeholder={
-                type === "http" ? "https://service.homelab.local/health" : "10.0.10.5:5432"
-              }
+              placeholder={targetPlaceholderForType(type)}
               className="font-mono"
               required
             />
           </div>
+
+          {type === "dns" && (
+            <div className="space-y-1.5">
+              <label
+                htmlFor={dnsResolverId}
+                className="block text-[12px] font-medium text-ink-muted"
+              >
+                DNS Resolver <span className="text-ink-faint">(optional)</span>
+              </label>
+              <Input
+                id={dnsResolverId}
+                value={dnsResolver}
+                onChange={(e) => setDnsResolver(e.target.value)}
+                placeholder="System default (or e.g. 10.0.10.53:53)"
+                className="font-mono"
+              />
+            </div>
+          )}
         </div>
 
         {type === "http" && (
@@ -654,17 +713,9 @@ export function CheckFormDrawer({
                     aria-label={`Condition ${index + 1} value`}
                     value={cond.value}
                     onChange={(e) => handleConditionValueChange(index, e.target.value)}
-                    placeholder={
-                      cond.field === "status"
-                        ? "2xx or 200"
-                        : cond.field === "response_time_ms"
-                          ? "500"
-                          : cond.field === "connected"
-                            ? "true"
-                            : "ok"
-                    }
+                    placeholder={conditionValuePlaceholder(cond.field)}
                     className="font-mono"
-                    disabled={cond.field === "connected"}
+                    disabled={isBooleanConditionField(cond.field)}
                   />
 
                   <Button

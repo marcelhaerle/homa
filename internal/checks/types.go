@@ -26,6 +26,9 @@ type CheckType string
 const (
 	CheckTypeHTTP CheckType = "http"
 	CheckTypeTCP  CheckType = "tcp"
+	CheckTypeDNS  CheckType = "dns"
+	CheckTypeICMP CheckType = "icmp"
+	CheckTypeTLS  CheckType = "tls"
 )
 
 // HealthState represents the derived Health of a Check.
@@ -59,9 +62,9 @@ const GapReasonHomaDowntime = "homa_downtime"
 // Condition is one typed criterion evaluated against a Check run.
 // All Conditions on a Check must pass (AND semantics).
 type Condition struct {
-	Field    string `json:"field" doc:"Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms)"`
+	Field    string `json:"field" doc:"Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms; dns: resolved, answer, response_time_ms; icmp: reachable, response_time_ms; tls: cert_days_remaining, response_time_ms)"`
 	Operator string `json:"operator" doc:"Comparison operator (eq, ne, lt, lte, gt, gte, contains, not_contains)"`
-	Value    string `json:"value" doc:"Expected value (e.g. 200, 2xx, 500, ok, true)"`
+	Value    string `json:"value" doc:"Expected value (e.g. 200, 2xx, 500, ok, true, 14)"`
 }
 
 // ConditionResult captures the evaluation of one Condition during a Check run.
@@ -114,10 +117,12 @@ type HTTPAuthInput struct {
 type Check struct {
 	ID                   string          `json:"id" doc:"Unique Check identifier"`
 	Name                 string          `json:"name" doc:"Human-readable Check name"`
-	Type                 CheckType       `json:"type" doc:"Check probe type (http or tcp)"`
-	Target               string          `json:"target" doc:"Probe target (URL for http, host:port for tcp)"`
+	Type                 CheckType       `json:"type" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
+	Target               string          `json:"target" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
 	HTTPMethod           string          `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
 	HTTPAuth             *HTTPAuthStatus `json:"http_auth,omitempty" doc:"Masked HTTP credential metadata for http Checks (never exposes plaintext secrets)"`
+	DNSRecordType        string          `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV)"`
+	DNSResolver          string          `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
 	IntervalSeconds      int             `json:"interval_seconds" doc:"Execution interval in seconds (minimum 10)"`
 	TimeoutSeconds       int             `json:"timeout_seconds" doc:"Per-run timeout in seconds"`
 	Conditions           []Condition     `json:"conditions" doc:"Typed Conditions that must all pass (AND)"`
@@ -214,6 +219,8 @@ type CreateCheckInput struct {
 	Target           string
 	HTTPMethod       string
 	HTTPAuth         *HTTPAuthInput
+	DNSRecordType    string
+	DNSResolver      string
 	IntervalSeconds  int
 	TimeoutSeconds   int
 	Conditions       []Condition
@@ -230,6 +237,8 @@ type UpdateCheckInput struct {
 	Target           *string
 	HTTPMethod       *string
 	HTTPAuth         *HTTPAuthInput
+	DNSRecordType    *string
+	DNSResolver      *string
 	IntervalSeconds  *int
 	TimeoutSeconds   *int
 	Conditions       *[]Condition
@@ -257,9 +266,26 @@ func DefaultConditions(t CheckType) []Condition {
 		return []Condition{{Field: "status", Operator: "eq", Value: "2xx"}}
 	case CheckTypeTCP:
 		return []Condition{{Field: "connected", Operator: "eq", Value: "true"}}
+	case CheckTypeDNS:
+		return []Condition{{Field: "resolved", Operator: "eq", Value: "true"}}
+	case CheckTypeICMP:
+		return []Condition{{Field: "reachable", Operator: "eq", Value: "true"}}
+	case CheckTypeTLS:
+		return []Condition{{Field: "cert_days_remaining", Operator: "gte", Value: "14"}}
 	default:
 		return nil
 	}
+}
+
+var allowedDNSRecordTypes = map[string]struct{}{
+	"A":     {},
+	"AAAA":  {},
+	"CNAME": {},
+	"TXT":   {},
+	"MX":    {},
+	"NS":    {},
+	"PTR":   {},
+	"SRV":   {},
 }
 
 var allowedHTTPMethods = map[string]struct{}{
@@ -286,10 +312,10 @@ func validateName(raw string) (string, error) {
 func validateCheckType(raw string) (CheckType, error) {
 	t := CheckType(strings.ToLower(strings.TrimSpace(raw)))
 	switch t {
-	case CheckTypeHTTP, CheckTypeTCP:
+	case CheckTypeHTTP, CheckTypeTCP, CheckTypeDNS, CheckTypeICMP, CheckTypeTLS:
 		return t, nil
 	default:
-		return "", fmt.Errorf("%w: unsupported check type %q (must be http or tcp)", ErrInvalidInput, raw)
+		return "", fmt.Errorf("%w: unsupported check type %q (must be http, tcp, dns, icmp, or tls)", ErrInvalidInput, raw)
 	}
 }
 
@@ -316,22 +342,78 @@ func validateTarget(checkType CheckType, raw string) (string, error) {
 			return "", fmt.Errorf("%w: HTTP target must include a host", ErrInvalidInput)
 		}
 		return target, nil
-	case CheckTypeTCP:
+	case CheckTypeTCP, CheckTypeTLS:
+		label := "TCP"
+		if checkType == CheckTypeTLS {
+			label = "TLS"
+		}
 		host, portStr, err := net.SplitHostPort(target)
 		if err != nil {
-			return "", fmt.Errorf("%w: TCP target must be in host:port format", ErrInvalidInput)
+			return "", fmt.Errorf("%w: %s target must be in host:port format", ErrInvalidInput, label)
 		}
 		if strings.TrimSpace(host) == "" {
-			return "", fmt.Errorf("%w: TCP target host is required", ErrInvalidInput)
+			return "", fmt.Errorf("%w: %s target host is required", ErrInvalidInput, label)
 		}
 		port, err := strconv.Atoi(portStr)
 		if err != nil || port < 1 || port > 65535 {
-			return "", fmt.Errorf("%w: TCP target port must be between 1 and 65535", ErrInvalidInput)
+			return "", fmt.Errorf("%w: %s target port must be between 1 and 65535", ErrInvalidInput, label)
+		}
+		return target, nil
+	case CheckTypeDNS:
+		if strings.Contains(target, "://") || strings.ContainsAny(target, " \t\r\n/") {
+			return "", fmt.Errorf("%w: DNS target must be a valid domain, host name, or IP address", ErrInvalidInput)
+		}
+		if net.ParseIP(target) == nil && strings.Contains(target, ":") {
+			return "", fmt.Errorf("%w: DNS target must not include a port", ErrInvalidInput)
+		}
+		return target, nil
+	case CheckTypeICMP:
+		if strings.Contains(target, "://") || strings.ContainsAny(target, " \t\r\n/") {
+			return "", fmt.Errorf("%w: ICMP target must be an IP address or hostname", ErrInvalidInput)
+		}
+		if net.ParseIP(target) == nil && strings.Contains(target, ":") {
+			return "", fmt.Errorf("%w: ICMP target must be an IP address or hostname without a port", ErrInvalidInput)
 		}
 		return target, nil
 	default:
 		return "", fmt.Errorf("%w: unsupported check type %q", ErrInvalidInput, checkType)
 	}
+}
+
+func validateDNSFields(checkType CheckType, rawRecordType, rawResolver string) (string, string, error) {
+	recordType := strings.ToUpper(strings.TrimSpace(rawRecordType))
+	resolver := strings.TrimSpace(rawResolver)
+	if checkType != CheckTypeDNS {
+		if recordType != "" {
+			return "", "", fmt.Errorf("%w: dns_record_type is only valid for dns checks", ErrInvalidInput)
+		}
+		if resolver != "" {
+			return "", "", fmt.Errorf("%w: dns_resolver is only valid for dns checks", ErrInvalidInput)
+		}
+		return "", "", nil
+	}
+	if recordType == "" {
+		recordType = "A"
+	}
+	if _, ok := allowedDNSRecordTypes[recordType]; !ok {
+		return "", "", fmt.Errorf("%w: unsupported dns_record_type %q (allowed: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV)", ErrInvalidInput, rawRecordType)
+	}
+	if resolver != "" {
+		if strings.Contains(resolver, "://") || strings.ContainsAny(resolver, " \t\r\n/") {
+			return "", "", fmt.Errorf("%w: dns_resolver must be a host/IP or host:port", ErrInvalidInput)
+		}
+		if net.ParseIP(resolver) == nil && strings.Contains(resolver, ":") {
+			host, portStr, err := net.SplitHostPort(resolver)
+			if err != nil || strings.TrimSpace(host) == "" {
+				return "", "", fmt.Errorf("%w: dns_resolver must be a valid host/IP or host:port", ErrInvalidInput)
+			}
+			port, err := strconv.Atoi(portStr)
+			if err != nil || port < 1 || port > 65535 {
+				return "", "", fmt.Errorf("%w: dns_resolver port must be between 1 and 65535", ErrInvalidInput)
+			}
+		}
+	}
+	return recordType, resolver, nil
 }
 
 func validateHTTPMethod(checkType CheckType, raw string) (string, error) {
@@ -440,21 +522,71 @@ func validateSingleCondition(checkType CheckType, field, op, val string) error {
 	case CheckTypeTCP:
 		switch field {
 		case "connected":
-			if op != "eq" {
-				return fmt.Errorf("unsupported operator %q for connected condition (use eq)", op)
-			}
-			if strings.ToLower(val) != "true" {
-				return fmt.Errorf("connected condition value must be \"true\"")
-			}
-			return nil
+			return validateBooleanTrueCondition(field, op, val)
 		case "response_time_ms":
 			return validateResponseTimeCondition(op, val)
 		default:
 			return fmt.Errorf("unsupported condition field %q for tcp check (allowed: connected, response_time_ms)", field)
 		}
+	case CheckTypeDNS:
+		switch field {
+		case "resolved":
+			return validateBooleanTrueCondition(field, op, val)
+		case "answer":
+			switch op {
+			case "eq", "ne", "contains", "not_contains":
+				if val == "" {
+					return fmt.Errorf("answer condition value cannot be empty")
+				}
+				return nil
+			default:
+				return fmt.Errorf("unsupported operator %q for answer condition (use eq, ne, contains, or not_contains)", op)
+			}
+		case "response_time_ms":
+			return validateResponseTimeCondition(op, val)
+		default:
+			return fmt.Errorf("unsupported condition field %q for dns check (allowed: resolved, answer, response_time_ms)", field)
+		}
+	case CheckTypeICMP:
+		switch field {
+		case "reachable":
+			return validateBooleanTrueCondition(field, op, val)
+		case "response_time_ms":
+			return validateResponseTimeCondition(op, val)
+		default:
+			return fmt.Errorf("unsupported condition field %q for icmp check (allowed: reachable, response_time_ms)", field)
+		}
+	case CheckTypeTLS:
+		switch field {
+		case "cert_days_remaining":
+			switch op {
+			case "eq", "ne", "lt", "lte", "gt", "gte":
+				days, err := strconv.ParseInt(val, 10, 64)
+				if err != nil || days < 0 {
+					return fmt.Errorf("cert_days_remaining value %q must be a non-negative integer", val)
+				}
+				return nil
+			default:
+				return fmt.Errorf("unsupported operator %q for cert_days_remaining condition (use eq, ne, lt, lte, gt, or gte)", op)
+			}
+		case "response_time_ms":
+			return validateResponseTimeCondition(op, val)
+		default:
+			return fmt.Errorf("unsupported condition field %q for tls check (allowed: cert_days_remaining, response_time_ms)", field)
+		}
 	default:
 		return fmt.Errorf("unsupported check type %q", checkType)
 	}
+}
+
+func validateBooleanTrueCondition(field, op, val string) error {
+	if op != "eq" {
+		return fmt.Errorf("unsupported operator %q for %s condition (use eq)", op, field)
+	}
+	if strings.ToLower(val) != "true" {
+		return fmt.Errorf("%s condition value must be \"true\"", field)
+	}
+	return nil
 }
 
 func validateResponseTimeCondition(op, val string) error {

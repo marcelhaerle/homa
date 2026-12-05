@@ -5,6 +5,8 @@ INSERT INTO checks (
     type,
     target,
     http_method,
+    dns_record_type,
+    dns_resolver,
     interval_seconds,
     timeout_seconds,
     conditions_json,
@@ -17,7 +19,7 @@ INSERT INTO checks (
     consecutive_successes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetCheckByID :one
@@ -36,6 +38,8 @@ SET name = ?,
     type = ?,
     target = ?,
     http_method = ?,
+    dns_record_type = ?,
+    dns_resolver = ?,
     interval_seconds = ?,
     timeout_seconds = ?,
     conditions_json = ?,

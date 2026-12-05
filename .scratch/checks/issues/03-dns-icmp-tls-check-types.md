@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] DNS Checks query a name (record type, optional chosen resolver) and support Conditions on the answer (equals expected value, contains) and response time, with a default Condition.
-- [ ] ICMP Checks ping a host using unprivileged mode, with Conditions on reachability and response time. When the environment doesn't allow it, the Check reports a clear, actionable error, and the privilege requirement is documented.
-- [ ] TLS-certificate Checks connect to a host and port and support a days-remaining Condition (default 14 days).
-- [ ] All three types work with the existing runner, Health, results, API and UI (type-specific form fields and Condition options).
-- [ ] DNS and ICMP are tested through a fake network layer in the style of the existing `fakeNetProber`; TLS is tested against a loopback TLS listener with controlled certificate expiry. Tests run at the HTTP boundary, and frontend tests cover the new form fields.
+- [x] DNS Checks query a name (record type, optional chosen resolver) and support Conditions on the answer (equals expected value, contains) and response time, with a default Condition.
+- [x] ICMP Checks ping a host using unprivileged mode, with Conditions on reachability and response time. When the environment doesn't allow it, the Check reports a clear, actionable error, and the privilege requirement is documented.
+- [x] TLS-certificate Checks connect to a host and port and support a days-remaining Condition (default 14 days).
+- [x] All three types work with the existing runner, Health, results, API and UI (type-specific form fields and Condition options).
+- [x] DNS and ICMP are tested through a fake network layer in the style of the existing `fakeNetProber`; TLS is tested against a loopback TLS listener with controlled certificate expiry. Tests run at the HTTP boundary, and frontend tests cover the new form fields.

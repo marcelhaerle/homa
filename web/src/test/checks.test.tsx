@@ -397,4 +397,115 @@ describe("Checks list and detail pages", () => {
     expect(screen.getByText("Basic Auth: ••••••••")).toBeInTheDocument();
     expect(screen.getByText("X-Custom-Token: ••••••••")).toBeInTheDocument();
   });
+
+  it("supports DNS, ICMP, and TLS-certificate Check types with type-specific fields and Conditions", async () => {
+    const user = userEvent.setup();
+    const createdPayloads: Record<string, unknown>[] = [];
+    let checks: Check[] = [];
+
+    server.use(
+      http.get("/api/v1/checks", () =>
+        HttpResponse.json({
+          items: checks,
+          total: checks.length,
+          page: 1,
+          page_size: 100,
+          vault_configured: true,
+        }),
+      ),
+      http.post("/api/v1/checks", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createdPayloads.push(body);
+        const created: Check = {
+          id: `chk-${createdPayloads.length}`,
+          name: String(body.name),
+          type: String(body.type),
+          target: String(body.target),
+          dns_record_type: body.dns_record_type ? String(body.dns_record_type) : undefined,
+          dns_resolver: body.dns_resolver ? String(body.dns_resolver) : undefined,
+          interval_seconds: Number(body.interval_seconds ?? 60),
+          timeout_seconds: Number(body.timeout_seconds ?? 10),
+          conditions: (body.conditions as Check["conditions"]) ?? [],
+          failure_threshold: Number(body.failure_threshold ?? 3),
+          success_threshold: Number(body.success_threshold ?? 2),
+          enabled: true,
+          health: "unknown",
+          consecutive_failures: 0,
+          consecutive_successes: 0,
+          created_at: "2026-12-05T12:10:00Z",
+          updated_at: "2026-12-05T12:10:00Z",
+        };
+        checks = [...checks, created];
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    );
+
+    render(<App initialPath="/checks" />);
+    await screen.findByText("No Checks configured");
+
+    // 1. DNS Check with record type, custom resolver, and answer condition
+    await user.click(screen.getAllByRole("button", { name: /new check/i })[0]);
+    const dialog = await screen.findByRole("dialog", { name: /new check/i });
+
+    await user.selectOptions(within(dialog).getByLabelText(/check type/i), "dns");
+    expect(within(dialog).getByLabelText(/condition 1 field/i)).toHaveValue("resolved");
+    expect(within(dialog).getByLabelText(/dns record type/i)).toHaveValue("A");
+
+    await user.type(within(dialog).getByLabelText(/^name$/i), "Internal DNS");
+    await user.selectOptions(within(dialog).getByLabelText(/dns record type/i), "AAAA");
+    await user.type(within(dialog).getByLabelText(/dns resolver/i), "10.0.10.53:53");
+    await user.type(within(dialog).getByLabelText(/^target$/i), "app.homelab.local");
+    await user.selectOptions(within(dialog).getByLabelText(/condition 1 field/i), "answer");
+    await user.type(within(dialog).getByLabelText(/condition 1 value/i), "fd00::42");
+
+    await user.click(within(dialog).getByRole("button", { name: /create check/i }));
+    await waitFor(() => expect(createdPayloads).toHaveLength(1));
+    expect(createdPayloads[0]).toMatchObject({
+      name: "Internal DNS",
+      type: "dns",
+      target: "app.homelab.local",
+      dns_record_type: "AAAA",
+      dns_resolver: "10.0.10.53:53",
+      conditions: [{ field: "answer", operator: "eq", value: "fd00::42" }],
+    });
+
+    // 2. ICMP Check default Condition (reachable = true)
+    await user.click(screen.getByRole("button", { name: /new check/i }));
+    const icmpDialog = await screen.findByRole("dialog", { name: /new check/i });
+    await user.selectOptions(within(icmpDialog).getByLabelText(/check type/i), "icmp");
+    expect(within(icmpDialog).getByLabelText(/condition 1 field/i)).toHaveValue("reachable");
+    expect(within(icmpDialog).getByLabelText(/condition 1 value/i)).toHaveValue("true");
+
+    await user.type(within(icmpDialog).getByLabelText(/^name$/i), "Core Router");
+    await user.type(within(icmpDialog).getByLabelText(/^target$/i), "10.0.10.1");
+    await user.click(within(icmpDialog).getByRole("button", { name: /create check/i }));
+    await waitFor(() => expect(createdPayloads).toHaveLength(2));
+    expect(createdPayloads[1]).toMatchObject({
+      name: "Core Router",
+      type: "icmp",
+      target: "10.0.10.1",
+      conditions: [{ field: "reachable", operator: "eq", value: "true" }],
+    });
+
+    // 3. TLS-certificate Check default Condition (cert_days_remaining >= 14)
+    await user.click(screen.getByRole("button", { name: /new check/i }));
+    const tlsDialog = await screen.findByRole("dialog", { name: /new check/i });
+    await user.selectOptions(within(tlsDialog).getByLabelText(/check type/i), "tls");
+    expect(within(tlsDialog).getByLabelText(/condition 1 field/i)).toHaveValue(
+      "cert_days_remaining",
+    );
+    expect(within(tlsDialog).getByLabelText(/condition 1 operator/i)).toHaveValue("gte");
+    expect(within(tlsDialog).getByLabelText(/condition 1 value/i)).toHaveValue("14");
+
+    await user.type(within(tlsDialog).getByLabelText(/^name$/i), "Edge Cert");
+    await user.type(within(tlsDialog).getByLabelText(/^target$/i), "edge.homelab.local:443");
+    await user.click(within(tlsDialog).getByRole("button", { name: /create check/i }));
+    await waitFor(() => expect(createdPayloads).toHaveLength(3));
+    expect(createdPayloads[2]).toMatchObject({
+      name: "Edge Cert",
+      type: "tls",
+      target: "edge.homelab.local:443",
+      conditions: [{ field: "cert_days_remaining", operator: "gte", value: "14" }],
+    });
+  });
 });

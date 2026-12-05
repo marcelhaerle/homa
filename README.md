@@ -97,6 +97,15 @@ make docker-build
 docker run --rm -p 8080:8080 -v homa-data:/data homa:local
 ```
 
+### ICMP Checks (Unprivileged Ping)
+
+ICMP **Checks** use unprivileged ICMP datagram sockets (`SOCK_DGRAM` / `IPPROTO_ICMP`) so Homa does not need root or `CAP_NET_RAW`. On Linux hosts and containers, the kernel must allow Homa's group ID via `net.ipv4.ping_group_range`:
+
+- **Linux host:** `sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"` (persist in `/etc/sysctl.d/99-homa-icmp.conf`)
+- **Docker:** pass `--sysctl net.ipv4.ping_group_range="0 2147483647"` to `docker run` (or set `sysctls: ["net.ipv4.ping_group_range=0 2147483647"]` in Compose)
+
+If the environment blocks unprivileged ICMP sockets, ICMP Checks report an actionable error with these instructions rather than failing silently.
+
 ## Project Layout & Documentation
 
 - `cmd/homa/` — Main binary entry point (HTTP server and `-export-openapi` CLI flag)
