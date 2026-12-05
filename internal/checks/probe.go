@@ -13,6 +13,19 @@ import (
 
 const maxHTTPBodyReadBytes = 1 << 20 // 1 MiB
 
+type httpHeaderKV struct {
+	Name  string
+	Value string
+}
+
+type resolvedHTTPCredentials struct {
+	AuthHeader        string
+	BasicAuthSet      bool
+	BasicAuthUsername string
+	BasicAuthPassword string
+	Headers           []httpHeaderKV
+}
+
 type probeOutcome struct {
 	Connected      bool
 	StatusCode     *int
@@ -21,10 +34,10 @@ type probeOutcome struct {
 	ErrorMessage   string
 }
 
-func executeProbe(ctx context.Context, client *http.Client, check Check) probeOutcome {
+func executeProbe(ctx context.Context, client *http.Client, check Check, creds resolvedHTTPCredentials) probeOutcome {
 	switch check.Type {
 	case CheckTypeHTTP:
-		return executeHTTPProbe(ctx, client, check)
+		return executeHTTPProbe(ctx, client, check, creds)
 	case CheckTypeTCP:
 		return executeTCPProbe(ctx, check)
 	default:
@@ -34,7 +47,7 @@ func executeProbe(ctx context.Context, client *http.Client, check Check) probeOu
 	}
 }
 
-func executeHTTPProbe(ctx context.Context, client *http.Client, check Check) probeOutcome {
+func executeHTTPProbe(ctx context.Context, client *http.Client, check Check, creds resolvedHTTPCredentials) probeOutcome {
 	method := check.HTTPMethod
 	if method == "" {
 		method = http.MethodGet
@@ -45,6 +58,15 @@ func executeHTTPProbe(ctx context.Context, client *http.Client, check Check) pro
 		return probeOutcome{ErrorMessage: fmt.Sprintf("build request: %v", err)}
 	}
 	req.Header.Set("User-Agent", "Homa-Check/1.0")
+	for _, h := range creds.Headers {
+		req.Header.Set(h.Name, h.Value)
+	}
+	if creds.BasicAuthSet {
+		req.SetBasicAuth(creds.BasicAuthUsername, creds.BasicAuthPassword)
+	}
+	if creds.AuthHeader != "" {
+		req.Header.Set("Authorization", creds.AuthHeader)
+	}
 
 	start := time.Now()
 	resp, err := client.Do(req)

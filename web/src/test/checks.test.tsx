@@ -246,4 +246,155 @@ describe("Checks list and detail pages", () => {
       expect(screen.getAllByText("17ms").length).toBeGreaterThan(0);
     });
   });
+
+  it("supports masked HTTP credentials on create, edit retention, and detail display", async () => {
+    const user = userEvent.setup();
+    const createdPayloads: Record<string, unknown>[] = [];
+    const updatedPayloads: Record<string, unknown>[] = [];
+
+    const authCheck: Check = {
+      ...httpCheckFixture,
+      id: "chk-auth-1",
+      name: "Auth Protected API",
+      http_auth: {
+        auth_header_configured: true,
+        auth_header_masked: "••••••••",
+        basic_auth_configured: true,
+        basic_auth_masked: "••••••••",
+        headers: [{ name: "X-API-Key", value_masked: "••••••••" }],
+      },
+    };
+
+    server.use(
+      http.get("/api/v1/checks", () =>
+        HttpResponse.json({
+          items: [authCheck],
+          total: 1,
+          page: 1,
+          page_size: 100,
+          vault_configured: true,
+        }),
+      ),
+      http.post("/api/v1/checks", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createdPayloads.push(body);
+        return HttpResponse.json(
+          {
+            ...authCheck,
+            id: "chk-auth-created",
+            name: String(body.name),
+          },
+          { status: 201 },
+        );
+      }),
+      http.patch(`/api/v1/checks/${authCheck.id}`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        updatedPayloads.push(body);
+        return HttpResponse.json({
+          ...authCheck,
+          name: String(body.name ?? authCheck.name),
+        });
+      }),
+    );
+
+    render(<App initialPath="/checks" />);
+    expect(await screen.findByText("Auth Protected API")).toBeInTheDocument();
+
+    // 1. Create a new HTTP Check with masked Authorization header, Basic Auth, and custom header.
+    await user.click(screen.getByRole("button", { name: /new check/i }));
+    const createDialog = await screen.findByRole("dialog", { name: /new check/i });
+    await user.type(within(createDialog).getByLabelText(/^name$/i), "Protected Endpoint");
+    await user.type(
+      within(createDialog).getByLabelText(/^target$/i),
+      "https://api.homelab.local/health",
+    );
+
+    const authHeaderInput = within(createDialog).getByLabelText(/authorization header/i);
+    expect(authHeaderInput).toHaveAttribute("type", "password");
+    await user.type(authHeaderInput, "Bearer secret-123");
+
+    const basicUserInput = within(createDialog).getByLabelText(/basic auth username/i);
+    const basicPassInput = within(createDialog).getByLabelText(/basic auth password/i);
+    expect(basicUserInput).toHaveAttribute("type", "password");
+    expect(basicPassInput).toHaveAttribute("type", "password");
+    await user.type(basicUserInput, "svc-user");
+    await user.type(basicPassInput, "svc-pass");
+
+    await user.click(within(createDialog).getByRole("button", { name: /add header/i }));
+    const headerNameInput = within(createDialog).getByLabelText(/custom header 1 name/i);
+    const headerValInput = within(createDialog).getByLabelText(/custom header 1 value/i);
+    expect(headerValInput).toHaveAttribute("type", "password");
+    await user.type(headerNameInput, "X-API-Key");
+    await user.type(headerValInput, "key-xyz");
+
+    await user.click(within(createDialog).getByRole("button", { name: /create check/i }));
+
+    await waitFor(() => expect(createdPayloads).toHaveLength(1));
+    expect(createdPayloads[0]?.http_auth).toEqual({
+      auth_header: "Bearer secret-123",
+      basic_auth: { username: "svc-user", password: "svc-pass" },
+      headers: [{ name: "X-API-Key", value: "key-xyz" }],
+    });
+
+    // 2. Edit an existing Check with stored credentials: inputs are masked and blank by default.
+    await user.click(screen.getByRole("button", { name: /edit auth protected api/i }));
+    const editDialog = await screen.findByRole("dialog", { name: /edit check/i });
+
+    const editAuthInput = within(editDialog).getByLabelText(/^authorization header/i);
+    expect(editAuthInput).toHaveAttribute("type", "password");
+    expect(editAuthInput).toHaveValue("");
+    expect(editAuthInput.getAttribute("placeholder")).toContain("••••••••");
+
+    const editBasicUser = within(editDialog).getByLabelText(/^basic auth username/i);
+    expect(editBasicUser).toHaveValue("");
+    expect(editBasicUser.getAttribute("placeholder")).toContain("••••••••");
+
+    const editHeaderName = within(editDialog).getByLabelText(/custom header 1 name/i);
+    const editHeaderVal = within(editDialog).getByLabelText(/custom header 1 value/i);
+    expect(editHeaderName).toHaveValue("X-API-Key");
+    expect(editHeaderVal).toHaveValue("");
+    expect(editHeaderVal.getAttribute("placeholder")).toContain("••••••••");
+
+    // Save without re-entering secrets -> omits secret values so stored ones are kept.
+    await user.click(within(editDialog).getByRole("button", { name: /save changes/i }));
+    await waitFor(() => expect(updatedPayloads).toHaveLength(1));
+    expect(updatedPayloads[0]?.http_auth).toBeUndefined();
+  });
+
+  it("displays masked HTTP credentials on Check detail page", async () => {
+    const authCheck: Check = {
+      ...httpCheckFixture,
+      id: "chk-auth-detail",
+      name: "Vault Protected Service",
+      http_auth: {
+        auth_header_configured: true,
+        auth_header_masked: "••••••••",
+        basic_auth_configured: true,
+        basic_auth_masked: "••••••••",
+        headers: [{ name: "X-Custom-Token", value_masked: "••••••••" }],
+      },
+    };
+
+    server.use(
+      http.get(`/api/v1/checks/${authCheck.id}`, () => HttpResponse.json(authCheck)),
+      http.get(`/api/v1/checks/${authCheck.id}/results`, () =>
+        HttpResponse.json({ items: [], total: 0, limit: 50, offset: 0 }),
+      ),
+      http.get(`/api/v1/checks/${authCheck.id}/history`, () =>
+        HttpResponse.json({ transitions: [], gaps: [] }),
+      ),
+      http.get(`/api/v1/wiki/backlinks/check/${authCheck.id}`, () =>
+        HttpResponse.json({ pages: [] }),
+      ),
+    );
+
+    render(<App initialPath={`/checks/${authCheck.id}`} />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Vault Protected Service" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Authorization: ••••••••")).toBeInTheDocument();
+    expect(screen.getByText("Basic Auth: ••••••••")).toBeInTheDocument();
+    expect(screen.getByText("X-Custom-Token: ••••••••")).toBeInTheDocument();
+  });
 });

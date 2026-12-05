@@ -26,17 +26,18 @@ type listChecksOutput struct {
 }
 
 type createCheckBody struct {
-	Name             string             `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Human-readable Check name"`
-	Type             string             `json:"type" required:"true" doc:"Check probe type (http or tcp)"`
-	Target           string             `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Probe target (URL for http, host:port for tcp)"`
-	HTTPMethod       string             `json:"http_method,omitempty" doc:"HTTP request method (for http Checks; defaults to GET)"`
-	IntervalSeconds  *int               `json:"interval_seconds,omitempty" doc:"Execution interval in seconds (minimum 10, defaults to 60)"`
-	TimeoutSeconds   *int               `json:"timeout_seconds,omitempty" doc:"Per-run timeout in seconds (defaults to 10)"`
-	Conditions       []checks.Condition `json:"conditions,omitempty" doc:"Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type"`
-	FailureThreshold *int               `json:"failure_threshold,omitempty" doc:"Consecutive failures required to flip Health to unhealthy (defaults to 3)"`
-	SuccessThreshold *int               `json:"success_threshold,omitempty" doc:"Consecutive successes required to flip Health back to healthy (defaults to 2)"`
-	Enabled          *bool              `json:"enabled,omitempty" doc:"Whether the runner executes this Check (defaults to true)"`
-	Notes            string             `json:"notes,omitempty" doc:"Markdown documentation Notes"`
+	Name             string                `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Human-readable Check name"`
+	Type             string                `json:"type" required:"true" doc:"Check probe type (http or tcp)"`
+	Target           string                `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Probe target (URL for http, host:port for tcp)"`
+	HTTPMethod       string                `json:"http_method,omitempty" doc:"HTTP request method (for http Checks; defaults to GET)"`
+	HTTPAuth         *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials (Authorization header, Basic Auth, custom headers)"`
+	IntervalSeconds  *int                  `json:"interval_seconds,omitempty" doc:"Execution interval in seconds (minimum 10, defaults to 60)"`
+	TimeoutSeconds   *int                  `json:"timeout_seconds,omitempty" doc:"Per-run timeout in seconds (defaults to 10)"`
+	Conditions       []checks.Condition    `json:"conditions,omitempty" doc:"Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type"`
+	FailureThreshold *int                  `json:"failure_threshold,omitempty" doc:"Consecutive failures required to flip Health to unhealthy (defaults to 3)"`
+	SuccessThreshold *int                  `json:"success_threshold,omitempty" doc:"Consecutive successes required to flip Health back to healthy (defaults to 2)"`
+	Enabled          *bool                 `json:"enabled,omitempty" doc:"Whether the runner executes this Check (defaults to true)"`
+	Notes            string                `json:"notes,omitempty" doc:"Markdown documentation Notes"`
 }
 
 type createCheckRequest struct {
@@ -44,17 +45,18 @@ type createCheckRequest struct {
 }
 
 type updateCheckBody struct {
-	Name             *string             `json:"name,omitempty" minLength:"1" maxLength:"120" doc:"Updated Check name"`
-	Type             *string             `json:"type,omitempty" doc:"Updated Check probe type (http or tcp)"`
-	Target           *string             `json:"target,omitempty" minLength:"1" maxLength:"2048" doc:"Updated probe target"`
-	HTTPMethod       *string             `json:"http_method,omitempty" doc:"Updated HTTP request method"`
-	IntervalSeconds  *int                `json:"interval_seconds,omitempty" doc:"Updated execution interval in seconds (minimum 10)"`
-	TimeoutSeconds   *int                `json:"timeout_seconds,omitempty" doc:"Updated per-run timeout in seconds"`
-	Conditions       *[]checks.Condition `json:"conditions,omitempty" doc:"Complete replacement list of Conditions"`
-	FailureThreshold *int                `json:"failure_threshold,omitempty" doc:"Updated consecutive failure threshold"`
-	SuccessThreshold *int                `json:"success_threshold,omitempty" doc:"Updated consecutive success threshold"`
-	Enabled          *bool               `json:"enabled,omitempty" doc:"Updated enabled flag"`
-	Notes            *string             `json:"notes,omitempty" doc:"Updated Markdown documentation Notes"`
+	Name             *string               `json:"name,omitempty" minLength:"1" maxLength:"120" doc:"Updated Check name"`
+	Type             *string               `json:"type,omitempty" doc:"Updated Check probe type (http or tcp)"`
+	Target           *string               `json:"target,omitempty" minLength:"1" maxLength:"2048" doc:"Updated probe target"`
+	HTTPMethod       *string               `json:"http_method,omitempty" doc:"Updated HTTP request method"`
+	HTTPAuth         *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials update (omitted or blank fields keep stored values)"`
+	IntervalSeconds  *int                  `json:"interval_seconds,omitempty" doc:"Updated execution interval in seconds (minimum 10)"`
+	TimeoutSeconds   *int                  `json:"timeout_seconds,omitempty" doc:"Updated per-run timeout in seconds"`
+	Conditions       *[]checks.Condition   `json:"conditions,omitempty" doc:"Complete replacement list of Conditions"`
+	FailureThreshold *int                  `json:"failure_threshold,omitempty" doc:"Updated consecutive failure threshold"`
+	SuccessThreshold *int                  `json:"success_threshold,omitempty" doc:"Updated consecutive success threshold"`
+	Enabled          *bool                 `json:"enabled,omitempty" doc:"Updated enabled flag"`
+	Notes            *string               `json:"notes,omitempty" doc:"Updated Markdown documentation Notes"`
 }
 
 type updateCheckRequest struct {
@@ -135,6 +137,7 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			Type:       input.Body.Type,
 			Target:     input.Body.Target,
 			HTTPMethod: input.Body.HTTPMethod,
+			HTTPAuth:   input.Body.HTTPAuth,
 			Conditions: input.Body.Conditions,
 			Enabled:    input.Body.Enabled,
 			Notes:      input.Body.Notes,
@@ -203,6 +206,7 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			Type:             input.Body.Type,
 			Target:           input.Body.Target,
 			HTTPMethod:       input.Body.HTTPMethod,
+			HTTPAuth:         input.Body.HTTPAuth,
 			IntervalSeconds:  input.Body.IntervalSeconds,
 			TimeoutSeconds:   input.Body.TimeoutSeconds,
 			Conditions:       input.Body.Conditions,
@@ -292,6 +296,8 @@ func mapCheckError(err error) error {
 		return huma.Error404NotFound("check not found")
 	case errors.Is(err, checks.ErrInvalidInput):
 		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, checks.ErrVaultUnavailable):
+		return huma.Error400BadRequest(err.Error())
 	default:
 		return huma.Error500InternalServerError("check request failed", err)
 	}

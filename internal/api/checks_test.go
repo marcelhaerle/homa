@@ -67,7 +67,14 @@ func newChecksTestEnv(t *testing.T) *checksTestEnv {
 	return env
 }
 
+const testChecksMasterKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
 func openChecksTestEnv(t *testing.T, dbPath string, clock *fakeClock, bootstrap bool) *checksTestEnv {
+	t.Helper()
+	return openChecksTestEnvWithVault(t, dbPath, clock, bootstrap, secrets.NewVault(testChecksMasterKeyHex))
+}
+
+func openChecksTestEnvWithVault(t *testing.T, dbPath string, clock *fakeClock, bootstrap bool, vault *secrets.Vault) *checksTestEnv {
 	t.Helper()
 
 	ctx := context.Background()
@@ -92,6 +99,7 @@ func openChecksTestEnv(t *testing.T, dbPath string, clock *fakeClock, bootstrap 
 	checkSvc := checks.NewService(checkRepo, checkResultRepo, checks.Options{
 		Clock:  clock.Now,
 		Jitter: func(time.Duration) time.Duration { return 0 },
+		Vault:  vault,
 	})
 	if err := checkSvc.Start(ctx); err != nil {
 		t.Fatalf("start check runner: %v", err)
@@ -668,5 +676,342 @@ func TestCheckPermissionsWithAPITokens(t *testing.T) {
 	}
 	if rec := env.doJSON(t, http.MethodDelete, "/api/v1/checks/"+created.ID, nil, nil, readToken.Secret); rec.Code != http.StatusForbidden {
 		t.Errorf("read-only DELETE expected 403, got %d", rec.Code)
+	}
+}
+
+func TestChecksHTTPCredentialsMaskingRetentionAuthAndCleanup(t *testing.T) {
+	t.Parallel()
+	env := newChecksTestEnv(t)
+
+	// Loopback server requiring Bearer Authorization header + custom X-API-Key header.
+	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer top-secret-token" &&
+			r.Header.Get("X-API-Key") == "api-key-999" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("authorized"))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("unauthorized"))
+	}))
+	defer authServer.Close()
+
+	// 1. Check without credentials fails against the protected loopback endpoint.
+	noAuthRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "No Auth Check",
+		"type":   "http",
+		"target": authServer.URL,
+	}, env.cookie, "")
+	if noAuthRec.Code != http.StatusCreated {
+		t.Fatalf("create check without auth failed (%d): %s", noAuthRec.Code, noAuthRec.Body.String())
+	}
+	var noAuthCheck checks.Check
+	_ = json.Unmarshal(noAuthRec.Body.Bytes(), &noAuthCheck)
+	noAuthRun := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+noAuthCheck.ID+"/run", nil, env.cookie, "")
+	if noAuthRun.Code != http.StatusOK {
+		t.Fatalf("run no-auth check failed (%d): %s", noAuthRun.Code, noAuthRun.Body.String())
+	}
+	var noAuthOut checks.RunCheckOutput
+	_ = json.Unmarshal(noAuthRun.Body.Bytes(), &noAuthOut)
+	if noAuthOut.Result.Passed {
+		t.Fatalf("expected unauthenticated check to fail against protected endpoint")
+	}
+
+	// 2. Create Check with Authorization header + custom header, verify masking in every API response.
+	createRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Protected API",
+		"type":   "http",
+		"target": authServer.URL,
+		"http_auth": map[string]any{
+			"auth_header": "Bearer top-secret-token",
+			"headers": []map[string]any{
+				{"name": "X-API-Key", "value": "api-key-999"},
+			},
+		},
+	}, env.cookie, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create check with auth failed (%d): %s", createRec.Code, createRec.Body.String())
+	}
+	if strings.Contains(createRec.Body.String(), "top-secret-token") || strings.Contains(createRec.Body.String(), "api-key-999") {
+		t.Fatalf("plaintext secret leaked in POST response: %s", createRec.Body.String())
+	}
+	var created checks.Check
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created check: %v", err)
+	}
+	if created.HTTPAuth == nil || !created.HTTPAuth.AuthHeaderConfigured || created.HTTPAuth.AuthHeaderMasked == "" {
+		t.Fatalf("expected masked auth header metadata, got %+v", created.HTTPAuth)
+	}
+	if len(created.HTTPAuth.Headers) != 1 || created.HTTPAuth.Headers[0].Name != "X-API-Key" || created.HTTPAuth.Headers[0].ValueMasked == "" {
+		t.Fatalf("expected masked custom header metadata, got %+v", created.HTTPAuth)
+	}
+
+	// Verify GET detail and GET list also mask secrets.
+	detailRec := env.doJSON(t, http.MethodGet, "/api/v1/checks/"+created.ID, nil, env.cookie, "")
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("get detail failed (%d): %s", detailRec.Code, detailRec.Body.String())
+	}
+	if strings.Contains(detailRec.Body.String(), "top-secret-token") || strings.Contains(detailRec.Body.String(), "api-key-999") {
+		t.Fatalf("plaintext secret leaked in GET detail response: %s", detailRec.Body.String())
+	}
+
+	listRec := env.doJSON(t, http.MethodGet, "/api/v1/checks", nil, env.cookie, "")
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list checks failed (%d): %s", listRec.Code, listRec.Body.String())
+	}
+	if strings.Contains(listRec.Body.String(), "top-secret-token") || strings.Contains(listRec.Body.String(), "api-key-999") {
+		t.Fatalf("plaintext secret leaked in GET list response: %s", listRec.Body.String())
+	}
+
+	// 3. Run Check with right credentials -> passes.
+	runRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runRec.Code != http.StatusOK {
+		t.Fatalf("run authenticated check failed (%d): %s", runRec.Code, runRec.Body.String())
+	}
+	if strings.Contains(runRec.Body.String(), "top-secret-token") || strings.Contains(runRec.Body.String(), "api-key-999") {
+		t.Fatalf("plaintext secret leaked in POST /run response: %s", runRec.Body.String())
+	}
+	var runOut checks.RunCheckOutput
+	_ = json.Unmarshal(runRec.Body.Bytes(), &runOut)
+	if !runOut.Result.Passed {
+		t.Fatalf("expected authenticated check to pass, got result=%+v", runOut.Result)
+	}
+
+	// 4. Editing without re-entering secrets keeps stored credentials.
+	patchRec := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"name": "Protected API Renamed",
+		"http_auth": map[string]any{
+			"auth_header": "",
+			"headers": []map[string]any{
+				{"name": "X-API-Key", "value": ""},
+			},
+		},
+	}, env.cookie, "")
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch check without re-entering secrets failed (%d): %s", patchRec.Code, patchRec.Body.String())
+	}
+	if strings.Contains(patchRec.Body.String(), "top-secret-token") || strings.Contains(patchRec.Body.String(), "api-key-999") {
+		t.Fatalf("plaintext secret leaked in PATCH response: %s", patchRec.Body.String())
+	}
+
+	runAfterPatch := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runAfterPatch.Code != http.StatusOK {
+		t.Fatalf("run after patch failed (%d): %s", runAfterPatch.Code, runAfterPatch.Body.String())
+	}
+	var runAfterPatchOut checks.RunCheckOutput
+	_ = json.Unmarshal(runAfterPatch.Body.Bytes(), &runAfterPatchOut)
+	if !runAfterPatchOut.Result.Passed {
+		t.Fatalf("expected check to still pass after edit without re-entering secrets, got %+v", runAfterPatchOut.Result)
+	}
+
+	// 5. Replacing with wrong credentials causes run to fail.
+	wrongPatch := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"http_auth": map[string]any{
+			"auth_header": "Bearer wrong-token",
+		},
+	}, env.cookie, "")
+	if wrongPatch.Code != http.StatusOK {
+		t.Fatalf("patch wrong secret failed (%d): %s", wrongPatch.Code, wrongPatch.Body.String())
+	}
+	runWrong := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	var runWrongOut checks.RunCheckOutput
+	_ = json.Unmarshal(runWrong.Body.Bytes(), &runWrongOut)
+	if runWrongOut.Result.Passed {
+		t.Fatalf("expected check with wrong token to fail")
+	}
+
+	// 6. Deleting the Check removes its stored secrets.
+	var secretCountBefore int
+	if err := env.conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM check_secrets WHERE check_id = ?`, created.ID).Scan(&secretCountBefore); err != nil {
+		t.Fatalf("count check_secrets before delete: %v", err)
+	}
+	if secretCountBefore == 0 {
+		t.Fatalf("expected stored secrets in check_secrets before delete")
+	}
+
+	delRec := env.doJSON(t, http.MethodDelete, "/api/v1/checks/"+created.ID, nil, env.cookie, "")
+	if delRec.Code != http.StatusNoContent {
+		t.Fatalf("delete check failed (%d): %s", delRec.Code, delRec.Body.String())
+	}
+
+	var secretCountAfter int
+	if err := env.conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM check_secrets WHERE check_id = ?`, created.ID).Scan(&secretCountAfter); err != nil {
+		t.Fatalf("count check_secrets after delete: %v", err)
+	}
+	if secretCountAfter != 0 {
+		t.Fatalf("expected 0 check_secrets after deleting check, got %d", secretCountAfter)
+	}
+}
+
+func TestChecksHTTPBasicAuthAndVaultErrors(t *testing.T) {
+	t.Parallel()
+	env := newChecksTestEnv(t)
+
+	basicServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if ok && user == "probe-user" && pass == "probe-pass" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer basicServer.Close()
+
+	createRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Basic Auth Service",
+		"type":   "http",
+		"target": basicServer.URL,
+		"http_auth": map[string]any{
+			"basic_auth": map[string]any{
+				"username": "probe-user",
+				"password": "probe-pass",
+			},
+		},
+	}, env.cookie, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create basic-auth check failed (%d): %s", createRec.Code, createRec.Body.String())
+	}
+	if strings.Contains(createRec.Body.String(), "probe-user") || strings.Contains(createRec.Body.String(), "probe-pass") {
+		t.Fatalf("basic-auth credentials leaked in response: %s", createRec.Body.String())
+	}
+	var created checks.Check
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if created.HTTPAuth == nil || !created.HTTPAuth.BasicAuthConfigured || created.HTTPAuth.BasicAuthMasked == "" {
+		t.Fatalf("expected masked basic auth status, got %+v", created.HTTPAuth)
+	}
+
+	runRec := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	var runOut checks.RunCheckOutput
+	_ = json.Unmarshal(runRec.Body.Bytes(), &runOut)
+	if !runOut.Result.Passed {
+		t.Fatalf("expected basic-auth check to pass, got %+v", runOut.Result)
+	}
+
+	// Partial Basic Auth update: updating only password retains the stored username.
+	passOnlyPatch := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"http_auth": map[string]any{
+			"basic_auth": map[string]any{
+				"username": "",
+				"password": "probe-pass",
+			},
+		},
+	}, env.cookie, "")
+	if passOnlyPatch.Code != http.StatusOK {
+		t.Fatalf("partial basic-auth password update failed (%d): %s", passOnlyPatch.Code, passOnlyPatch.Body.String())
+	}
+	runAfterPassOnly := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	var runAfterPassOnlyOut checks.RunCheckOutput
+	_ = json.Unmarshal(runAfterPassOnly.Body.Bytes(), &runAfterPassOnlyOut)
+	if !runAfterPassOnlyOut.Result.Passed {
+		t.Fatalf("expected check to still pass after password-only basic-auth update, got %+v", runAfterPassOnlyOut.Result)
+	}
+
+	// Partial Basic Auth update: updating only username retains the stored password.
+	userOnlyPatch := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"http_auth": map[string]any{
+			"basic_auth": map[string]any{
+				"username": "probe-user",
+				"password": "",
+			},
+		},
+	}, env.cookie, "")
+	if userOnlyPatch.Code != http.StatusOK {
+		t.Fatalf("partial basic-auth username update failed (%d): %s", userOnlyPatch.Code, userOnlyPatch.Body.String())
+	}
+	runAfterUserOnly := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	var runAfterUserOnlyOut checks.RunCheckOutput
+	_ = json.Unmarshal(runAfterUserOnly.Body.Bytes(), &runAfterUserOnlyOut)
+	if !runAfterUserOnlyOut.Result.Passed {
+		t.Fatalf("expected check to still pass after username-only basic-auth update, got %+v", runAfterUserOnlyOut.Result)
+	}
+
+	// Clearing basic auth causes subsequent run to fail.
+	clearRec := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"http_auth": map[string]any{
+			"clear_basic_auth": true,
+		},
+	}, env.cookie, "")
+	if clearRec.Code != http.StatusOK {
+		t.Fatalf("clear basic auth failed (%d): %s", clearRec.Code, clearRec.Body.String())
+	}
+	var cleared checks.Check
+	_ = json.Unmarshal(clearRec.Body.Bytes(), &cleared)
+	if cleared.HTTPAuth != nil && cleared.HTTPAuth.BasicAuthConfigured {
+		t.Fatalf("expected basic auth cleared, got %+v", cleared.HTTPAuth)
+	}
+	runAfterClear := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	var runAfterClearOut checks.RunCheckOutput
+	_ = json.Unmarshal(runAfterClear.Body.Bytes(), &runAfterClearOut)
+	if runAfterClearOut.Result.Passed {
+		t.Fatalf("expected check to fail after clearing basic auth")
+	}
+
+	// Unconfigured vault rejects saving secrets with 400.
+	noVaultDB := filepath.Join(t.TempDir(), "no-vault.db")
+	noVaultEnv := openChecksTestEnvWithVault(t, noVaultDB, newFakeClock(time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)), true, secrets.NewVault(""))
+	vaultErrRec := noVaultEnv.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Needs Vault",
+		"type":   "http",
+		"target": basicServer.URL,
+		"http_auth": map[string]any{
+			"auth_header": "Bearer nope",
+		},
+	}, noVaultEnv.cookie, "")
+	if vaultErrRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when vault is not configured, got %d: %s", vaultErrRec.Code, vaultErrRec.Body.String())
+	}
+
+	// TCP check with http_auth is rejected with 422.
+	tcpAuthRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "TCP With Auth",
+		"type":   "tcp",
+		"target": "127.0.0.1:5432",
+		"http_auth": map[string]any{
+			"auth_header": "Bearer nope",
+		},
+	}, env.cookie, "")
+	if tcpAuthRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for tcp check with http_auth, got %d: %s", tcpAuthRec.Code, tcpAuthRec.Body.String())
+	}
+
+	// Custom header validation: Authorization header in custom headers and duplicate headers are rejected with 422.
+	badHeaderRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Bad Header",
+		"type":   "http",
+		"target": basicServer.URL,
+		"http_auth": map[string]any{
+			"headers": []map[string]any{
+				{"name": "Authorization", "value": "Bearer x"},
+			},
+		},
+	}, env.cookie, "")
+	if badHeaderRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for Authorization in custom headers, got %d: %s", badHeaderRec.Code, badHeaderRec.Body.String())
+	}
+
+	dupHeaderRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Dup Header",
+		"type":   "http",
+		"target": basicServer.URL,
+		"http_auth": map[string]any{
+			"headers": []map[string]any{
+				{"name": "X-API-Key", "value": "one"},
+				{"name": "x-api-key", "value": "two"},
+			},
+		},
+	}, env.cookie, "")
+	if dupHeaderRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for duplicate custom headers, got %d: %s", dupHeaderRec.Code, dupHeaderRec.Body.String())
+	}
+
+	// ListChecks reports vault_configured=false when vault is unconfigured, and true when configured.
+	noVaultListRec := noVaultEnv.doJSON(t, http.MethodGet, "/api/v1/checks", nil, noVaultEnv.cookie, "")
+	if noVaultListRec.Code != http.StatusOK {
+		t.Fatalf("list checks (no vault) failed (%d): %s", noVaultListRec.Code, noVaultListRec.Body.String())
+	}
+	var noVaultList checks.CheckListResult
+	_ = json.Unmarshal(noVaultListRec.Body.Bytes(), &noVaultList)
+	if noVaultList.VaultConfigured || noVaultList.VaultError == "" {
+		t.Fatalf("expected vault_configured=false with vault_error, got %+v", noVaultList)
 	}
 }

@@ -80,7 +80,15 @@ type CheckGapRecord struct {
 	Reason    string
 }
 
-// CheckRepository abstracts persistence for Check Entities, Health state, state transitions, and gaps.
+// CheckSecretRecord represents one AES-256-GCM encrypted HTTP credential stored for a Check.
+type CheckSecretRecord struct {
+	CheckID    string
+	SecretKey  string
+	Ciphertext string
+	UpdatedAt  time.Time
+}
+
+// CheckRepository abstracts persistence for Check Entities, Health state, state transitions, gaps, and secrets.
 type CheckRepository interface {
 	CreateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
 	GetCheckByID(ctx context.Context, id string) (CheckRecord, error)
@@ -91,6 +99,9 @@ type CheckRepository interface {
 	ListCheckStateTransitions(ctx context.Context, checkID string, limit int) ([]CheckStateTransitionRecord, error)
 	InsertCheckGap(ctx context.Context, gap CheckGapRecord) error
 	ListCheckGaps(ctx context.Context, checkID string, limit int) ([]CheckGapRecord, error)
+	ListCheckSecrets(ctx context.Context, checkID string) ([]CheckSecretRecord, error)
+	ListAllCheckSecrets(ctx context.Context) ([]CheckSecretRecord, error)
+	ReplaceCheckSecrets(ctx context.Context, checkID string, secrets []CheckSecretRecord) error
 }
 
 // CheckResultRepository abstracts high-volume Check Result storage behind a small,
@@ -208,11 +219,26 @@ func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord
 	return mapCheckRow(row)
 }
 
-// DeleteCheck removes a Check and its cascaded results, transitions, and gaps.
+// DeleteCheck removes a Check and its cascaded results, transitions, gaps, and secrets.
 func (r *SQLiteCheckRepository) DeleteCheck(ctx context.Context, id string) (bool, error) {
-	rowsAffected, err := r.queries.DeleteCheck(ctx, id)
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin delete check tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	if err := qtx.DeleteCheckSecretsByCheckID(ctx, id); err != nil {
+		return false, fmt.Errorf("delete check secrets: %w", err)
+	}
+	rowsAffected, err := qtx.DeleteCheck(ctx, id)
 	if err != nil {
 		return false, fmt.Errorf("delete check: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit delete check tx: %w", err)
 	}
 	return rowsAffected > 0, nil
 }
@@ -350,6 +376,71 @@ func (r *SQLiteCheckRepository) ListCheckGaps(ctx context.Context, checkID strin
 			StartedAt: startedAt,
 			EndedAt:   endedAt,
 			Reason:    row.Reason,
+		})
+	}
+	return out, nil
+}
+
+// ListCheckSecrets returns all encrypted HTTP credential records for a Check.
+func (r *SQLiteCheckRepository) ListCheckSecrets(ctx context.Context, checkID string) ([]CheckSecretRecord, error) {
+	rows, err := r.queries.ListCheckSecretsByCheckID(ctx, checkID)
+	if err != nil {
+		return nil, fmt.Errorf("list check secrets: %w", err)
+	}
+	return mapCheckSecretRows(rows)
+}
+
+// ListAllCheckSecrets returns all encrypted HTTP credential records across all Checks.
+func (r *SQLiteCheckRepository) ListAllCheckSecrets(ctx context.Context) ([]CheckSecretRecord, error) {
+	rows, err := r.queries.ListAllCheckSecrets(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list all check secrets: %w", err)
+	}
+	return mapCheckSecretRows(rows)
+}
+
+// ReplaceCheckSecrets atomically replaces the full set of encrypted HTTP credentials for a Check.
+func (r *SQLiteCheckRepository) ReplaceCheckSecrets(ctx context.Context, checkID string, secrets []CheckSecretRecord) error {
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin replace check secrets tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	if err := qtx.DeleteCheckSecretsByCheckID(ctx, checkID); err != nil {
+		return fmt.Errorf("clear check secrets: %w", err)
+	}
+	for _, sec := range secrets {
+		if err := qtx.UpsertCheckSecret(ctx, sqlc.UpsertCheckSecretParams{
+			CheckID:    checkID,
+			SecretKey:  sec.SecretKey,
+			Ciphertext: sec.Ciphertext,
+			UpdatedAt:  sec.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		}); err != nil {
+			return fmt.Errorf("upsert check secret %q: %w", sec.SecretKey, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit replace check secrets tx: %w", err)
+	}
+	return nil
+}
+
+func mapCheckSecretRows(rows []sqlc.CheckSecret) ([]CheckSecretRecord, error) {
+	out := make([]CheckSecretRecord, 0, len(rows))
+	for _, row := range rows {
+		updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse check secret updated_at: %w", err)
+		}
+		out = append(out, CheckSecretRecord{
+			CheckID:    row.CheckID,
+			SecretKey:  row.SecretKey,
+			Ciphertext: row.Ciphertext,
+			UpdatedAt:  updatedAt,
 		})
 	}
 	return out, nil

@@ -12,9 +12,12 @@ import (
 
 // Domain errors returned by Service.
 var (
-	ErrNotFound     = errors.New("check not found")
-	ErrInvalidInput = errors.New("invalid check input")
+	ErrNotFound         = errors.New("check not found")
+	ErrInvalidInput     = errors.New("invalid check input")
+	ErrVaultUnavailable = errors.New("secrets vault unavailable")
 )
+
+const maskedSecretValue = "••••••••"
 
 // CheckType identifies the probe protocol for a Check.
 type CheckType string
@@ -70,30 +73,68 @@ type ConditionResult struct {
 	Passed   bool   `json:"passed" doc:"Whether this Condition passed"`
 }
 
+// HTTPHeaderMask represents a configured custom HTTP header with its secret value masked.
+type HTTPHeaderMask struct {
+	Name        string `json:"name" doc:"Custom HTTP header name"`
+	ValueMasked string `json:"value_masked" doc:"Masked placeholder for the encrypted header value"`
+}
+
+// HTTPAuthStatus describes masked HTTP credential state for an HTTP Check.
+// Never contains plaintext secrets.
+type HTTPAuthStatus struct {
+	AuthHeaderConfigured bool             `json:"auth_header_configured" doc:"Whether an encrypted Authorization header value is stored"`
+	AuthHeaderMasked     string           `json:"auth_header_masked,omitempty" doc:"Masked placeholder shown when an Authorization header is configured"`
+	BasicAuthConfigured  bool             `json:"basic_auth_configured" doc:"Whether encrypted HTTP Basic Auth credentials are stored"`
+	BasicAuthMasked      string           `json:"basic_auth_masked,omitempty" doc:"Masked placeholder shown when Basic Auth credentials are configured"`
+	Headers              []HTTPHeaderMask `json:"headers,omitempty" doc:"Configured custom HTTP headers with masked values"`
+}
+
+// HTTPBasicAuthInput supplies write-only HTTP Basic Auth credentials.
+type HTTPBasicAuthInput struct {
+	Username string `json:"username" maxLength:"512" doc:"HTTP Basic Auth username (write-only, encrypted at rest)"`
+	Password string `json:"password" maxLength:"4096" doc:"HTTP Basic Auth password (write-only, encrypted at rest)"`
+}
+
+// HTTPHeaderInput supplies a custom HTTP header name and write-only value.
+type HTTPHeaderInput struct {
+	Name  string `json:"name" minLength:"1" maxLength:"128" doc:"HTTP header name"`
+	Value string `json:"value,omitempty" maxLength:"8192" doc:"Write-only header value encrypted at rest (leave empty on update to retain existing stored value)"`
+}
+
+// HTTPAuthInput configures write-only encrypted HTTP credentials for an HTTP Check.
+type HTTPAuthInput struct {
+	AuthHeader      *string             `json:"auth_header,omitempty" maxLength:"8192" doc:"Write-only Authorization header value (omit or leave empty on update to keep existing)"`
+	ClearAuthHeader bool                `json:"clear_auth_header,omitempty" doc:"Set true to remove the stored Authorization header"`
+	BasicAuth       *HTTPBasicAuthInput `json:"basic_auth,omitempty" doc:"Write-only HTTP Basic Auth credentials (omit on update to keep existing)"`
+	ClearBasicAuth  bool                `json:"clear_basic_auth,omitempty" doc:"Set true to remove stored Basic Auth credentials"`
+	Headers         *[]HTTPHeaderInput  `json:"headers,omitempty" doc:"Custom HTTP headers (omit on update to keep existing; empty value for an existing header name retains its stored secret)"`
+}
+
 // Check is a first-class monitoring Entity with its configuration and derived Health.
 type Check struct {
-	ID                   string      `json:"id" doc:"Unique Check identifier"`
-	Name                 string      `json:"name" doc:"Human-readable Check name"`
-	Type                 CheckType   `json:"type" doc:"Check probe type (http or tcp)"`
-	Target               string      `json:"target" doc:"Probe target (URL for http, host:port for tcp)"`
-	HTTPMethod           string      `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
-	IntervalSeconds      int         `json:"interval_seconds" doc:"Execution interval in seconds (minimum 10)"`
-	TimeoutSeconds       int         `json:"timeout_seconds" doc:"Per-run timeout in seconds"`
-	Conditions           []Condition `json:"conditions" doc:"Typed Conditions that must all pass (AND)"`
-	FailureThreshold     int         `json:"failure_threshold" doc:"Consecutive failures required to flip Health to unhealthy"`
-	SuccessThreshold     int         `json:"success_threshold" doc:"Consecutive successes required to flip Health back to healthy"`
-	Enabled              bool        `json:"enabled" doc:"Whether the runner executes this Check"`
-	Notes                string      `json:"notes,omitempty" doc:"Markdown documentation Notes"`
-	Health               HealthState `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy)"`
-	ConsecutiveFailures  int         `json:"consecutive_failures" doc:"Current consecutive failed runs"`
-	ConsecutiveSuccesses int         `json:"consecutive_successes" doc:"Current consecutive passing runs"`
-	LastRunAt            *time.Time  `json:"last_run_at,omitempty" doc:"Timestamp of the most recent Check run"`
-	LastStateChangeAt    *time.Time  `json:"last_state_change_at,omitempty" doc:"Timestamp of the most recent Health transition"`
-	LastResponseTimeMS   *int64      `json:"last_response_time_ms,omitempty" doc:"Response time in milliseconds of the most recent run"`
-	LastPassed           *bool       `json:"last_passed,omitempty" doc:"Whether the most recent run passed"`
-	LastError            string      `json:"last_error,omitempty" doc:"Error message from the most recent run, if any"`
-	CreatedAt            time.Time   `json:"created_at" doc:"Creation timestamp"`
-	UpdatedAt            time.Time   `json:"updated_at" doc:"Last modification timestamp"`
+	ID                   string          `json:"id" doc:"Unique Check identifier"`
+	Name                 string          `json:"name" doc:"Human-readable Check name"`
+	Type                 CheckType       `json:"type" doc:"Check probe type (http or tcp)"`
+	Target               string          `json:"target" doc:"Probe target (URL for http, host:port for tcp)"`
+	HTTPMethod           string          `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
+	HTTPAuth             *HTTPAuthStatus `json:"http_auth,omitempty" doc:"Masked HTTP credential metadata for http Checks (never exposes plaintext secrets)"`
+	IntervalSeconds      int             `json:"interval_seconds" doc:"Execution interval in seconds (minimum 10)"`
+	TimeoutSeconds       int             `json:"timeout_seconds" doc:"Per-run timeout in seconds"`
+	Conditions           []Condition     `json:"conditions" doc:"Typed Conditions that must all pass (AND)"`
+	FailureThreshold     int             `json:"failure_threshold" doc:"Consecutive failures required to flip Health to unhealthy"`
+	SuccessThreshold     int             `json:"success_threshold" doc:"Consecutive successes required to flip Health back to healthy"`
+	Enabled              bool            `json:"enabled" doc:"Whether the runner executes this Check"`
+	Notes                string          `json:"notes,omitempty" doc:"Markdown documentation Notes"`
+	Health               HealthState     `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy)"`
+	ConsecutiveFailures  int             `json:"consecutive_failures" doc:"Current consecutive failed runs"`
+	ConsecutiveSuccesses int             `json:"consecutive_successes" doc:"Current consecutive passing runs"`
+	LastRunAt            *time.Time      `json:"last_run_at,omitempty" doc:"Timestamp of the most recent Check run"`
+	LastStateChangeAt    *time.Time      `json:"last_state_change_at,omitempty" doc:"Timestamp of the most recent Health transition"`
+	LastResponseTimeMS   *int64          `json:"last_response_time_ms,omitempty" doc:"Response time in milliseconds of the most recent run"`
+	LastPassed           *bool           `json:"last_passed,omitempty" doc:"Whether the most recent run passed"`
+	LastError            string          `json:"last_error,omitempty" doc:"Error message from the most recent run, if any"`
+	CreatedAt            time.Time       `json:"created_at" doc:"Creation timestamp"`
+	UpdatedAt            time.Time       `json:"updated_at" doc:"Last modification timestamp"`
 }
 
 // CheckResult is the recorded outcome of one execution of a Check.
@@ -129,10 +170,12 @@ type CheckGap struct {
 
 // CheckListResult is a paginated list of Checks.
 type CheckListResult struct {
-	Items    []Check `json:"items" doc:"Checks matching the query"`
-	Total    int     `json:"total" doc:"Total matching Checks"`
-	Page     int     `json:"page" doc:"Current 1-indexed page number"`
-	PageSize int     `json:"page_size" doc:"Items per page"`
+	Items           []Check `json:"items" doc:"Checks matching the query"`
+	Total           int     `json:"total" doc:"Total matching Checks"`
+	Page            int     `json:"page" doc:"Current 1-indexed page number"`
+	PageSize        int     `json:"page_size" doc:"Items per page"`
+	VaultConfigured bool    `json:"vault_configured" doc:"Whether HOMA_MASTER_KEY is configured for encrypting Check HTTP credentials"`
+	VaultError      string  `json:"vault_error,omitempty" doc:"Actionable guidance when HOMA_MASTER_KEY is missing or invalid"`
 }
 
 // CheckResultListResult is a paginated list of Check Results for a Check.
@@ -170,6 +213,7 @@ type CreateCheckInput struct {
 	Type             string
 	Target           string
 	HTTPMethod       string
+	HTTPAuth         *HTTPAuthInput
 	IntervalSeconds  int
 	TimeoutSeconds   int
 	Conditions       []Condition
@@ -185,6 +229,7 @@ type UpdateCheckInput struct {
 	Type             *string
 	Target           *string
 	HTTPMethod       *string
+	HTTPAuth         *HTTPAuthInput
 	IntervalSeconds  *int
 	TimeoutSeconds   *int
 	Conditions       *[]Condition
@@ -428,4 +473,36 @@ func validateResponseTimeCondition(op, val string) error {
 func isStatusClass(val string) bool {
 	lower := strings.ToLower(val)
 	return len(lower) == 3 && lower[1] == 'x' && lower[2] == 'x' && lower[0] >= '1' && lower[0] <= '5'
+}
+
+func validateHTTPHeaderName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", fmt.Errorf("%w: custom header name is required", ErrInvalidInput)
+	}
+	if len(name) > 128 {
+		return "", fmt.Errorf("%w: custom header name %q exceeds 128 characters", ErrInvalidInput, name)
+	}
+	if strings.EqualFold(name, "Authorization") {
+		return "", fmt.Errorf("%w: use http_auth.auth_header for the Authorization header", ErrInvalidInput)
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !isHTTPTokenChar(c) {
+			return "", fmt.Errorf("%w: custom header name %q contains invalid character %q", ErrInvalidInput, name, c)
+		}
+	}
+	return name, nil
+}
+
+func isHTTPTokenChar(c byte) bool {
+	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+		return true
+	}
+	switch c {
+	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	default:
+		return false
+	}
 }

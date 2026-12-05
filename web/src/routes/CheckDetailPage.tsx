@@ -231,6 +231,36 @@ export function CheckDetailPage() {
         </div>
       </section>
 
+      {check.type === "http" &&
+        check.http_auth &&
+        (check.http_auth.auth_header_configured ||
+          check.http_auth.basic_auth_configured ||
+          (check.http_auth.headers?.length ?? 0) > 0) && (
+          <section className="space-y-3">
+            <h2 className="text-[14px] font-semibold text-ink">HTTP Credentials (Masked)</h2>
+            <div className="flex flex-wrap gap-2">
+              {check.http_auth.auth_header_configured && (
+                <span className="bg-surface px-2.5 py-1 font-mono text-[12px] text-ink">
+                  Authorization: {check.http_auth.auth_header_masked || "••••••••"}
+                </span>
+              )}
+              {check.http_auth.basic_auth_configured && (
+                <span className="bg-surface px-2.5 py-1 font-mono text-[12px] text-ink">
+                  Basic Auth: {check.http_auth.basic_auth_masked || "••••••••"}
+                </span>
+              )}
+              {(check.http_auth.headers ?? []).map((h) => (
+                <span
+                  key={h.name}
+                  className="bg-surface px-2.5 py-1 font-mono text-[12px] text-ink"
+                >
+                  {h.name}: {h.value_masked}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-[14px] font-semibold text-ink">Recent Check Results</h2>

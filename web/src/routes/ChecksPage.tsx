@@ -240,6 +240,8 @@ export function ChecksPage() {
       <CheckFormDrawer
         open={drawerOpen}
         editingCheck={editingCheck}
+        vaultConfigured={checksQuery.data?.vault_configured ?? true}
+        vaultError={checksQuery.data?.vault_error}
         onClose={() => setDrawerOpen(false)}
       />
     </div>

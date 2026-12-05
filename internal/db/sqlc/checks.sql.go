@@ -127,6 +127,16 @@ func (q *Queries) DeleteCheck(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteCheckSecretsByCheckID = `-- name: DeleteCheckSecretsByCheckID :exec
+DELETE FROM check_secrets
+WHERE check_id = ?
+`
+
+func (q *Queries) DeleteCheckSecretsByCheckID(ctx context.Context, checkID string) error {
+	_, err := q.db.ExecContext(ctx, deleteCheckSecretsByCheckID, checkID)
+	return err
+}
+
 const getCheckByID = `-- name: GetCheckByID :one
 SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at
 FROM checks
@@ -262,6 +272,40 @@ func (q *Queries) InsertCheckStateTransition(ctx context.Context, arg InsertChec
 	return err
 }
 
+const listAllCheckSecrets = `-- name: ListAllCheckSecrets :many
+SELECT check_id, secret_key, ciphertext, updated_at
+FROM check_secrets
+ORDER BY check_id ASC, secret_key ASC
+`
+
+func (q *Queries) ListAllCheckSecrets(ctx context.Context) ([]CheckSecret, error) {
+	rows, err := q.db.QueryContext(ctx, listAllCheckSecrets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckSecret{}
+	for rows.Next() {
+		var i CheckSecret
+		if err := rows.Scan(
+			&i.CheckID,
+			&i.SecretKey,
+			&i.Ciphertext,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllChecks = `-- name: ListAllChecks :many
 SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at
 FROM checks
@@ -388,6 +432,41 @@ func (q *Queries) ListCheckResultsByCheckID(ctx context.Context, arg ListCheckRe
 			&i.StatusCode,
 			&i.ErrorMessage,
 			&i.ConditionResultsJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCheckSecretsByCheckID = `-- name: ListCheckSecretsByCheckID :many
+SELECT check_id, secret_key, ciphertext, updated_at
+FROM check_secrets
+WHERE check_id = ?
+ORDER BY secret_key ASC
+`
+
+func (q *Queries) ListCheckSecretsByCheckID(ctx context.Context, checkID string) ([]CheckSecret, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckSecretsByCheckID, checkID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckSecret{}
+	for rows.Next() {
+		var i CheckSecret
+		if err := rows.Scan(
+			&i.CheckID,
+			&i.SecretKey,
+			&i.Ciphertext,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -559,6 +638,35 @@ func (q *Queries) UpdateCheckState(ctx context.Context, arg UpdateCheckStatePara
 		arg.LastPassed,
 		arg.LastError,
 		arg.ID,
+	)
+	return err
+}
+
+const upsertCheckSecret = `-- name: UpsertCheckSecret :exec
+INSERT INTO check_secrets (
+    check_id,
+    secret_key,
+    ciphertext,
+    updated_at
+) VALUES (?, ?, ?, ?)
+ON CONFLICT(check_id, secret_key) DO UPDATE SET
+    ciphertext = excluded.ciphertext,
+    updated_at = excluded.updated_at
+`
+
+type UpsertCheckSecretParams struct {
+	CheckID    string `json:"check_id"`
+	SecretKey  string `json:"secret_key"`
+	Ciphertext string `json:"ciphertext"`
+	UpdatedAt  string `json:"updated_at"`
+}
+
+func (q *Queries) UpsertCheckSecret(ctx context.Context, arg UpsertCheckSecretParams) error {
+	_, err := q.db.ExecContext(ctx, upsertCheckSecret,
+		arg.CheckID,
+		arg.SecretKey,
+		arg.Ciphertext,
+		arg.UpdatedAt,
 	)
 	return err
 }

@@ -1482,6 +1482,10 @@ export async function searchWikiPages(query: string, limit = 20): Promise<WikiSe
 }
 
 export type Check = components["schemas"]["Check"];
+export type CheckHTTPAuthStatus = components["schemas"]["HTTPAuthStatus"];
+export type CheckHTTPHeaderMask = components["schemas"]["HTTPHeaderMask"];
+export type CheckHTTPAuthInput = components["schemas"]["HTTPAuthInput"];
+export type CheckHTTPHeaderInput = components["schemas"]["HTTPHeaderInput"];
 export type CheckCondition = components["schemas"]["Condition"];
 export type CheckConditionResult = components["schemas"]["ConditionResult"];
 export type CheckResult = components["schemas"]["CheckResult"];

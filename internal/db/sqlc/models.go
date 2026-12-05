@@ -159,6 +159,13 @@ type CheckResult struct {
 	ConditionResultsJson string        `json:"condition_results_json"`
 }
 
+type CheckSecret struct {
+	CheckID    string `json:"check_id"`
+	SecretKey  string `json:"secret_key"`
+	Ciphertext string `json:"ciphertext"`
+	UpdatedAt  string `json:"updated_at"`
+}
+
 type CheckStateTransition struct {
 	ID         string `json:"id"`
 	CheckID    string `json:"check_id"`

@@ -1844,6 +1844,8 @@ export interface components {
             failure_threshold: number;
             /** @description Derived Health state (unknown, healthy, unhealthy) */
             health: string;
+            /** @description Masked HTTP credential metadata for http Checks (never exposes plaintext secrets) */
+            http_auth?: components["schemas"]["HTTPAuthStatus"];
             /** @description HTTP request method (for http Checks) */
             http_method?: string;
             /** @description Unique Check identifier */
@@ -1950,6 +1952,10 @@ export interface components {
              * @description Total matching Checks
              */
             total: number;
+            /** @description Whether HOMA_MASTER_KEY is configured for encrypting Check HTTP credentials */
+            vault_configured: boolean;
+            /** @description Actionable guidance when HOMA_MASTER_KEY is missing or invalid */
+            vault_error?: string;
         };
         CheckResult: {
             /** @description Parent Check identifier */
@@ -2159,6 +2165,8 @@ export interface components {
              * @description Consecutive failures required to flip Health to unhealthy (defaults to 3)
              */
             failure_threshold?: number;
+            /** @description Optional write-only encrypted HTTP credentials (Authorization header, Basic Auth, custom headers) */
+            http_auth?: components["schemas"]["HTTPAuthInput"];
             /** @description HTTP request method (for http Checks; defaults to GET) */
             http_method?: string;
             /**
@@ -3019,6 +3027,48 @@ export interface components {
              * @description Total number of returned hits across all groups
              */
             total: number;
+        };
+        HTTPAuthInput: {
+            /** @description Write-only Authorization header value (omit or leave empty on update to keep existing) */
+            auth_header?: string;
+            /** @description Write-only HTTP Basic Auth credentials (omit on update to keep existing) */
+            basic_auth?: components["schemas"]["HTTPBasicAuthInput"];
+            /** @description Set true to remove the stored Authorization header */
+            clear_auth_header?: boolean;
+            /** @description Set true to remove stored Basic Auth credentials */
+            clear_basic_auth?: boolean;
+            /** @description Custom HTTP headers (omit on update to keep existing; empty value for an existing header name retains its stored secret) */
+            headers?: components["schemas"]["HTTPHeaderInput"][];
+        };
+        HTTPAuthStatus: {
+            /** @description Whether an encrypted Authorization header value is stored */
+            auth_header_configured: boolean;
+            /** @description Masked placeholder shown when an Authorization header is configured */
+            auth_header_masked?: string;
+            /** @description Whether encrypted HTTP Basic Auth credentials are stored */
+            basic_auth_configured: boolean;
+            /** @description Masked placeholder shown when Basic Auth credentials are configured */
+            basic_auth_masked?: string;
+            /** @description Configured custom HTTP headers with masked values */
+            headers?: components["schemas"]["HTTPHeaderMask"][] | null;
+        };
+        HTTPBasicAuthInput: {
+            /** @description HTTP Basic Auth password (write-only, encrypted at rest) */
+            password: string;
+            /** @description HTTP Basic Auth username (write-only, encrypted at rest) */
+            username: string;
+        };
+        HTTPHeaderInput: {
+            /** @description HTTP header name */
+            name: string;
+            /** @description Write-only header value encrypted at rest (leave empty on update to retain existing stored value) */
+            value?: string;
+        };
+        HTTPHeaderMask: {
+            /** @description Custom HTTP header name */
+            name: string;
+            /** @description Masked placeholder for the encrypted header value */
+            value_masked: string;
         };
         HTTPInfo: {
             /** @description HTTP Content-Type response header */
@@ -5426,6 +5476,8 @@ export interface components {
              * @description Updated consecutive failure threshold
              */
             failure_threshold?: number;
+            /** @description Optional write-only encrypted HTTP credentials update (omitted or blank fields keep stored values) */
+            http_auth?: components["schemas"]["HTTPAuthInput"];
             /** @description Updated HTTP request method */
             http_method?: string;
             /**

@@ -119,3 +119,29 @@ FROM check_gaps
 WHERE check_id = ?
 ORDER BY ended_at DESC, id DESC
 LIMIT ?;
+
+-- name: ListCheckSecretsByCheckID :many
+SELECT *
+FROM check_secrets
+WHERE check_id = ?
+ORDER BY secret_key ASC;
+
+-- name: ListAllCheckSecrets :many
+SELECT *
+FROM check_secrets
+ORDER BY check_id ASC, secret_key ASC;
+
+-- name: UpsertCheckSecret :exec
+INSERT INTO check_secrets (
+    check_id,
+    secret_key,
+    ciphertext,
+    updated_at
+) VALUES (?, ?, ?, ?)
+ON CONFLICT(check_id, secret_key) DO UPDATE SET
+    ciphertext = excluded.ciphertext,
+    updated_at = excluded.updated_at;
+
+-- name: DeleteCheckSecretsByCheckID :exec
+DELETE FROM check_secrets
+WHERE check_id = ?;

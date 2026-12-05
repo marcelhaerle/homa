@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"homa/internal/db"
+	"homa/internal/secrets"
 )
 
 const (
@@ -29,6 +30,7 @@ type Options struct {
 	Clock      func() time.Time
 	HTTPClient *http.Client
 	Jitter     func(max time.Duration) time.Duration
+	Vault      *secrets.Vault
 }
 
 // Service manages Check Entities, runs recurring HTTP/TCP probes, persists Check Results,
@@ -36,6 +38,7 @@ type Options struct {
 type Service struct {
 	repo       db.CheckRepository
 	results    db.CheckResultRepository
+	vault      *secrets.Vault
 	clock      func() time.Time
 	httpClient *http.Client
 	jitter     func(max time.Duration) time.Duration
@@ -71,6 +74,7 @@ func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts 
 	return &Service{
 		repo:       repo,
 		results:    results,
+		vault:      opts.Vault,
 		clock:      clock,
 		httpClient: client,
 		jitter:     jitter,
@@ -318,8 +322,14 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 	}
 
 	now := s.clock().UTC()
+	checkID := uuid.NewString()
+	secretRecords, secretsChanged, err := prepareCheckSecrets(s.vault, checkID, checkType, input.HTTPAuth, nil, now)
+	if err != nil {
+		return Check{}, err
+	}
+
 	rec, err := s.repo.CreateCheck(ctx, db.CheckRecord{
-		ID:               uuid.NewString(),
+		ID:               checkID,
 		Name:             name,
 		Type:             string(checkType),
 		Target:           target,
@@ -338,11 +348,18 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 	if err != nil {
 		return Check{}, err
 	}
+	if secretsChanged && len(secretRecords) > 0 {
+		if err := s.repo.ReplaceCheckSecrets(ctx, rec.ID, secretRecords); err != nil {
+			_, _ = s.repo.DeleteCheck(ctx, rec.ID)
+			return Check{}, err
+		}
+	}
 
 	chk, err := mapCheckRecord(rec)
 	if err != nil {
 		return Check{}, err
 	}
+	chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, secretRecords)
 	if chk.Enabled {
 		s.startLoop(chk)
 	}
@@ -358,14 +375,35 @@ func (s *Service) GetCheck(ctx context.Context, id string) (Check, error) {
 		}
 		return Check{}, err
 	}
-	return mapCheckRecord(rec)
+	chk, err := mapCheckRecord(rec)
+	if err != nil {
+		return Check{}, err
+	}
+	if chk.Type == CheckTypeHTTP {
+		secRecs, err := s.repo.ListCheckSecrets(ctx, chk.ID)
+		if err != nil {
+			return Check{}, err
+		}
+		chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, secRecs)
+	}
+	return chk, nil
 }
 
 // ListChecks returns a filtered, sorted, paginated list of Checks.
 func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckListResult, error) {
+	vaultConfigured, vaultErr := vaultStatus(s.vault)
+
 	records, err := s.repo.ListAllChecks(ctx)
 	if err != nil {
 		return CheckListResult{}, err
+	}
+	allSecrets, err := s.repo.ListAllCheckSecrets(ctx)
+	if err != nil {
+		return CheckListResult{}, err
+	}
+	secretsByCheckID := make(map[string][]db.CheckSecretRecord)
+	for _, sec := range allSecrets {
+		secretsByCheckID[sec.CheckID] = append(secretsByCheckID[sec.CheckID], sec)
 	}
 
 	search := strings.ToLower(strings.TrimSpace(input.Search))
@@ -378,6 +416,7 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 		if err != nil {
 			return CheckListResult{}, err
 		}
+		chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, secretsByCheckID[chk.ID])
 		if filterType != "" && string(chk.Type) != filterType {
 			continue
 		}
@@ -412,10 +451,12 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 	start := (page - 1) * pageSize
 	if start >= total {
 		return CheckListResult{
-			Items:    []Check{},
-			Total:    total,
-			Page:     page,
-			PageSize: pageSize,
+			Items:           []Check{},
+			Total:           total,
+			Page:            page,
+			PageSize:        pageSize,
+			VaultConfigured: vaultConfigured,
+			VaultError:      vaultErr,
 		}, nil
 	}
 	end := start + pageSize
@@ -423,10 +464,12 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 		end = total
 	}
 	return CheckListResult{
-		Items:    filtered[start:end],
-		Total:    total,
-		Page:     page,
-		PageSize: pageSize,
+		Items:           filtered[start:end],
+		Total:           total,
+		Page:            page,
+		PageSize:        pageSize,
+		VaultConfigured: vaultConfigured,
+		VaultError:      vaultErr,
 	}, nil
 }
 
@@ -533,6 +576,16 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		return Check{}, fmt.Errorf("encode conditions: %w", err)
 	}
 
+	existingSecrets, err := s.repo.ListCheckSecrets(ctx, existing.ID)
+	if err != nil {
+		return Check{}, err
+	}
+	now := s.clock().UTC()
+	nextSecrets, secretsChanged, err := prepareCheckSecrets(s.vault, existing.ID, checkType, input.HTTPAuth, existingSecrets, now)
+	if err != nil {
+		return Check{}, err
+	}
+
 	updatedRec, err := s.repo.UpdateCheck(ctx, db.CheckRecord{
 		ID:               existing.ID,
 		Name:             name,
@@ -546,7 +599,7 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		SuccessThreshold: successThreshold,
 		Enabled:          enabled,
 		Notes:            notes,
-		UpdatedAt:        s.clock().UTC(),
+		UpdatedAt:        now,
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
@@ -554,11 +607,17 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		}
 		return Check{}, err
 	}
+	if secretsChanged {
+		if err := s.repo.ReplaceCheckSecrets(ctx, existing.ID, nextSecrets); err != nil {
+			return Check{}, err
+		}
+	}
 
 	chk, err := mapCheckRecord(updatedRec)
 	if err != nil {
 		return Check{}, err
 	}
+	chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, nextSecrets)
 	if chk.Enabled {
 		s.startLoop(chk)
 	} else {
@@ -612,10 +671,29 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 		return RunCheckOutput{}, err
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, time.Duration(chk.TimeoutSeconds)*time.Second)
-	defer cancel()
+	var (
+		secretRecords []db.CheckSecretRecord
+		creds         resolvedHTTPCredentials
+		outcome       probeOutcome
+	)
+	if chk.Type == CheckTypeHTTP {
+		secretRecords, err = s.repo.ListCheckSecrets(ctx, chk.ID)
+		if err != nil {
+			return RunCheckOutput{}, err
+		}
+		creds, err = decryptCheckSecrets(s.vault, chk.ID, secretRecords)
+		if err != nil {
+			outcome = probeOutcome{
+				ErrorMessage: fmt.Sprintf("load HTTP credentials: %v", err),
+			}
+		}
+	}
 
-	outcome := executeProbe(probeCtx, s.httpClient, chk)
+	if outcome.ErrorMessage == "" {
+		probeCtx, cancel := context.WithTimeout(ctx, time.Duration(chk.TimeoutSeconds)*time.Second)
+		defer cancel()
+		outcome = executeProbe(probeCtx, s.httpClient, chk, creds)
+	}
 	passed, condResults := evaluateConditions(chk.Type, chk.Conditions, outcome)
 	checkedAt := s.clock().UTC()
 
@@ -668,6 +746,7 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 	if err != nil {
 		return RunCheckOutput{}, err
 	}
+	updatedCheck.HTTPAuth = buildHTTPAuthStatus(updatedCheck.Type, secretRecords)
 
 	return RunCheckOutput{
 		Check: updatedCheck,

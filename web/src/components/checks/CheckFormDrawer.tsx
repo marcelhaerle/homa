@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -6,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   type Check,
   type CheckCondition,
+  type CheckHTTPAuthInput,
   type CreateCheckPayload,
   type UpdateCheckPayload,
   createCheck,
@@ -24,18 +26,40 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 interface CheckFormDrawerProps {
   open: boolean;
   editingCheck?: Check | null;
+  vaultConfigured?: boolean;
+  vaultError?: string;
   onClose: () => void;
   onSaved?: (check: Check) => void;
 }
 
+interface CustomHeaderDraft {
+  name: string;
+  value: string;
+  originalName?: string;
+  stored: boolean;
+  masked?: string;
+}
+
 const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
-export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckFormDrawerProps) {
+export function CheckFormDrawer({
+  open,
+  editingCheck,
+  vaultConfigured = true,
+  vaultError,
+  onClose,
+  onSaved,
+}: CheckFormDrawerProps) {
   const queryClient = useQueryClient();
   const nameId = useId();
   const typeId = useId();
   const methodId = useId();
   const targetId = useId();
+  const authHeaderId = useId();
+  const clearAuthHeaderId = useId();
+  const basicUserId = useId();
+  const basicPassId = useId();
+  const clearBasicAuthId = useId();
   const intervalId = useId();
   const timeoutId = useId();
   const failThresholdId = useId();
@@ -46,6 +70,13 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
   const [type, setType] = useState<"http" | "tcp">("http");
   const [httpMethod, setHttpMethod] = useState("GET");
   const [target, setTarget] = useState("");
+  const [authHeader, setAuthHeader] = useState("");
+  const [clearAuthHeader, setClearAuthHeader] = useState(false);
+  const [basicAuthUsername, setBasicAuthUsername] = useState("");
+  const [basicAuthPassword, setBasicAuthPassword] = useState("");
+  const [clearBasicAuth, setClearBasicAuth] = useState(false);
+  const [customHeaders, setCustomHeaders] = useState<CustomHeaderDraft[]>([]);
+  const [headersModified, setHeadersModified] = useState(false);
   const [intervalSeconds, setIntervalSeconds] = useState("60");
   const [timeoutSeconds, setTimeoutSeconds] = useState("10");
   const [failureThreshold, setFailureThreshold] = useState("3");
@@ -62,12 +93,27 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
       return;
     }
     setLocalError(null);
+    setAuthHeader("");
+    setClearAuthHeader(false);
+    setBasicAuthUsername("");
+    setBasicAuthPassword("");
+    setClearBasicAuth(false);
+    setHeadersModified(false);
     if (editingCheck) {
       const t = editingCheck.type === "tcp" ? "tcp" : "http";
       setName(editingCheck.name);
       setType(t);
       setHttpMethod(editingCheck.http_method || "GET");
       setTarget(editingCheck.target);
+      setCustomHeaders(
+        (editingCheck.http_auth?.headers ?? []).map((h) => ({
+          name: h.name,
+          value: "",
+          originalName: h.name,
+          stored: true,
+          masked: h.value_masked,
+        })),
+      );
       setIntervalSeconds(String(editingCheck.interval_seconds));
       setTimeoutSeconds(String(editingCheck.timeout_seconds));
       setFailureThreshold(String(editingCheck.failure_threshold));
@@ -84,6 +130,7 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
       setType("http");
       setHttpMethod("GET");
       setTarget("");
+      setCustomHeaders([]);
       setIntervalSeconds("60");
       setTimeoutSeconds("10");
       setFailureThreshold("3");
@@ -94,12 +141,58 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
     }
   }, [open, editingCheck]);
 
+  const buildHTTPAuthPayload = (): CheckHTTPAuthInput | undefined => {
+    if (type !== "http") {
+      return undefined;
+    }
+    const authPayload: CheckHTTPAuthInput = {};
+    let hasChanges = false;
+
+    if (editingCheck && clearAuthHeader) {
+      authPayload.clear_auth_header = true;
+      hasChanges = true;
+    } else if (authHeader.length > 0) {
+      authPayload.auth_header = authHeader;
+      hasChanges = true;
+    }
+
+    if (editingCheck && clearBasicAuth) {
+      authPayload.clear_basic_auth = true;
+      hasChanges = true;
+    } else if (basicAuthUsername.length > 0 || basicAuthPassword.length > 0) {
+      authPayload.basic_auth = {
+        username: basicAuthUsername,
+        password: basicAuthPassword,
+      };
+      hasChanges = true;
+    }
+
+    if (editingCheck) {
+      if (headersModified) {
+        authPayload.headers = customHeaders.map((h) => ({
+          name: h.name.trim(),
+          ...(h.value.length > 0 ? { value: h.value } : {}),
+        }));
+        hasChanges = true;
+      }
+    } else if (customHeaders.length > 0) {
+      authPayload.headers = customHeaders.map((h) => ({
+        name: h.name.trim(),
+        value: h.value,
+      }));
+      hasChanges = true;
+    }
+
+    return hasChanges ? authPayload : undefined;
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       const parsedInterval = Number.parseInt(intervalSeconds, 10);
       const parsedTimeout = Number.parseInt(timeoutSeconds, 10);
       const parsedFailure = Number.parseInt(failureThreshold, 10);
       const parsedSuccess = Number.parseInt(successThreshold, 10);
+      const httpAuth = buildHTTPAuthPayload();
 
       if (editingCheck) {
         const payload: UpdateCheckPayload = {
@@ -107,6 +200,7 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
           type,
           target: target.trim(),
           http_method: type === "http" ? httpMethod : "",
+          ...(httpAuth ? { http_auth: httpAuth } : {}),
           interval_seconds: Number.isNaN(parsedInterval) ? 0 : parsedInterval,
           timeout_seconds: Number.isNaN(parsedTimeout) ? 0 : parsedTimeout,
           failure_threshold: Number.isNaN(parsedFailure) ? 0 : parsedFailure,
@@ -123,6 +217,7 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
         type,
         target: target.trim(),
         http_method: type === "http" ? httpMethod : undefined,
+        ...(httpAuth ? { http_auth: httpAuth } : {}),
         interval_seconds: Number.isNaN(parsedInterval) ? 0 : parsedInterval,
         timeout_seconds: Number.isNaN(parsedTimeout) ? 0 : parsedTimeout,
         failure_threshold: Number.isNaN(parsedFailure) ? 0 : parsedFailure,
@@ -175,6 +270,41 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
 
   const handleRemoveCondition = (index: number) => {
     setConditions((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleAddHeader = () => {
+    setCustomHeaders((prev) => [...prev, { name: "", value: "", stored: false }]);
+    setHeadersModified(true);
+  };
+
+  const handleHeaderNameChange = (index: number, nextName: string) => {
+    setCustomHeaders((prev) =>
+      prev.map((item, idx) =>
+        idx === index
+          ? {
+              ...item,
+              name: nextName,
+              stored: Boolean(
+                item.originalName &&
+                  item.originalName.toLowerCase() === nextName.trim().toLowerCase(),
+              ),
+            }
+          : item,
+      ),
+    );
+    setHeadersModified(true);
+  };
+
+  const handleHeaderValueChange = (index: number, nextValue: string) => {
+    setCustomHeaders((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, value: nextValue } : item)),
+    );
+    setHeadersModified(true);
+  };
+
+  const handleRemoveHeader = (index: number) => {
+    setCustomHeaders((prev) => prev.filter((_, idx) => idx !== index));
+    setHeadersModified(true);
   };
 
   const handleSubmit = (event: FormEvent) => {
@@ -287,6 +417,192 @@ export function CheckFormDrawer({ open, editingCheck, onClose, onSaved }: CheckF
             />
           </div>
         </div>
+
+        {type === "http" && (
+          <div className="space-y-4 pt-2">
+            <div className="space-y-1">
+              <h3 className="text-[13px] font-semibold text-ink">HTTP Credentials (Encrypted)</h3>
+              <p className="text-[12px] text-ink-muted">
+                Optional Authorization header, Basic Auth, and custom headers stored in the
+                encrypted vault. Secret values are write-only and masked after saving.
+              </p>
+            </div>
+
+            {!vaultConfigured && (
+              <div className="border-l-2 border-status-warn bg-surface px-3 py-2 text-[12px] text-ink-muted">
+                {vaultError ||
+                  "HOMA_MASTER_KEY is not configured. Leave credentials blank or configure HOMA_MASTER_KEY to store encrypted HTTP credentials."}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor={authHeaderId}
+                className="block text-[12px] font-medium text-ink-muted"
+              >
+                Authorization Header (write-only)
+              </label>
+              <Input
+                id={authHeaderId}
+                type="password"
+                autoComplete="new-password"
+                value={authHeader}
+                disabled={clearAuthHeader}
+                onChange={(e) => setAuthHeader(e.target.value)}
+                placeholder={
+                  editingCheck?.http_auth?.auth_header_configured
+                    ? `${editingCheck.http_auth.auth_header_masked || "••••••••"} (leave blank to keep existing)`
+                    : "e.g. Bearer your-api-token"
+                }
+                className="font-mono text-[12px]"
+              />
+              {editingCheck?.http_auth?.auth_header_configured && (
+                <div className="flex items-center gap-2 pt-1">
+                  <Checkbox
+                    id={clearAuthHeaderId}
+                    checked={clearAuthHeader}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setClearAuthHeader(checked);
+                      if (checked) {
+                        setAuthHeader("");
+                      }
+                    }}
+                  />
+                  <label
+                    htmlFor={clearAuthHeaderId}
+                    className="cursor-pointer text-[12px] text-ink-muted"
+                  >
+                    Clear stored Authorization header
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor={basicUserId}
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Basic Auth Username
+                  </label>
+                  <Input
+                    id={basicUserId}
+                    type="password"
+                    autoComplete="new-password"
+                    value={basicAuthUsername}
+                    disabled={clearBasicAuth}
+                    onChange={(e) => setBasicAuthUsername(e.target.value)}
+                    placeholder={
+                      editingCheck?.http_auth?.basic_auth_configured
+                        ? `${editingCheck.http_auth.basic_auth_masked || "••••••••"} (leave blank to keep existing)`
+                        : "Optional username"
+                    }
+                    className="font-mono text-[12px]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor={basicPassId}
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Basic Auth Password
+                  </label>
+                  <Input
+                    id={basicPassId}
+                    type="password"
+                    autoComplete="new-password"
+                    value={basicAuthPassword}
+                    disabled={clearBasicAuth}
+                    onChange={(e) => setBasicAuthPassword(e.target.value)}
+                    placeholder={
+                      editingCheck?.http_auth?.basic_auth_configured
+                        ? `${editingCheck.http_auth.basic_auth_masked || "••••••••"} (leave blank to keep existing)`
+                        : "Optional password"
+                    }
+                    className="font-mono text-[12px]"
+                  />
+                </div>
+              </div>
+              {editingCheck?.http_auth?.basic_auth_configured && (
+                <div className="flex items-center gap-2 pt-0.5">
+                  <Checkbox
+                    id={clearBasicAuthId}
+                    checked={clearBasicAuth}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setClearBasicAuth(checked);
+                      if (checked) {
+                        setBasicAuthUsername("");
+                        setBasicAuthPassword("");
+                      }
+                    }}
+                  />
+                  <label
+                    htmlFor={clearBasicAuthId}
+                    className="cursor-pointer text-[12px] text-ink-muted"
+                  >
+                    Clear stored Basic Auth credentials
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-medium text-ink-muted">Custom Headers</span>
+                <Button type="button" variant="secondary" size="sm" onClick={handleAddHeader}>
+                  <Plus size={14} strokeWidth={1.5} />
+                  Add Header
+                </Button>
+              </div>
+
+              {customHeaders.length > 0 && (
+                <div className="space-y-2">
+                  {customHeaders.map((header, index) => (
+                    <div
+                      key={`header-${index}-${header.stored ? header.name : "new"}`}
+                      className="grid grid-cols-1 gap-2 bg-surface p-3 sm:grid-cols-[1fr_1.3fr_auto]"
+                    >
+                      <Input
+                        aria-label={`Custom header ${index + 1} name`}
+                        value={header.name}
+                        onChange={(e) => handleHeaderNameChange(index, e.target.value)}
+                        placeholder="e.g. X-API-Key"
+                        className="font-mono text-[12px]"
+                      />
+                      <Input
+                        aria-label={`Custom header ${index + 1} value`}
+                        type="password"
+                        autoComplete="new-password"
+                        value={header.value}
+                        onChange={(e) => handleHeaderValueChange(index, e.target.value)}
+                        placeholder={
+                          header.stored
+                            ? `${header.masked || "••••••••"} (leave blank to keep existing)`
+                            : "Header value"
+                        }
+                        className="font-mono text-[12px]"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Remove header ${index + 1}`}
+                        onClick={() => handleRemoveHeader(index)}
+                        className="text-ink-muted hover:text-status-err"
+                      >
+                        <Trash2 size={15} strokeWidth={1.5} />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between">
