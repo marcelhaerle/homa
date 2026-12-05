@@ -16,6 +16,7 @@ import (
 	"homa/internal/api"
 	"homa/internal/auth"
 	"homa/internal/automation"
+	"homa/internal/checks"
 	"homa/internal/db"
 	"homa/internal/discovery"
 	"homa/internal/inventory"
@@ -51,6 +52,7 @@ func run() error {
 			Jobs:       jobs.NewRunner(nil, jobs.Options{}),
 			Webhooks:   webhooks.NewService(nil, secrets.NewVault(""), webhooks.Options{}),
 			Wiki:       wiki.NewService(nil),
+			Checks:     checks.NewService(nil, nil, checks.Options{}),
 		})
 		specBytes, err := srv.OpenAPIJSON()
 		if err != nil {
@@ -108,8 +110,11 @@ func run() error {
 	invSvc.SetProxyRouteChangeHook(autoSvc.HandleProxyInventoryChange)
 	webhookRepo := db.NewSQLiteWebhookRepository(conn)
 	webhookSvc := webhooks.NewService(webhookRepo, vault, webhooks.Options{})
+	checkRepo := db.NewSQLiteCheckRepository(conn)
+	checkResultRepo := db.NewSQLCheckResultRepository(conn)
+	checkSvc := checks.NewService(checkRepo, checkResultRepo, checks.Options{})
 	wikiRepo := db.NewSQLiteWikiRepository(conn)
-	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.AllEntityMentionables(invRepo, autoRepo)...))
+	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.AllEntityMentionables(invRepo, autoRepo, checkRepo)...))
 	webhookSvc.Start(ctx)
 	defer webhookSvc.Stop()
 	autoSvc.SetEventHook(webhookSvc.Emit)
@@ -118,6 +123,10 @@ func run() error {
 		return fmt.Errorf("start background job runner: %w", err)
 	}
 	defer jobRunner.Stop()
+	if err := checkSvc.Start(ctx); err != nil {
+		return fmt.Errorf("start check runner: %w", err)
+	}
+	defer checkSvc.Stop()
 
 	srv := api.NewServer(api.Dependencies{
 		System:     systemSvc,
@@ -128,6 +137,7 @@ func run() error {
 		Jobs:       jobRunner,
 		Webhooks:   webhookSvc,
 		Wiki:       wikiSvc,
+		Checks:     checkSvc,
 		StaticFS:   distFS,
 	})
 

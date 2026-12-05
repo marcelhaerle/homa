@@ -115,6 +115,15 @@ type SearchWikiPageHit struct {
 	Path  string `json:"path" doc:"Full slash-delimited Wiki Page Path"`
 }
 
+// SearchCheckHit is a lightweight Check result returned by global search.
+type SearchCheckHit struct {
+	ID     string `json:"id" doc:"Unique Check identifier"`
+	Name   string `json:"name" doc:"Check name"`
+	Type   string `json:"type" doc:"Check probe type (http or tcp)"`
+	Target string `json:"target" doc:"Probe target"`
+	Health string `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy)"`
+}
+
 // GlobalSearchResult groups ranked search matches across all core inventory entities and Wiki Pages.
 type GlobalSearchResult struct {
 	Query         string                       `json:"query" doc:"Normalized search query string"`
@@ -126,6 +135,7 @@ type GlobalSearchResult struct {
 	DNSZones      []SearchDNSZoneHit           `json:"dns_zones,omitempty" doc:"Matching DNS zones (by zone name, target, notes, or tags)"`
 	DNSRecords    []SearchDNSRecordHit         `json:"dns_records,omitempty" doc:"Matching DNS records (by FQDN, record name, type, resolved value, service, or notes)"`
 	ProxyRoutes   []SearchReverseProxyRouteHit `json:"proxy_routes,omitempty" doc:"Matching reverse proxy routes (by hostname, upstream, service, target, or tags)"`
+	Checks        []SearchCheckHit             `json:"checks,omitempty" doc:"Matching monitoring Checks (by name, target, type, or notes)"`
 	Tags          []SearchTagHit               `json:"tags" doc:"Matching shared tags"`
 	Pages         []SearchWikiPageHit          `json:"pages,omitempty" doc:"Matching Wiki Pages (by title and body)"`
 }
@@ -151,6 +161,7 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 		DNSZones:      []SearchDNSZoneHit{},
 		DNSRecords:    []SearchDNSRecordHit{},
 		ProxyRoutes:   []SearchReverseProxyRouteHit{},
+		Checks:        []SearchCheckHit{},
 		Tags:          []SearchTagHit{},
 		Pages:         []SearchWikiPageHit{},
 	}

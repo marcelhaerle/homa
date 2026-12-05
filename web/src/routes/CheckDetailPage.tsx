@@ -1,0 +1,465 @@
+import { CheckFormDrawer } from "@/components/checks/CheckFormDrawer";
+import { Button } from "@/components/ui/button";
+import { MarkdownView } from "@/components/ui/markdown";
+import { StatusIndicator } from "@/components/ui/status-indicator";
+import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
+import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
+import {
+  deleteCheck,
+  getCheck,
+  getCheckHistory,
+  listCheckResults,
+  runCheckNow,
+  updateCheck,
+} from "@/lib/api/client";
+import {
+  formatCheckType,
+  formatConditionSummary,
+  formatIntervalSeconds,
+  resolveCheckHealth,
+} from "@/lib/checks";
+import { formatUTCTimestamp } from "@/lib/inventory";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { ChevronRight, Pencil, Play, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+
+export function CheckDetailPage() {
+  const { checkId } = useParams({ strict: false }) as { checkId: string };
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [editDrawerOpen, setEditDrawerOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState("");
+  const [notesTab, setNotesTab] = useState<"write" | "preview">("write");
+
+  const checkQuery = useQuery({
+    queryKey: ["checks", "detail", checkId],
+    queryFn: () => getCheck(checkId),
+    retry: false,
+  });
+
+  const resultsQuery = useQuery({
+    queryKey: ["checks", "results", checkId],
+    queryFn: () => listCheckResults(checkId, 50, 0),
+    retry: false,
+  });
+
+  const historyQuery = useQuery({
+    queryKey: ["checks", "history", checkId],
+    queryFn: () => getCheckHistory(checkId, 50),
+    retry: false,
+  });
+
+  const runNowMutation = useMutation({
+    mutationFn: () => runCheckNow(checkId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+    },
+  });
+
+  const saveNotesMutation = useMutation({
+    mutationFn: (notes: string) => updateCheck(checkId, { notes }),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(["checks", "detail", checkId], updated);
+      setEditingNotes(false);
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteCheck(checkId),
+    onSuccess: async () => {
+      setDeleteModalOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+      await queryClient.invalidateQueries({ queryKey: ["inventory", "search"] });
+      await navigate({ to: "/checks" });
+    },
+  });
+
+  useEffect(() => {
+    void checkId;
+    setEditingNotes(false);
+    setNotesDraft("");
+    setNotesTab("write");
+    setEditDrawerOpen(false);
+    setDeleteModalOpen(false);
+  }, [checkId]);
+
+  if (checkQuery.isLoading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-7 w-64 animate-pulse bg-surface" />
+        <div className="h-24 w-full animate-pulse bg-surface" />
+        <div className="h-48 w-full animate-pulse bg-surface" />
+      </div>
+    );
+  }
+
+  if (checkQuery.isError || !checkQuery.data) {
+    return (
+      <div className="space-y-4">
+        <div className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err">
+          {checkQuery.error instanceof Error ? checkQuery.error.message : "Check not found."}
+        </div>
+        <Link to="/checks" className="text-[13px] text-accent hover:underline">
+          Back to Checks
+        </Link>
+      </div>
+    );
+  }
+
+  const check = checkQuery.data;
+  const health = resolveCheckHealth(check.health);
+  const results = resultsQuery.data?.items ?? [];
+  const transitions = historyQuery.data?.transitions ?? [];
+  const gaps = historyQuery.data?.gaps ?? [];
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-3">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center gap-1.5 text-[12px] text-ink-muted"
+        >
+          <Link to="/checks" className="hover:text-ink">
+            Checks
+          </Link>
+          <ChevronRight size={13} strokeWidth={1.5} />
+          <span className="text-ink">{check.name}</span>
+        </nav>
+
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-xl font-semibold tracking-tight text-ink">{check.name}</h1>
+              <StatusIndicator tone={health.tone} label={health.label} className="font-medium" />
+              {!check.enabled && (
+                <span className="bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                  Disabled
+                </span>
+              )}
+            </div>
+            <p className="font-mono text-[13px] text-ink-muted">
+              {formatCheckType(check.type)}
+              {check.http_method ? ` · ${check.http_method}` : ""} · {check.target}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={runNowMutation.isPending}
+              onClick={() => runNowMutation.mutate()}
+            >
+              <Play size={14} strokeWidth={1.5} />
+              {runNowMutation.isPending ? "Running..." : "Run now"}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setEditDrawerOpen(true)}>
+              <Pencil size={14} strokeWidth={1.5} />
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-ink-muted hover:text-status-err"
+              onClick={() => setDeleteModalOpen(true)}
+            >
+              <Trash2 size={14} strokeWidth={1.5} />
+              Delete
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {runNowMutation.isError && (
+        <div
+          role="alert"
+          className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err"
+        >
+          {runNowMutation.error instanceof Error
+            ? runNowMutation.error.message
+            : "Failed to run check."}
+        </div>
+      )}
+
+      <section className="grid grid-cols-2 gap-4 bg-surface p-5 sm:grid-cols-4">
+        <div className="space-y-1">
+          <p className="text-[11px] uppercase tracking-wider text-ink-faint">Interval / Timeout</p>
+          <p className="font-mono text-[14px] tabular-nums text-ink">
+            {formatIntervalSeconds(check.interval_seconds)} / {check.timeout_seconds}s
+          </p>
+        </div>
+        <div className="space-y-1">
+          <p className="text-[11px] uppercase tracking-wider text-ink-faint">Thresholds</p>
+          <p className="font-mono text-[14px] tabular-nums text-ink">
+            {check.failure_threshold} fail / {check.success_threshold} pass
+          </p>
+        </div>
+        <div className="space-y-1">
+          <p className="text-[11px] uppercase tracking-wider text-ink-faint">Last Response</p>
+          <p className="font-mono text-[14px] tabular-nums text-ink">
+            {check.last_response_time_ms !== undefined ? `${check.last_response_time_ms}ms` : "—"}
+          </p>
+        </div>
+        <div className="space-y-1">
+          <p className="text-[11px] uppercase tracking-wider text-ink-faint">Consecutive Streak</p>
+          <p className="font-mono text-[14px] tabular-nums text-ink">
+            {check.consecutive_failures > 0
+              ? `${check.consecutive_failures} failed`
+              : check.consecutive_successes > 0
+                ? `${check.consecutive_successes} passed`
+                : "0"}
+          </p>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-[14px] font-semibold text-ink">Conditions (AND)</h2>
+        <div className="flex flex-wrap gap-2">
+          {(check.conditions ?? []).map((cond, idx) => (
+            <span
+              key={`${cond.field}-${cond.operator}-${idx}`}
+              className="bg-surface px-2.5 py-1 font-mono text-[12px] text-ink"
+            >
+              {formatConditionSummary(cond)}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[14px] font-semibold text-ink">Recent Check Results</h2>
+          <span className="text-[12px] tabular-nums text-ink-muted">
+            {resultsQuery.data?.total ?? 0} recorded
+          </span>
+        </div>
+
+        {results.length === 0 ? (
+          <div className="bg-surface px-4 py-6 text-[13px] text-ink-muted">
+            No Check Results recorded yet. Click Run now to execute this Check immediately.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="sticky top-0 border-b border-hairline bg-surface text-[12px] font-medium text-ink-muted">
+                  <th className="px-3 py-2">Checked At</th>
+                  <th className="px-3 py-2">Outcome</th>
+                  <th className="px-3 py-2">Response Time</th>
+                  <th className="px-3 py-2">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline/60">
+                {results.map((res) => (
+                  <tr key={res.id} className="hover:bg-surface/70">
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-[12px] tabular-nums text-ink-muted">
+                      {formatUTCTimestamp(res.checked_at)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <StatusIndicator
+                        tone={res.passed ? "ok" : "err"}
+                        label={res.passed ? "Pass" : "Fail"}
+                      />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-[12px] tabular-nums text-ink-muted">
+                      {res.response_time_ms}ms
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[12px] text-ink-muted">
+                      {res.error_message ? (
+                        <span className="text-status-err">{res.error_message}</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {(res.condition_results ?? []).map((cr, idx) => (
+                            <span
+                              key={`${res.id}-${idx}`}
+                              className={cr.passed ? "text-ink-muted" : "text-status-err"}
+                            >
+                              {cr.field}: {cr.observed} (
+                              {cr.passed ? "ok" : `expected ${cr.operator} ${cr.expected}`})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="space-y-3">
+          <h2 className="text-[14px] font-semibold text-ink">State History</h2>
+          {transitions.length === 0 ? (
+            <div className="bg-surface px-4 py-5 text-[13px] text-ink-muted">
+              No Health state transitions recorded yet.
+            </div>
+          ) : (
+            <div className="divide-y divide-hairline/60 bg-surface">
+              {transitions.map((tr) => {
+                const fromH = resolveCheckHealth(tr.from_health);
+                const toH = resolveCheckHealth(tr.to_health);
+                return (
+                  <div
+                    key={tr.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <StatusIndicator tone={fromH.tone} label={fromH.label} />
+                        <span className="text-ink-faint">→</span>
+                        <StatusIndicator tone={toH.tone} label={toH.label} />
+                      </div>
+                      {tr.reason && <p className="text-[12px] text-ink-muted">{tr.reason}</p>}
+                    </div>
+                    <span className="font-mono text-[12px] tabular-nums text-ink-faint">
+                      {formatUTCTimestamp(tr.occurred_at)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          <h2 className="text-[14px] font-semibold text-ink">No-Data Gaps</h2>
+          {gaps.length === 0 ? (
+            <div className="bg-surface px-4 py-5 text-[13px] text-ink-muted">
+              No downtime gaps recorded.
+            </div>
+          ) : (
+            <div className="divide-y divide-hairline/60 bg-surface">
+              {gaps.map((gap) => (
+                <div key={gap.id} className="space-y-1 px-4 py-3 text-[13px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-ink">
+                      {gap.reason === "homa_downtime" ? "Homa downtime" : gap.reason}
+                    </span>
+                    <span className="font-mono text-[12px] text-ink-faint">no data</span>
+                  </div>
+                  <p className="font-mono text-[12px] tabular-nums text-ink-muted">
+                    {formatUTCTimestamp(gap.started_at)} → {formatUTCTimestamp(gap.ended_at)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="max-w-3xl space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[14px] font-semibold text-ink">Notes</h2>
+          {!editingNotes && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setNotesDraft(check.notes ?? "");
+                setNotesTab("write");
+                setEditingNotes(true);
+              }}
+            >
+              <Pencil size={13} strokeWidth={1.5} />
+              Edit Notes
+            </Button>
+          )}
+        </div>
+
+        {editingNotes ? (
+          <div className="space-y-3 bg-surface p-4">
+            <div className="flex items-center gap-4 border-b border-hairline pb-2 text-[12px]">
+              <button
+                type="button"
+                onClick={() => setNotesTab("write")}
+                className={
+                  notesTab === "write"
+                    ? "border-b-2 border-accent pb-1 font-medium text-ink"
+                    : "pb-1 text-ink-muted hover:text-ink"
+                }
+              >
+                Write
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotesTab("preview")}
+                className={
+                  notesTab === "preview"
+                    ? "border-b-2 border-accent pb-1 font-medium text-ink"
+                    : "pb-1 text-ink-muted hover:text-ink"
+                }
+              >
+                Preview
+              </button>
+            </div>
+            {notesTab === "write" ? (
+              <textarea
+                rows={5}
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                className="w-full border border-hairline bg-canvas px-3 py-2 text-[13px] text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-canvas"
+              />
+            ) : (
+              <div className="min-h-[100px] bg-canvas p-3">
+                <MarkdownView content={notesDraft} />
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setEditingNotes(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={saveNotesMutation.isPending}
+                onClick={() => saveNotesMutation.mutate(notesDraft)}
+              >
+                {saveNotesMutation.isPending ? "Saving..." : "Save Notes"}
+              </Button>
+            </div>
+          </div>
+        ) : check.notes ? (
+          <div className="bg-surface p-4">
+            <MarkdownView content={check.notes} />
+          </div>
+        ) : (
+          <p className="text-[13px] text-ink-muted">No Notes added for this Check yet.</p>
+        )}
+      </section>
+
+      <EntityWikiSection
+        entityType="check"
+        entityId={check.id}
+        entityLabel={check.name}
+        suggestedTitle={check.name}
+      />
+
+      <CheckFormDrawer
+        open={editDrawerOpen}
+        editingCheck={check}
+        onClose={() => setEditDrawerOpen(false)}
+      />
+
+      <EntityDeleteModal
+        open={deleteModalOpen}
+        entityType="check"
+        entityId={check.id}
+        title="Delete Check"
+        description={`Delete Check "${check.name}" and all of its recorded Check Results and Health history?`}
+        confirmLabel="Delete Check"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onClose={() => setDeleteModalOpen(false)}
+        onConfirm={() => deleteMutation.mutate()}
+      />
+    </div>
+  );
+}

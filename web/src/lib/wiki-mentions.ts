@@ -16,6 +16,7 @@ const MENTION_TYPE_LABELS = {
   dns_record: "DNS Record",
   proxy_route: "Proxy Route",
   automation_target: "Target",
+  check: "Check",
   page: "Page",
 } as const;
 

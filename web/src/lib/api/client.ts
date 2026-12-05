@@ -1480,3 +1480,140 @@ export async function searchWikiPages(query: string, limit = 20): Promise<WikiSe
     results: data.results ?? [],
   };
 }
+
+export type Check = components["schemas"]["Check"];
+export type CheckCondition = components["schemas"]["Condition"];
+export type CheckConditionResult = components["schemas"]["ConditionResult"];
+export type CheckResult = components["schemas"]["CheckResult"];
+export type CheckStateTransition = components["schemas"]["CheckStateTransition"];
+export type CheckGap = components["schemas"]["CheckGap"];
+export type CheckListResponse = components["schemas"]["CheckListResult"];
+export type CheckResultListResponse = components["schemas"]["CheckResultListResult"];
+export type CheckHistoryResponse = components["schemas"]["CheckHistoryResult"];
+export type RunCheckResponse = components["schemas"]["RunCheckOutput"];
+export type CreateCheckPayload = components["schemas"]["CreateCheckBody"];
+export type UpdateCheckPayload = components["schemas"]["UpdateCheckBody"];
+
+export interface ListChecksParams {
+  search?: string;
+  type?: "" | "http" | "tcp";
+  health?: "" | "unknown" | "healthy" | "unhealthy";
+  sort_by?: "name" | "type" | "health" | "interval_seconds" | "last_run_at" | "updated_at";
+  sort_dir?: "asc" | "desc";
+  page?: number;
+  page_size?: number;
+}
+
+export async function listChecks(params: ListChecksParams = {}): Promise<CheckListResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks", {
+    params: { query: params },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load checks"));
+  }
+  return {
+    ...data,
+    items: data.items ?? [],
+  };
+}
+
+export async function getCheck(id: string): Promise<Check> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check"));
+  }
+  return {
+    ...data,
+    conditions: data.conditions ?? [],
+  };
+}
+
+export async function createCheck(payload: CreateCheckPayload): Promise<Check> {
+  const { data, error } = await apiClient.POST("/api/v1/checks", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create check"));
+  }
+  return {
+    ...data,
+    conditions: data.conditions ?? [],
+  };
+}
+
+export async function updateCheck(id: string, payload: UpdateCheckPayload): Promise<Check> {
+  const { data, error } = await apiClient.PATCH("/api/v1/checks/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update check"));
+  }
+  return {
+    ...data,
+    conditions: data.conditions ?? [],
+  };
+}
+
+export async function deleteCheck(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/checks/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete check"));
+  }
+}
+
+export async function runCheckNow(id: string): Promise<RunCheckResponse> {
+  const { data, error } = await apiClient.POST("/api/v1/checks/{id}/run", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to run check"));
+  }
+  return {
+    check: {
+      ...data.check,
+      conditions: data.check.conditions ?? [],
+    },
+    result: {
+      ...data.result,
+      condition_results: data.result.condition_results ?? [],
+    },
+  };
+}
+
+export async function listCheckResults(
+  id: string,
+  limit = 50,
+  offset = 0,
+): Promise<CheckResultListResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}/results", {
+    params: { path: { id }, query: { limit, offset } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check results"));
+  }
+  return {
+    ...data,
+    items: (data.items ?? []).map((item) => ({
+      ...item,
+      condition_results: item.condition_results ?? [],
+    })),
+  };
+}
+
+export async function getCheckHistory(id: string, limit = 50): Promise<CheckHistoryResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}/history", {
+    params: { path: { id }, query: { limit } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check history"));
+  }
+  return {
+    transitions: data.transitions ?? [],
+    gaps: data.gaps ?? [],
+  };
+}

@@ -17,11 +17,13 @@ type WikiTreeResponse struct {
 	Roots []wiki.PageTreeItem `json:"roots" doc:"Top-level Wiki Pages with recursively nested children"`
 }
 
-type wikiTagFilterInput struct {
+// WikiTagFilterInput parses repeated tag_id query parameters for Wiki listing endpoints.
+type WikiTagFilterInput struct {
 	TagIDs []string `query:"tag_id" doc:"Filter Wiki Pages by one or more shared tag IDs"`
 }
 
-func (i *wikiTagFilterInput) Resolve(ctx huma.Context) []error {
+// Resolve populates TagIDs from repeated tag_id query parameters.
+func (i *WikiTagFilterInput) Resolve(ctx huma.Context) []error {
 	u := ctx.URL()
 	if raw := u.Query()["tag_id"]; len(raw) > 0 {
 		i.TagIDs = raw
@@ -30,7 +32,7 @@ func (i *wikiTagFilterInput) Resolve(ctx huma.Context) []error {
 }
 
 type wikiTreeInput struct {
-	wikiTagFilterInput
+	WikiTagFilterInput
 }
 
 type wikiTreeOutput struct {
@@ -44,7 +46,7 @@ type RecentWikiPagesResponse struct {
 
 type recentWikiPagesInput struct {
 	Limit int `query:"limit" default:"10" minimum:"1" maximum:"50" doc:"Maximum number of recent pages to return"`
-	wikiTagFilterInput
+	WikiTagFilterInput
 }
 
 type recentWikiPagesOutput struct {

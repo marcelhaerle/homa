@@ -3,6 +3,7 @@ package inventory
 // EntityType identifies a first-class Entity tracked by Homa.
 type EntityType string
 
+// Known first-class Entity type keys.
 const (
 	EntityTypeNode             EntityType = "node"
 	EntityTypeSubnet           EntityType = "subnet"
@@ -12,6 +13,7 @@ const (
 	EntityTypeDNSRecord        EntityType = "dns_record"
 	EntityTypeProxyRoute       EntityType = "proxy_route"
 	EntityTypeAutomationTarget EntityType = "automation_target"
+	EntityTypeCheck            EntityType = "check"
 )
 
 // AllEntityTypes returns every Entity type known to the inventory.
@@ -27,5 +29,6 @@ func AllEntityTypes() []EntityType {
 		EntityTypeDNSRecord,
 		EntityTypeProxyRoute,
 		EntityTypeAutomationTarget,
+		EntityTypeCheck,
 	}
 }

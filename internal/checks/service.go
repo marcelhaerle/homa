@@ -1,0 +1,971 @@
+package checks
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"homa/internal/db"
+)
+
+const (
+	defaultListPageSize = 25
+	maxListPageSize     = 100
+	maxStartupJitter    = 15 * time.Second
+)
+
+// Options configures optional dependencies for the Check service and runner.
+type Options struct {
+	Clock      func() time.Time
+	HTTPClient *http.Client
+	Jitter     func(max time.Duration) time.Duration
+}
+
+// Service manages Check Entities, runs recurring HTTP/TCP probes, persists Check Results,
+// and maintains each Check's derived Health state machine.
+type Service struct {
+	repo       db.CheckRepository
+	results    db.CheckResultRepository
+	clock      func() time.Time
+	httpClient *http.Client
+	jitter     func(max time.Duration) time.Duration
+
+	mu         sync.Mutex
+	running    bool
+	baseCtx    context.Context
+	cancel     context.CancelFunc
+	loops      map[string]context.CancelFunc
+	checkLocks map[string]*sync.Mutex
+	wg         sync.WaitGroup
+}
+
+// NewService constructs a Check Service + in-process runner.
+func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts Options) *Service {
+	clock := opts.Clock
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
+	client := opts.HTTPClient
+	if client == nil {
+		client = &http.Client{}
+	}
+	jitter := opts.Jitter
+	if jitter == nil {
+		jitter = func(max time.Duration) time.Duration {
+			if max <= 0 {
+				return 0
+			}
+			return time.Duration(rand.Int64N(int64(max)))
+		}
+	}
+	return &Service{
+		repo:       repo,
+		results:    results,
+		clock:      clock,
+		httpClient: client,
+		jitter:     jitter,
+		loops:      make(map[string]context.CancelFunc),
+		checkLocks: make(map[string]*sync.Mutex),
+	}
+}
+
+// Start restores persisted Checks, records any Homa downtime gaps since each Check's last run,
+// and launches jittered per-Check interval loops without resetting Health state or counters.
+func (s *Service) Start(ctx context.Context) error {
+	if s.repo == nil {
+		return nil
+	}
+
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return nil
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	s.baseCtx = runCtx
+	s.cancel = cancel
+	s.running = true
+	s.mu.Unlock()
+
+	records, err := s.repo.ListAllChecks(runCtx)
+	if err != nil {
+		s.Stop()
+		return fmt.Errorf("load checks on startup: %w", err)
+	}
+
+	now := s.clock().UTC()
+	for _, rec := range records {
+		chk, err := mapCheckRecord(rec)
+		if err != nil {
+			slog.Warn("skipping malformed check on startup", "check_id", rec.ID, "error", err)
+			continue
+		}
+		if chk.Enabled {
+			if err := s.recordDowntimeGapIfNeeded(runCtx, chk, now); err != nil {
+				slog.Warn("failed to record downtime gap", "check_id", chk.ID, "error", err)
+			}
+			s.startLoop(chk)
+		}
+	}
+	return nil
+}
+
+// Stop halts all per-Check runner loops and waits for in-flight runs to finish.
+func (s *Service) Stop() {
+	s.mu.Lock()
+	if !s.running {
+		s.mu.Unlock()
+		return
+	}
+	cancel := s.cancel
+	s.running = false
+	s.cancel = nil
+	s.baseCtx = nil
+	for id, stopFn := range s.loops {
+		stopFn()
+		delete(s.loops, id)
+	}
+	s.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	s.wg.Wait()
+}
+
+func (s *Service) recordDowntimeGapIfNeeded(ctx context.Context, chk Check, now time.Time) error {
+	if chk.LastRunAt == nil {
+		return nil
+	}
+	interval := time.Duration(chk.IntervalSeconds) * time.Second
+	gapStart := chk.LastRunAt.UTC()
+
+	// Avoid duplicating a gap if Homa restarted multiple times without a run in between.
+	existingGaps, err := s.repo.ListCheckGaps(ctx, chk.ID, 1)
+	if err == nil && len(existingGaps) > 0 {
+		latestEnd := existingGaps[0].EndedAt.UTC()
+		if latestEnd.After(gapStart) {
+			gapStart = latestEnd
+		}
+	}
+
+	if now.Sub(gapStart) <= 2*interval {
+		return nil
+	}
+
+	return s.repo.InsertCheckGap(ctx, db.CheckGapRecord{
+		ID:        uuid.NewString(),
+		CheckID:   chk.ID,
+		StartedAt: gapStart,
+		EndedAt:   now,
+		Reason:    GapReasonHomaDowntime,
+	})
+}
+
+func (s *Service) startLoop(chk Check) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.running || s.baseCtx == nil {
+		return
+	}
+	if prev, ok := s.loops[chk.ID]; ok {
+		prev()
+		delete(s.loops, chk.ID)
+	}
+	if !chk.Enabled {
+		return
+	}
+
+	loopCtx, cancel := context.WithCancel(s.baseCtx)
+	s.loops[chk.ID] = cancel
+
+	interval := time.Duration(chk.IntervalSeconds) * time.Second
+	maxJitter := interval
+	if maxJitter > maxStartupJitter {
+		maxJitter = maxStartupJitter
+	}
+	initialDelay := s.jitter(maxJitter)
+	checkID := chk.ID
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.runLoop(loopCtx, checkID, interval, initialDelay)
+	}()
+}
+
+func (s *Service) stopLoop(checkID string) {
+	s.mu.Lock()
+	if stopFn, ok := s.loops[checkID]; ok {
+		stopFn()
+		delete(s.loops, checkID)
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) runLoop(ctx context.Context, checkID string, interval, initialDelay time.Duration) {
+	if initialDelay > 0 {
+		timer := time.NewTimer(initialDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := s.executeCheck(ctx, checkID, true); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrNotFound) {
+				slog.Warn("scheduled check run failed", "check_id", checkID, "error", err)
+			}
+		}
+	}
+}
+
+func (s *Service) getCheckLock(checkID string) *sync.Mutex {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lock, ok := s.checkLocks[checkID]
+	if !ok {
+		lock = &sync.Mutex{}
+		s.checkLocks[checkID] = lock
+	}
+	return lock
+}
+
+// CreateCheck validates and persists a new Check Entity and starts its runner loop if enabled.
+func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Check, error) {
+	name, err := validateName(input.Name)
+	if err != nil {
+		return Check{}, err
+	}
+	checkType, err := validateCheckType(input.Type)
+	if err != nil {
+		return Check{}, err
+	}
+	target, err := validateTarget(checkType, input.Target)
+	if err != nil {
+		return Check{}, err
+	}
+	httpMethod, err := validateHTTPMethod(checkType, input.HTTPMethod)
+	if err != nil {
+		return Check{}, err
+	}
+
+	interval := input.IntervalSeconds
+	if interval == 0 {
+		interval = DefaultIntervalSeconds
+	}
+	timeout := input.TimeoutSeconds
+	if timeout == 0 {
+		timeout = DefaultTimeoutSeconds
+		if timeout > interval {
+			timeout = interval
+		}
+	}
+	interval, timeout, err = validateIntervalAndTimeout(interval, timeout)
+	if err != nil {
+		return Check{}, err
+	}
+
+	failureThreshold := input.FailureThreshold
+	if failureThreshold == 0 {
+		failureThreshold = DefaultFailureThreshold
+	}
+	successThreshold := input.SuccessThreshold
+	if successThreshold == 0 {
+		successThreshold = DefaultSuccessThreshold
+	}
+	failureThreshold, successThreshold, err = validateThresholds(failureThreshold, successThreshold)
+	if err != nil {
+		return Check{}, err
+	}
+
+	conds := input.Conditions
+	if len(conds) == 0 {
+		conds = DefaultConditions(checkType)
+	}
+	conds, err = validateConditions(checkType, conds)
+	if err != nil {
+		return Check{}, err
+	}
+
+	enabled := true
+	if input.Enabled != nil {
+		enabled = *input.Enabled
+	}
+
+	condsJSON, err := json.Marshal(conds)
+	if err != nil {
+		return Check{}, fmt.Errorf("encode conditions: %w", err)
+	}
+
+	now := s.clock().UTC()
+	rec, err := s.repo.CreateCheck(ctx, db.CheckRecord{
+		ID:               uuid.NewString(),
+		Name:             name,
+		Type:             string(checkType),
+		Target:           target,
+		HTTPMethod:       httpMethod,
+		IntervalSeconds:  interval,
+		TimeoutSeconds:   timeout,
+		ConditionsJSON:   string(condsJSON),
+		FailureThreshold: failureThreshold,
+		SuccessThreshold: successThreshold,
+		Enabled:          enabled,
+		Notes:            strings.TrimSpace(input.Notes),
+		Health:           string(HealthUnknown),
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	})
+	if err != nil {
+		return Check{}, err
+	}
+
+	chk, err := mapCheckRecord(rec)
+	if err != nil {
+		return Check{}, err
+	}
+	if chk.Enabled {
+		s.startLoop(chk)
+	}
+	return chk, nil
+}
+
+// GetCheck returns a single Check Entity by ID.
+func (s *Service) GetCheck(ctx context.Context, id string) (Check, error) {
+	rec, err := s.repo.GetCheckByID(ctx, strings.TrimSpace(id))
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return Check{}, ErrNotFound
+		}
+		return Check{}, err
+	}
+	return mapCheckRecord(rec)
+}
+
+// ListChecks returns a filtered, sorted, paginated list of Checks.
+func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckListResult, error) {
+	records, err := s.repo.ListAllChecks(ctx)
+	if err != nil {
+		return CheckListResult{}, err
+	}
+
+	search := strings.ToLower(strings.TrimSpace(input.Search))
+	filterType := strings.ToLower(strings.TrimSpace(input.Type))
+	filterHealth := strings.ToLower(strings.TrimSpace(input.Health))
+
+	filtered := make([]Check, 0, len(records))
+	for _, rec := range records {
+		chk, err := mapCheckRecord(rec)
+		if err != nil {
+			return CheckListResult{}, err
+		}
+		if filterType != "" && string(chk.Type) != filterType {
+			continue
+		}
+		if filterHealth != "" && string(chk.Health) != filterHealth {
+			continue
+		}
+		if search != "" {
+			if !strings.Contains(strings.ToLower(chk.Name), search) &&
+				!strings.Contains(strings.ToLower(chk.Target), search) &&
+				!strings.Contains(strings.ToLower(chk.Notes), search) {
+				continue
+			}
+		}
+		filtered = append(filtered, chk)
+	}
+
+	sortChecks(filtered, input.SortBy, input.SortDir)
+
+	page := input.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := input.PageSize
+	if pageSize < 1 {
+		pageSize = defaultListPageSize
+	}
+	if pageSize > maxListPageSize {
+		pageSize = maxListPageSize
+	}
+
+	total := len(filtered)
+	start := (page - 1) * pageSize
+	if start >= total {
+		return CheckListResult{
+			Items:    []Check{},
+			Total:    total,
+			Page:     page,
+			PageSize: pageSize,
+		}, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return CheckListResult{
+		Items:    filtered[start:end],
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
+}
+
+// UpdateCheck validates and persists partial updates to a Check and reconciles its runner loop.
+func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckInput) (Check, error) {
+	existingRec, err := s.repo.GetCheckByID(ctx, strings.TrimSpace(id))
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return Check{}, ErrNotFound
+		}
+		return Check{}, err
+	}
+	existing, err := mapCheckRecord(existingRec)
+	if err != nil {
+		return Check{}, err
+	}
+
+	name := existing.Name
+	if input.Name != nil {
+		name, err = validateName(*input.Name)
+		if err != nil {
+			return Check{}, err
+		}
+	}
+
+	checkType := existing.Type
+	typeChanged := false
+	if input.Type != nil {
+		checkType, err = validateCheckType(*input.Type)
+		if err != nil {
+			return Check{}, err
+		}
+		typeChanged = checkType != existing.Type
+	}
+
+	target := existing.Target
+	if input.Target != nil {
+		target = *input.Target
+	}
+	target, err = validateTarget(checkType, target)
+	if err != nil {
+		return Check{}, err
+	}
+
+	httpMethod := existing.HTTPMethod
+	if typeChanged && checkType != CheckTypeHTTP && input.HTTPMethod == nil {
+		httpMethod = ""
+	}
+	if input.HTTPMethod != nil {
+		httpMethod = *input.HTTPMethod
+	}
+	httpMethod, err = validateHTTPMethod(checkType, httpMethod)
+	if err != nil {
+		return Check{}, err
+	}
+
+	interval := existing.IntervalSeconds
+	if input.IntervalSeconds != nil {
+		interval = *input.IntervalSeconds
+	}
+	timeout := existing.TimeoutSeconds
+	if input.TimeoutSeconds != nil {
+		timeout = *input.TimeoutSeconds
+	}
+	interval, timeout, err = validateIntervalAndTimeout(interval, timeout)
+	if err != nil {
+		return Check{}, err
+	}
+
+	failureThreshold := existing.FailureThreshold
+	if input.FailureThreshold != nil {
+		failureThreshold = *input.FailureThreshold
+	}
+	successThreshold := existing.SuccessThreshold
+	if input.SuccessThreshold != nil {
+		successThreshold = *input.SuccessThreshold
+	}
+	failureThreshold, successThreshold, err = validateThresholds(failureThreshold, successThreshold)
+	if err != nil {
+		return Check{}, err
+	}
+
+	conds := existing.Conditions
+	if input.Conditions != nil {
+		conds = *input.Conditions
+	}
+	conds, err = validateConditions(checkType, conds)
+	if err != nil {
+		return Check{}, err
+	}
+
+	enabled := existing.Enabled
+	if input.Enabled != nil {
+		enabled = *input.Enabled
+	}
+
+	notes := existing.Notes
+	if input.Notes != nil {
+		notes = strings.TrimSpace(*input.Notes)
+	}
+
+	condsJSON, err := json.Marshal(conds)
+	if err != nil {
+		return Check{}, fmt.Errorf("encode conditions: %w", err)
+	}
+
+	updatedRec, err := s.repo.UpdateCheck(ctx, db.CheckRecord{
+		ID:               existing.ID,
+		Name:             name,
+		Type:             string(checkType),
+		Target:           target,
+		HTTPMethod:       httpMethod,
+		IntervalSeconds:  interval,
+		TimeoutSeconds:   timeout,
+		ConditionsJSON:   string(condsJSON),
+		FailureThreshold: failureThreshold,
+		SuccessThreshold: successThreshold,
+		Enabled:          enabled,
+		Notes:            notes,
+		UpdatedAt:        s.clock().UTC(),
+	})
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return Check{}, ErrNotFound
+		}
+		return Check{}, err
+	}
+
+	chk, err := mapCheckRecord(updatedRec)
+	if err != nil {
+		return Check{}, err
+	}
+	if chk.Enabled {
+		s.startLoop(chk)
+	} else {
+		s.stopLoop(chk.ID)
+	}
+	return chk, nil
+}
+
+// DeleteCheck stops the Check's runner loop and removes the Check Entity from persistence.
+func (s *Service) DeleteCheck(ctx context.Context, id string) error {
+	trimmed := strings.TrimSpace(id)
+	s.stopLoop(trimmed)
+	deleted, err := s.repo.DeleteCheck(ctx, trimmed)
+	if err != nil {
+		return err
+	}
+	if !deleted {
+		return ErrNotFound
+	}
+	s.mu.Lock()
+	delete(s.checkLocks, trimmed)
+	s.mu.Unlock()
+	return nil
+}
+
+// RunNow triggers an immediate execution of a Check, records its Check Result, and updates Health.
+func (s *Service) RunNow(ctx context.Context, id string) (RunCheckOutput, error) {
+	return s.executeCheck(ctx, strings.TrimSpace(id), false)
+}
+
+func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bool) (RunCheckOutput, error) {
+	lock := s.getCheckLock(id)
+	if skipIfInFlight {
+		if !lock.TryLock() {
+			return RunCheckOutput{}, nil
+		}
+	} else {
+		lock.Lock()
+	}
+	defer lock.Unlock()
+
+	rec, err := s.repo.GetCheckByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return RunCheckOutput{}, ErrNotFound
+		}
+		return RunCheckOutput{}, err
+	}
+	chk, err := mapCheckRecord(rec)
+	if err != nil {
+		return RunCheckOutput{}, err
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, time.Duration(chk.TimeoutSeconds)*time.Second)
+	defer cancel()
+
+	outcome := executeProbe(probeCtx, s.httpClient, chk)
+	passed, condResults := evaluateConditions(chk.Type, chk.Conditions, outcome)
+	checkedAt := s.clock().UTC()
+
+	condResultsJSON, err := json.Marshal(condResults)
+	if err != nil {
+		return RunCheckOutput{}, fmt.Errorf("encode condition results: %w", err)
+	}
+
+	resultRec := db.CheckResultRecord{
+		ID:                   uuid.NewString(),
+		CheckID:              chk.ID,
+		CheckedAt:            checkedAt,
+		Passed:               passed,
+		ResponseTimeMS:       outcome.ResponseTimeMS,
+		StatusCode:           outcome.StatusCode,
+		ErrorMessage:         outcome.ErrorMessage,
+		ConditionResultsJSON: string(condResultsJSON),
+	}
+	if err := s.results.InsertCheckResult(ctx, resultRec); err != nil {
+		return RunCheckOutput{}, err
+	}
+
+	nextHealth, nextFailures, nextSuccesses, transition := evaluateHealthTransition(chk, passed, checkedAt)
+	lastStateChangeAt := chk.LastStateChangeAt
+	if transition != nil {
+		ts := transition.OccurredAt
+		lastStateChangeAt = &ts
+	}
+
+	stateUpdate := db.CheckStateUpdate{
+		CheckID:              chk.ID,
+		Health:               string(nextHealth),
+		ConsecutiveFailures:  nextFailures,
+		ConsecutiveSuccesses: nextSuccesses,
+		LastRunAt:            checkedAt,
+		LastStateChangeAt:    lastStateChangeAt,
+		LastResponseTimeMS:   outcome.ResponseTimeMS,
+		LastPassed:           passed,
+		LastError:            outcome.ErrorMessage,
+	}
+	if err := s.repo.RecordCheckState(ctx, stateUpdate, transition); err != nil {
+		return RunCheckOutput{}, err
+	}
+
+	updatedRec, err := s.repo.GetCheckByID(ctx, chk.ID)
+	if err != nil {
+		return RunCheckOutput{}, err
+	}
+	updatedCheck, err := mapCheckRecord(updatedRec)
+	if err != nil {
+		return RunCheckOutput{}, err
+	}
+
+	return RunCheckOutput{
+		Check: updatedCheck,
+		Result: CheckResult{
+			ID:               resultRec.ID,
+			CheckID:          resultRec.CheckID,
+			CheckedAt:        resultRec.CheckedAt,
+			Passed:           resultRec.Passed,
+			ResponseTimeMS:   resultRec.ResponseTimeMS,
+			StatusCode:       resultRec.StatusCode,
+			ErrorMessage:     resultRec.ErrorMessage,
+			ConditionResults: condResults,
+		},
+	}, nil
+}
+
+func evaluateHealthTransition(chk Check, passed bool, now time.Time) (HealthState, int, int, *db.CheckStateTransitionRecord) {
+	current := chk.Health
+	if current == "" {
+		current = HealthUnknown
+	}
+	failures := chk.ConsecutiveFailures
+	successes := chk.ConsecutiveSuccesses
+
+	if passed {
+		failures = 0
+		successes++
+		if current == HealthUnknown {
+			return HealthHealthy, failures, successes, &db.CheckStateTransitionRecord{
+				ID:         uuid.NewString(),
+				CheckID:    chk.ID,
+				FromHealth: string(HealthUnknown),
+				ToHealth:   string(HealthHealthy),
+				OccurredAt: now,
+				Reason:     "First passing check result",
+			}
+		}
+		if current == HealthUnhealthy && successes >= chk.SuccessThreshold {
+			return HealthHealthy, failures, successes, &db.CheckStateTransitionRecord{
+				ID:         uuid.NewString(),
+				CheckID:    chk.ID,
+				FromHealth: string(HealthUnhealthy),
+				ToHealth:   string(HealthHealthy),
+				OccurredAt: now,
+				Reason:     fmt.Sprintf("Passed %d consecutive runs", successes),
+			}
+		}
+		return current, failures, successes, nil
+	}
+
+	successes = 0
+	failures++
+	if (current == HealthHealthy || current == HealthUnknown) && failures >= chk.FailureThreshold {
+		return HealthUnhealthy, failures, successes, &db.CheckStateTransitionRecord{
+			ID:         uuid.NewString(),
+			CheckID:    chk.ID,
+			FromHealth: string(current),
+			ToHealth:   string(HealthUnhealthy),
+			OccurredAt: now,
+			Reason:     fmt.Sprintf("Failed %d consecutive runs", failures),
+		}
+	}
+	return current, failures, successes, nil
+}
+
+// ListResults returns recent Check Results for a Check, newest first.
+func (s *Service) ListResults(ctx context.Context, checkID string, limit, offset int) (CheckResultListResult, error) {
+	trimmed := strings.TrimSpace(checkID)
+	if _, err := s.repo.GetCheckByID(ctx, trimmed); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return CheckResultListResult{}, ErrNotFound
+		}
+		return CheckResultListResult{}, err
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	records, total, err := s.results.ListCheckResults(ctx, trimmed, limit, offset)
+	if err != nil {
+		return CheckResultListResult{}, err
+	}
+	items := make([]CheckResult, 0, len(records))
+	for _, rec := range records {
+		var condResults []ConditionResult
+		if rec.ConditionResultsJSON != "" {
+			if err := json.Unmarshal([]byte(rec.ConditionResultsJSON), &condResults); err != nil {
+				return CheckResultListResult{}, fmt.Errorf("decode condition results: %w", err)
+			}
+		}
+		if condResults == nil {
+			condResults = []ConditionResult{}
+		}
+		items = append(items, CheckResult{
+			ID:               rec.ID,
+			CheckID:          rec.CheckID,
+			CheckedAt:        rec.CheckedAt,
+			Passed:           rec.Passed,
+			ResponseTimeMS:   rec.ResponseTimeMS,
+			StatusCode:       rec.StatusCode,
+			ErrorMessage:     rec.ErrorMessage,
+			ConditionResults: condResults,
+		})
+	}
+	return CheckResultListResult{
+		Items:  items,
+		Total:  total,
+		Limit:  limit,
+		Offset: offset,
+	}, nil
+}
+
+// GetHistory returns persisted Health state transitions and no-data gaps for a Check.
+func (s *Service) GetHistory(ctx context.Context, checkID string, limit int) (CheckHistoryResult, error) {
+	trimmed := strings.TrimSpace(checkID)
+	if _, err := s.repo.GetCheckByID(ctx, trimmed); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return CheckHistoryResult{}, ErrNotFound
+		}
+		return CheckHistoryResult{}, err
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	transRecs, err := s.repo.ListCheckStateTransitions(ctx, trimmed, limit)
+	if err != nil {
+		return CheckHistoryResult{}, err
+	}
+	transitions := make([]CheckStateTransition, 0, len(transRecs))
+	for _, r := range transRecs {
+		transitions = append(transitions, CheckStateTransition{
+			ID:         r.ID,
+			CheckID:    r.CheckID,
+			FromHealth: HealthState(r.FromHealth),
+			ToHealth:   HealthState(r.ToHealth),
+			OccurredAt: r.OccurredAt,
+			Reason:     r.Reason,
+		})
+	}
+
+	gapRecs, err := s.repo.ListCheckGaps(ctx, trimmed, limit)
+	if err != nil {
+		return CheckHistoryResult{}, err
+	}
+	gaps := make([]CheckGap, 0, len(gapRecs))
+	for _, g := range gapRecs {
+		gaps = append(gaps, CheckGap{
+			ID:        g.ID,
+			CheckID:   g.CheckID,
+			StartedAt: g.StartedAt,
+			EndedAt:   g.EndedAt,
+			Reason:    g.Reason,
+		})
+	}
+
+	return CheckHistoryResult{
+		Transitions: transitions,
+		Gaps:        gaps,
+	}, nil
+}
+
+// SearchChecks returns matching Checks for global cross-entity search.
+func (s *Service) SearchChecks(ctx context.Context, query string, limit int) ([]SearchCheckHit, error) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return []SearchCheckHit{}, nil
+	}
+	if limit <= 0 {
+		limit = 5
+	}
+	records, err := s.repo.ListAllChecks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]SearchCheckHit, 0, limit)
+	for _, rec := range records {
+		if !strings.Contains(strings.ToLower(rec.Name), q) &&
+			!strings.Contains(strings.ToLower(rec.Target), q) &&
+			!strings.Contains(strings.ToLower(rec.Type), q) &&
+			!strings.Contains(strings.ToLower(rec.Notes), q) {
+			continue
+		}
+		hits = append(hits, SearchCheckHit{
+			ID:     rec.ID,
+			Name:   rec.Name,
+			Type:   CheckType(rec.Type),
+			Target: rec.Target,
+			Health: HealthState(rec.Health),
+		})
+		if len(hits) >= limit {
+			break
+		}
+	}
+	return hits, nil
+}
+
+func mapCheckRecord(rec db.CheckRecord) (Check, error) {
+	var conds []Condition
+	if rec.ConditionsJSON != "" {
+		if err := json.Unmarshal([]byte(rec.ConditionsJSON), &conds); err != nil {
+			return Check{}, fmt.Errorf("decode check conditions: %w", err)
+		}
+	}
+	if conds == nil {
+		conds = []Condition{}
+	}
+	health := HealthState(rec.Health)
+	if health == "" {
+		health = HealthUnknown
+	}
+	return Check{
+		ID:                   rec.ID,
+		Name:                 rec.Name,
+		Type:                 CheckType(rec.Type),
+		Target:               rec.Target,
+		HTTPMethod:           rec.HTTPMethod,
+		IntervalSeconds:      rec.IntervalSeconds,
+		TimeoutSeconds:       rec.TimeoutSeconds,
+		Conditions:           conds,
+		FailureThreshold:     rec.FailureThreshold,
+		SuccessThreshold:     rec.SuccessThreshold,
+		Enabled:              rec.Enabled,
+		Notes:                rec.Notes,
+		Health:               health,
+		ConsecutiveFailures:  rec.ConsecutiveFailures,
+		ConsecutiveSuccesses: rec.ConsecutiveSuccesses,
+		LastRunAt:            rec.LastRunAt,
+		LastStateChangeAt:    rec.LastStateChangeAt,
+		LastResponseTimeMS:   rec.LastResponseTimeMS,
+		LastPassed:           rec.LastPassed,
+		LastError:            rec.LastError,
+		CreatedAt:            rec.CreatedAt,
+		UpdatedAt:            rec.UpdatedAt,
+	}, nil
+}
+
+func sortChecks(items []Check, sortBy, sortDir string) {
+	desc := strings.EqualFold(strings.TrimSpace(sortDir), "desc")
+	field := strings.ToLower(strings.TrimSpace(sortBy))
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		var cmp int
+		switch field {
+		case "type":
+			cmp = strings.Compare(string(a.Type), string(b.Type))
+		case "health":
+			cmp = healthRank(a.Health) - healthRank(b.Health)
+		case "interval_seconds":
+			cmp = a.IntervalSeconds - b.IntervalSeconds
+		case "last_run_at":
+			cmp = compareTimePtr(a.LastRunAt, b.LastRunAt)
+		case "updated_at":
+			cmp = a.UpdatedAt.Compare(b.UpdatedAt)
+		default:
+			cmp = strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		}
+		if cmp == 0 {
+			cmp = strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		}
+		if desc {
+			return cmp > 0
+		}
+		return cmp < 0
+	})
+}
+
+func healthRank(h HealthState) int {
+	switch h {
+	case HealthUnhealthy:
+		return 0
+	case HealthUnknown:
+		return 1
+	case HealthHealthy:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func compareTimePtr(a, b *time.Time) int {
+	if a == nil && b == nil {
+		return 0
+	}
+	if a == nil {
+		return -1
+	}
+	if b == nil {
+		return 1
+	}
+	return a.Compare(*b)
+}

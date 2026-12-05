@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BookText,
   Globe,
+  HeartPulse,
   Inbox,
   LayoutDashboard,
   Network,
@@ -70,6 +71,17 @@ export const navGroups: NavGroup[] = [
         to: "/proxy-routes",
         description: "Reverse proxy hostnames and upstreams deployed to Caddy.",
         icon: ArrowLeftRight,
+      },
+    ],
+  },
+  {
+    heading: "Monitoring",
+    items: [
+      {
+        label: "Checks",
+        to: "/checks",
+        description: "Recurring HTTP(S) and TCP probes with Health and state history.",
+        icon: HeartPulse,
       },
     ],
   },

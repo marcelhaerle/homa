@@ -1,0 +1,121 @@
+-- name: CreateCheck :one
+INSERT INTO checks (
+    id,
+    name,
+    type,
+    target,
+    http_method,
+    interval_seconds,
+    timeout_seconds,
+    conditions_json,
+    failure_threshold,
+    success_threshold,
+    enabled,
+    notes,
+    health,
+    consecutive_failures,
+    consecutive_successes,
+    created_at,
+    updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: GetCheckByID :one
+SELECT *
+FROM checks
+WHERE id = ?;
+
+-- name: ListAllChecks :many
+SELECT *
+FROM checks
+ORDER BY LOWER(name) ASC, id ASC;
+
+-- name: UpdateCheck :one
+UPDATE checks
+SET name = ?,
+    type = ?,
+    target = ?,
+    http_method = ?,
+    interval_seconds = ?,
+    timeout_seconds = ?,
+    conditions_json = ?,
+    failure_threshold = ?,
+    success_threshold = ?,
+    enabled = ?,
+    notes = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING *;
+
+-- name: UpdateCheckState :exec
+UPDATE checks
+SET health = ?,
+    consecutive_failures = ?,
+    consecutive_successes = ?,
+    last_run_at = ?,
+    last_state_change_at = ?,
+    last_response_time_ms = ?,
+    last_passed = ?,
+    last_error = ?
+WHERE id = ?;
+
+-- name: DeleteCheck :execrows
+DELETE FROM checks
+WHERE id = ?;
+
+-- name: InsertCheckResult :exec
+INSERT INTO check_results (
+    id,
+    check_id,
+    checked_at,
+    passed,
+    response_time_ms,
+    status_code,
+    error_message,
+    condition_results_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListCheckResultsByCheckID :many
+SELECT *
+FROM check_results
+WHERE check_id = ?
+ORDER BY checked_at DESC, id DESC
+LIMIT ? OFFSET ?;
+
+-- name: CountCheckResultsByCheckID :one
+SELECT COUNT(*)
+FROM check_results
+WHERE check_id = ?;
+
+-- name: InsertCheckStateTransition :exec
+INSERT INTO check_state_transitions (
+    id,
+    check_id,
+    from_health,
+    to_health,
+    occurred_at,
+    reason
+) VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: ListCheckStateTransitionsByCheckID :many
+SELECT *
+FROM check_state_transitions
+WHERE check_id = ?
+ORDER BY occurred_at DESC, id DESC
+LIMIT ?;
+
+-- name: InsertCheckGap :exec
+INSERT INTO check_gaps (
+    id,
+    check_id,
+    started_at,
+    ended_at,
+    reason
+) VALUES (?, ?, ?, ?, ?);
+
+-- name: ListCheckGapsByCheckID :many
+SELECT *
+FROM check_gaps
+WHERE check_id = ?
+ORDER BY ended_at DESC, id DESC
+LIMIT ?;

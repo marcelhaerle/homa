@@ -1,0 +1,480 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"homa/internal/db/sqlc"
+)
+
+// CheckRecord represents a persisted monitoring Check Entity and its current Health state.
+type CheckRecord struct {
+	ID                   string
+	Name                 string
+	Type                 string
+	Target               string
+	HTTPMethod           string
+	IntervalSeconds      int
+	TimeoutSeconds       int
+	ConditionsJSON       string
+	FailureThreshold     int
+	SuccessThreshold     int
+	Enabled              bool
+	Notes                string
+	Health               string
+	ConsecutiveFailures  int
+	ConsecutiveSuccesses int
+	LastRunAt            *time.Time
+	LastStateChangeAt    *time.Time
+	LastResponseTimeMS   *int64
+	LastPassed           *bool
+	LastError            string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+// CheckStateUpdate holds the persisted Health state and counters updated after a Check run.
+type CheckStateUpdate struct {
+	CheckID              string
+	Health               string
+	ConsecutiveFailures  int
+	ConsecutiveSuccesses int
+	LastRunAt            time.Time
+	LastStateChangeAt    *time.Time
+	LastResponseTimeMS   int64
+	LastPassed           bool
+	LastError            string
+}
+
+// CheckResultRecord represents the recorded outcome of one Check run.
+type CheckResultRecord struct {
+	ID                   string
+	CheckID              string
+	CheckedAt            time.Time
+	Passed               bool
+	ResponseTimeMS       int64
+	StatusCode           *int
+	ErrorMessage         string
+	ConditionResultsJSON string
+}
+
+// CheckStateTransitionRecord represents a persisted Health state change for a Check.
+type CheckStateTransitionRecord struct {
+	ID         string
+	CheckID    string
+	FromHealth string
+	ToHealth   string
+	OccurredAt time.Time
+	Reason     string
+}
+
+// CheckGapRecord represents a no-data period (such as Homa downtime) for a Check.
+type CheckGapRecord struct {
+	ID        string
+	CheckID   string
+	StartedAt time.Time
+	EndedAt   time.Time
+	Reason    string
+}
+
+// CheckRepository abstracts persistence for Check Entities, Health state, state transitions, and gaps.
+type CheckRepository interface {
+	CreateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
+	GetCheckByID(ctx context.Context, id string) (CheckRecord, error)
+	ListAllChecks(ctx context.Context) ([]CheckRecord, error)
+	UpdateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
+	DeleteCheck(ctx context.Context, id string) (bool, error)
+	RecordCheckState(ctx context.Context, state CheckStateUpdate, transition *CheckStateTransitionRecord) error
+	ListCheckStateTransitions(ctx context.Context, checkID string, limit int) ([]CheckStateTransitionRecord, error)
+	InsertCheckGap(ctx context.Context, gap CheckGapRecord) error
+	ListCheckGaps(ctx context.Context, checkID string, limit int) ([]CheckGapRecord, error)
+}
+
+// CheckResultRepository abstracts high-volume Check Result storage behind a small,
+// portable plain-SQL interface (ADR 0004).
+type CheckResultRepository interface {
+	InsertCheckResult(ctx context.Context, rec CheckResultRecord) error
+	ListCheckResults(ctx context.Context, checkID string, limit, offset int) ([]CheckResultRecord, int, error)
+}
+
+// SQLiteCheckRepository implements CheckRepository using plain portable SQL via sqlc.
+type SQLiteCheckRepository struct {
+	conn    *sql.DB
+	queries *sqlc.Queries
+}
+
+// NewSQLiteCheckRepository constructs a CheckRepository backed by the given SQL database.
+func NewSQLiteCheckRepository(conn *sql.DB) *SQLiteCheckRepository {
+	return &SQLiteCheckRepository{
+		conn:    conn,
+		queries: sqlc.New(conn),
+	}
+}
+
+// SQLCheckResultRepository implements CheckResultRepository using plain portable SQL.
+type SQLCheckResultRepository struct {
+	queries *sqlc.Queries
+}
+
+// NewSQLCheckResultRepository constructs a portable CheckResultRepository backed by the given SQL database.
+func NewSQLCheckResultRepository(conn *sql.DB) *SQLCheckResultRepository {
+	return &SQLCheckResultRepository{
+		queries: sqlc.New(conn),
+	}
+}
+
+// CreateCheck inserts a new Check Entity row.
+func (r *SQLiteCheckRepository) CreateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error) {
+	row, err := r.queries.CreateCheck(ctx, sqlc.CreateCheckParams{
+		ID:                   rec.ID,
+		Name:                 rec.Name,
+		Type:                 rec.Type,
+		Target:               rec.Target,
+		HttpMethod:           rec.HTTPMethod,
+		IntervalSeconds:      int64(rec.IntervalSeconds),
+		TimeoutSeconds:       int64(rec.TimeoutSeconds),
+		ConditionsJson:       rec.ConditionsJSON,
+		FailureThreshold:     int64(rec.FailureThreshold),
+		SuccessThreshold:     int64(rec.SuccessThreshold),
+		Enabled:              boolToInt64(rec.Enabled),
+		Notes:                rec.Notes,
+		Health:               rec.Health,
+		ConsecutiveFailures:  int64(rec.ConsecutiveFailures),
+		ConsecutiveSuccesses: int64(rec.ConsecutiveSuccesses),
+		CreatedAt:            rec.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:            rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		return CheckRecord{}, fmt.Errorf("create check: %w", err)
+	}
+	return mapCheckRow(row)
+}
+
+// GetCheckByID fetches a single Check by ID.
+func (r *SQLiteCheckRepository) GetCheckByID(ctx context.Context, id string) (CheckRecord, error) {
+	row, err := r.queries.GetCheckByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return CheckRecord{}, ErrNotFound
+		}
+		return CheckRecord{}, fmt.Errorf("get check by id: %w", err)
+	}
+	return mapCheckRow(row)
+}
+
+// ListAllChecks returns all Checks ordered by name.
+func (r *SQLiteCheckRepository) ListAllChecks(ctx context.Context) ([]CheckRecord, error) {
+	rows, err := r.queries.ListAllChecks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list all checks: %w", err)
+	}
+	out := make([]CheckRecord, 0, len(rows))
+	for _, row := range rows {
+		rec, err := mapCheckRow(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
+// UpdateCheck updates a Check's configuration and metadata.
+func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error) {
+	row, err := r.queries.UpdateCheck(ctx, sqlc.UpdateCheckParams{
+		Name:             rec.Name,
+		Type:             rec.Type,
+		Target:           rec.Target,
+		HttpMethod:       rec.HTTPMethod,
+		IntervalSeconds:  int64(rec.IntervalSeconds),
+		TimeoutSeconds:   int64(rec.TimeoutSeconds),
+		ConditionsJson:   rec.ConditionsJSON,
+		FailureThreshold: int64(rec.FailureThreshold),
+		SuccessThreshold: int64(rec.SuccessThreshold),
+		Enabled:          boolToInt64(rec.Enabled),
+		Notes:            rec.Notes,
+		UpdatedAt:        rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID:               rec.ID,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return CheckRecord{}, ErrNotFound
+		}
+		return CheckRecord{}, fmt.Errorf("update check: %w", err)
+	}
+	return mapCheckRow(row)
+}
+
+// DeleteCheck removes a Check and its cascaded results, transitions, and gaps.
+func (r *SQLiteCheckRepository) DeleteCheck(ctx context.Context, id string) (bool, error) {
+	rowsAffected, err := r.queries.DeleteCheck(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("delete check: %w", err)
+	}
+	return rowsAffected > 0, nil
+}
+
+// RecordCheckState atomically updates the Check's persisted Health state/counters and optionally inserts a transition.
+func (r *SQLiteCheckRepository) RecordCheckState(ctx context.Context, state CheckStateUpdate, transition *CheckStateTransitionRecord) error {
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin record check state tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	var lastStateChange sql.NullString
+	if state.LastStateChangeAt != nil {
+		lastStateChange = sql.NullString{
+			String: state.LastStateChangeAt.UTC().Format(time.RFC3339Nano),
+			Valid:  true,
+		}
+	}
+
+	if err := qtx.UpdateCheckState(ctx, sqlc.UpdateCheckStateParams{
+		Health:               state.Health,
+		ConsecutiveFailures:  int64(state.ConsecutiveFailures),
+		ConsecutiveSuccesses: int64(state.ConsecutiveSuccesses),
+		LastRunAt: sql.NullString{
+			String: state.LastRunAt.UTC().Format(time.RFC3339Nano),
+			Valid:  true,
+		},
+		LastStateChangeAt: lastStateChange,
+		LastResponseTimeMs: sql.NullInt64{
+			Int64: state.LastResponseTimeMS,
+			Valid: true,
+		},
+		LastPassed: sql.NullInt64{
+			Int64: boolToInt64(state.LastPassed),
+			Valid: true,
+		},
+		LastError: state.LastError,
+		ID:        state.CheckID,
+	}); err != nil {
+		return fmt.Errorf("update check state: %w", err)
+	}
+
+	if transition != nil {
+		if err := qtx.InsertCheckStateTransition(ctx, sqlc.InsertCheckStateTransitionParams{
+			ID:         transition.ID,
+			CheckID:    transition.CheckID,
+			FromHealth: transition.FromHealth,
+			ToHealth:   transition.ToHealth,
+			OccurredAt: transition.OccurredAt.UTC().Format(time.RFC3339Nano),
+			Reason:     transition.Reason,
+		}); err != nil {
+			return fmt.Errorf("insert check state transition: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit record check state tx: %w", err)
+	}
+	return nil
+}
+
+// ListCheckStateTransitions lists persisted Health state transitions for a Check, newest first.
+func (r *SQLiteCheckRepository) ListCheckStateTransitions(ctx context.Context, checkID string, limit int) ([]CheckStateTransitionRecord, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.queries.ListCheckStateTransitionsByCheckID(ctx, sqlc.ListCheckStateTransitionsByCheckIDParams{
+		CheckID: checkID,
+		Limit:   int64(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list check state transitions: %w", err)
+	}
+	out := make([]CheckStateTransitionRecord, 0, len(rows))
+	for _, row := range rows {
+		ts, err := time.Parse(time.RFC3339Nano, row.OccurredAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse transition occurred_at: %w", err)
+		}
+		out = append(out, CheckStateTransitionRecord{
+			ID:         row.ID,
+			CheckID:    row.CheckID,
+			FromHealth: row.FromHealth,
+			ToHealth:   row.ToHealth,
+			OccurredAt: ts,
+			Reason:     row.Reason,
+		})
+	}
+	return out, nil
+}
+
+// InsertCheckGap records a no-data gap for a Check.
+func (r *SQLiteCheckRepository) InsertCheckGap(ctx context.Context, gap CheckGapRecord) error {
+	if err := r.queries.InsertCheckGap(ctx, sqlc.InsertCheckGapParams{
+		ID:        gap.ID,
+		CheckID:   gap.CheckID,
+		StartedAt: gap.StartedAt.UTC().Format(time.RFC3339Nano),
+		EndedAt:   gap.EndedAt.UTC().Format(time.RFC3339Nano),
+		Reason:    gap.Reason,
+	}); err != nil {
+		return fmt.Errorf("insert check gap: %w", err)
+	}
+	return nil
+}
+
+// ListCheckGaps lists persisted no-data gaps for a Check, newest first.
+func (r *SQLiteCheckRepository) ListCheckGaps(ctx context.Context, checkID string, limit int) ([]CheckGapRecord, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.queries.ListCheckGapsByCheckID(ctx, sqlc.ListCheckGapsByCheckIDParams{
+		CheckID: checkID,
+		Limit:   int64(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list check gaps: %w", err)
+	}
+	out := make([]CheckGapRecord, 0, len(rows))
+	for _, row := range rows {
+		startedAt, err := time.Parse(time.RFC3339Nano, row.StartedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse gap started_at: %w", err)
+		}
+		endedAt, err := time.Parse(time.RFC3339Nano, row.EndedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse gap ended_at: %w", err)
+		}
+		out = append(out, CheckGapRecord{
+			ID:        row.ID,
+			CheckID:   row.CheckID,
+			StartedAt: startedAt,
+			EndedAt:   endedAt,
+			Reason:    row.Reason,
+		})
+	}
+	return out, nil
+}
+
+// InsertCheckResult persists one Check Result row using plain portable SQL.
+func (r *SQLCheckResultRepository) InsertCheckResult(ctx context.Context, rec CheckResultRecord) error {
+	if err := r.queries.InsertCheckResult(ctx, sqlc.InsertCheckResultParams{
+		ID:                   rec.ID,
+		CheckID:              rec.CheckID,
+		CheckedAt:            rec.CheckedAt.UTC().Format(time.RFC3339Nano),
+		Passed:               boolToInt64(rec.Passed),
+		ResponseTimeMs:       rec.ResponseTimeMS,
+		StatusCode:           nullableIntPtr(rec.StatusCode),
+		ErrorMessage:         rec.ErrorMessage,
+		ConditionResultsJson: rec.ConditionResultsJSON,
+	}); err != nil {
+		return fmt.Errorf("insert check result: %w", err)
+	}
+	return nil
+}
+
+// ListCheckResults returns paginated Check Results for a Check, newest first, along with total count.
+func (r *SQLCheckResultRepository) ListCheckResults(ctx context.Context, checkID string, limit, offset int) ([]CheckResultRecord, int, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	total, err := r.queries.CountCheckResultsByCheckID(ctx, checkID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("count check results: %w", err)
+	}
+	rows, err := r.queries.ListCheckResultsByCheckID(ctx, sqlc.ListCheckResultsByCheckIDParams{
+		CheckID: checkID,
+		Limit:   int64(limit),
+		Offset:  int64(offset),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("list check results: %w", err)
+	}
+	out := make([]CheckResultRecord, 0, len(rows))
+	for _, row := range rows {
+		checkedAt, err := time.Parse(time.RFC3339Nano, row.CheckedAt)
+		if err != nil {
+			return nil, 0, fmt.Errorf("parse check result checked_at: %w", err)
+		}
+		var statusCode *int
+		if row.StatusCode.Valid {
+			v := int(row.StatusCode.Int64)
+			statusCode = &v
+		}
+		out = append(out, CheckResultRecord{
+			ID:                   row.ID,
+			CheckID:              row.CheckID,
+			CheckedAt:            checkedAt,
+			Passed:               row.Passed != 0,
+			ResponseTimeMS:       row.ResponseTimeMs,
+			StatusCode:           statusCode,
+			ErrorMessage:         row.ErrorMessage,
+			ConditionResultsJSON: row.ConditionResultsJson,
+		})
+	}
+	return out, int(total), nil
+}
+
+func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
+	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
+	if err != nil {
+		return CheckRecord{}, fmt.Errorf("parse check created_at: %w", err)
+	}
+	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
+	if err != nil {
+		return CheckRecord{}, fmt.Errorf("parse check updated_at: %w", err)
+	}
+	var lastRunAt *time.Time
+	if row.LastRunAt.Valid && row.LastRunAt.String != "" {
+		t, err := time.Parse(time.RFC3339Nano, row.LastRunAt.String)
+		if err != nil {
+			return CheckRecord{}, fmt.Errorf("parse check last_run_at: %w", err)
+		}
+		lastRunAt = &t
+	}
+	var lastStateChangeAt *time.Time
+	if row.LastStateChangeAt.Valid && row.LastStateChangeAt.String != "" {
+		t, err := time.Parse(time.RFC3339Nano, row.LastStateChangeAt.String)
+		if err != nil {
+			return CheckRecord{}, fmt.Errorf("parse check last_state_change_at: %w", err)
+		}
+		lastStateChangeAt = &t
+	}
+	var lastResponseTimeMS *int64
+	if row.LastResponseTimeMs.Valid {
+		v := row.LastResponseTimeMs.Int64
+		lastResponseTimeMS = &v
+	}
+	var lastPassed *bool
+	if row.LastPassed.Valid {
+		v := row.LastPassed.Int64 != 0
+		lastPassed = &v
+	}
+
+	return CheckRecord{
+		ID:                   row.ID,
+		Name:                 row.Name,
+		Type:                 row.Type,
+		Target:               row.Target,
+		HTTPMethod:           row.HttpMethod,
+		IntervalSeconds:      int(row.IntervalSeconds),
+		TimeoutSeconds:       int(row.TimeoutSeconds),
+		ConditionsJSON:       row.ConditionsJson,
+		FailureThreshold:     int(row.FailureThreshold),
+		SuccessThreshold:     int(row.SuccessThreshold),
+		Enabled:              row.Enabled != 0,
+		Notes:                row.Notes,
+		Health:               row.Health,
+		ConsecutiveFailures:  int(row.ConsecutiveFailures),
+		ConsecutiveSuccesses: int(row.ConsecutiveSuccesses),
+		LastRunAt:            lastRunAt,
+		LastStateChangeAt:    lastStateChangeAt,
+		LastResponseTimeMS:   lastResponseTimeMS,
+		LastPassed:           lastPassed,
+		LastError:            row.LastError,
+		CreatedAt:            createdAt,
+		UpdatedAt:            updatedAt,
+	}, nil
+}

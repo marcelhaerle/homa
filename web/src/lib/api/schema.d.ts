@@ -380,6 +380,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Checks
+         * @description Returns a filtered, sorted, paginated list of monitoring Checks with their current Health and last result summary.
+         */
+        get: operations["list-checks"];
+        put?: never;
+        /**
+         * Create Check
+         * @description Creates a new HTTP(S) or TCP monitoring Check Entity with typed Conditions and schedules it on the built-in runner.
+         */
+        post: operations["create-check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check detail
+         * @description Returns full configuration, Conditions, derived Health, consecutive counters, last result summary, and Notes for a Check.
+         */
+        get: operations["get-check"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Check
+         * @description Stops the Check's runner loop and deletes the Check and its recorded results and history.
+         */
+        delete: operations["delete-check"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Check
+         * @description Updates a Check's configuration, Conditions, thresholds, enabled flag, or Markdown Notes.
+         */
+        patch: operations["update-check"];
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check state history
+         * @description Returns persisted Health state transitions and no-data gaps (such as Homa downtime) for a Check.
+         */
+        get: operations["get-check-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Check Results
+         * @description Returns recent Check Results for a Check, newest first.
+         */
+        get: operations["list-check-results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Check now
+         * @description Executes the Check immediately without overlapping any in-flight run, records the Check Result, and updates Health.
+         */
+        post: operations["run-check-now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard/summary": {
         parameters: {
             query?: never;
@@ -1093,7 +1205,7 @@ export interface paths {
         };
         /**
          * Global cross-entity search
-         * @description Searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL, app type), Tags, and Wiki Pages, returning relevance-ranked grouped results.
+         * @description Searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL, app type), Checks, Tags, and Wiki Pages, returning relevance-ranked grouped results.
          */
         get: operations["global-search"];
         put?: never;
@@ -1699,6 +1811,235 @@ export interface components {
             /** @description Administrator password (minimum 8 characters) */
             password: string;
         };
+        Check: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Check.json
+             */
+            readonly $schema?: string;
+            /** @description Typed Conditions that must all pass (AND) */
+            conditions: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description Current consecutive failed runs
+             */
+            consecutive_failures: number;
+            /**
+             * Format: int64
+             * @description Current consecutive passing runs
+             */
+            consecutive_successes: number;
+            /**
+             * Format: date-time
+             * @description Creation timestamp
+             */
+            created_at: string;
+            /** @description Whether the runner executes this Check */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Consecutive failures required to flip Health to unhealthy
+             */
+            failure_threshold: number;
+            /** @description Derived Health state (unknown, healthy, unhealthy) */
+            health: string;
+            /** @description HTTP request method (for http Checks) */
+            http_method?: string;
+            /** @description Unique Check identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description Execution interval in seconds (minimum 10)
+             */
+            interval_seconds: number;
+            /** @description Error message from the most recent run, if any */
+            last_error?: string;
+            /** @description Whether the most recent run passed */
+            last_passed?: boolean;
+            /**
+             * Format: int64
+             * @description Response time in milliseconds of the most recent run
+             */
+            last_response_time_ms?: number;
+            /**
+             * Format: date-time
+             * @description Timestamp of the most recent Check run
+             */
+            last_run_at?: string;
+            /**
+             * Format: date-time
+             * @description Timestamp of the most recent Health transition
+             */
+            last_state_change_at?: string;
+            /** @description Human-readable Check name */
+            name: string;
+            /** @description Markdown documentation Notes */
+            notes?: string;
+            /**
+             * Format: int64
+             * @description Consecutive successes required to flip Health back to healthy
+             */
+            success_threshold: number;
+            /** @description Probe target (URL for http, host:port for tcp) */
+            target: string;
+            /**
+             * Format: int64
+             * @description Per-run timeout in seconds
+             */
+            timeout_seconds: number;
+            /** @description Check probe type (http or tcp) */
+            type: string;
+            /**
+             * Format: date-time
+             * @description Last modification timestamp
+             */
+            updated_at: string;
+        };
+        CheckGap: {
+            /** @description Parent Check identifier */
+            check_id: string;
+            /**
+             * Format: date-time
+             * @description End of the no-data gap
+             */
+            ended_at: string;
+            /** @description Unique gap identifier */
+            id: string;
+            /** @description Reason for the no-data gap (e.g. homa_downtime) */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Start of the no-data gap
+             */
+            started_at: string;
+        };
+        CheckHistoryResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckHistoryResult.json
+             */
+            readonly $schema?: string;
+            /** @description No-data gaps (such as Homa downtime), newest first */
+            gaps: components["schemas"]["CheckGap"][] | null;
+            /** @description Health state transitions, newest first */
+            transitions: components["schemas"]["CheckStateTransition"][] | null;
+        };
+        CheckListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Checks matching the query */
+            items: components["schemas"]["Check"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total matching Checks
+             */
+            total: number;
+        };
+        CheckResult: {
+            /** @description Parent Check identifier */
+            check_id: string;
+            /**
+             * Format: date-time
+             * @description Execution timestamp
+             */
+            checked_at: string;
+            /** @description Per-Condition evaluation results */
+            condition_results: components["schemas"]["ConditionResult"][] | null;
+            /** @description Transport or timeout error message, if any */
+            error_message?: string;
+            /** @description Unique Check Result identifier */
+            id: string;
+            /** @description Whether all Conditions passed */
+            passed: boolean;
+            /**
+             * Format: int64
+             * @description Probe response time in milliseconds
+             */
+            response_time_ms: number;
+            /**
+             * Format: int64
+             * @description HTTP status code, if applicable
+             */
+            status_code?: number;
+        };
+        CheckResultListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckResultListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Check Results, newest first */
+            items: components["schemas"]["CheckResult"][] | null;
+            /**
+             * Format: int64
+             * @description Requested page limit
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Requested offset
+             */
+            offset: number;
+            /**
+             * Format: int64
+             * @description Total recorded Check Results
+             */
+            total: number;
+        };
+        CheckStateTransition: {
+            /** @description Parent Check identifier */
+            check_id: string;
+            /** @description Previous Health state */
+            from_health: string;
+            /** @description Unique state transition identifier */
+            id: string;
+            /**
+             * Format: date-time
+             * @description Timestamp when the transition occurred
+             */
+            occurred_at: string;
+            /** @description Human-readable transition reason */
+            reason?: string;
+            /** @description New Health state */
+            to_health: string;
+        };
+        Condition: {
+            /** @description Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms) */
+            field: string;
+            /** @description Comparison operator (eq, ne, lt, lte, gt, gte, contains, not_contains) */
+            operator: string;
+            /** @description Expected value (e.g. 200, 2xx, 500, ok, true) */
+            value: string;
+        };
+        ConditionResult: {
+            /** @description Configured expected value */
+            expected: string;
+            /** @description Evaluated Condition field */
+            field: string;
+            /** @description Observed value from the probe */
+            observed: string;
+            /** @description Comparison operator */
+            operator: string;
+            /** @description Whether this Condition passed */
+            passed: boolean;
+        };
         ConfigFieldSchema: {
             /** @description Default value if omitted */
             default_value?: string;
@@ -1801,6 +2142,48 @@ export interface components {
             secrets?: {
                 [key: string]: string;
             };
+        };
+        CreateCheckBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateCheckBody.json
+             */
+            readonly $schema?: string;
+            /** @description Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether the runner executes this Check (defaults to true) */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description Consecutive failures required to flip Health to unhealthy (defaults to 3)
+             */
+            failure_threshold?: number;
+            /** @description HTTP request method (for http Checks; defaults to GET) */
+            http_method?: string;
+            /**
+             * Format: int64
+             * @description Execution interval in seconds (minimum 10, defaults to 60)
+             */
+            interval_seconds?: number;
+            /** @description Human-readable Check name */
+            name: string;
+            /** @description Markdown documentation Notes */
+            notes?: string;
+            /**
+             * Format: int64
+             * @description Consecutive successes required to flip Health back to healthy (defaults to 2)
+             */
+            success_threshold?: number;
+            /** @description Probe target (URL for http, host:port for tcp) */
+            target: string;
+            /**
+             * Format: int64
+             * @description Per-run timeout in seconds (defaults to 10)
+             */
+            timeout_seconds?: number;
+            /** @description Check probe type (http or tcp) */
+            type: string;
         };
         CreateDNSRecordBody: {
             /**
@@ -2609,6 +2992,8 @@ export interface components {
              * @example https://example.com/api/schemas/GlobalSearchResult.json
              */
             readonly $schema?: string;
+            /** @description Matching monitoring Checks (by name, target, type, or notes) */
+            checks?: components["schemas"]["SearchCheckHit"][] | null;
             /** @description Matching DNS records (by FQDN, record name, type, resolved value, service, or notes) */
             dns_records?: components["schemas"]["SearchDNSRecordHit"][] | null;
             /** @description Matching DNS zones (by zone name, target, notes, or tags) */
@@ -4166,6 +4551,18 @@ export interface components {
              */
             total_pages: number;
         };
+        RunCheckOutput: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RunCheckOutput.json
+             */
+            readonly $schema?: string;
+            /** @description Updated Check with latest Health and counters */
+            check: components["schemas"]["Check"];
+            /** @description Recorded Check Result from this run */
+            result: components["schemas"]["CheckResult"];
+        };
         ScanFinding: {
             /**
              * Format: date-time
@@ -4428,6 +4825,18 @@ export interface components {
             id: string;
             /** @description Inventory subnet name */
             name: string;
+        };
+        SearchCheckHit: {
+            /** @description Derived Health state (unknown, healthy, unhealthy) */
+            health: string;
+            /** @description Unique Check identifier */
+            id: string;
+            /** @description Check name */
+            name: string;
+            /** @description Probe target */
+            target: string;
+            /** @description Check probe type (http or tcp) */
+            type: string;
         };
         SearchDNSRecordHit: {
             /** @description Fully qualified domain name */
@@ -5000,6 +5409,48 @@ export interface components {
             secrets?: {
                 [key: string]: string;
             };
+        };
+        UpdateCheckBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateCheckBody.json
+             */
+            readonly $schema?: string;
+            /** @description Complete replacement list of Conditions */
+            conditions?: components["schemas"]["Condition"][];
+            /** @description Updated enabled flag */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description Updated consecutive failure threshold
+             */
+            failure_threshold?: number;
+            /** @description Updated HTTP request method */
+            http_method?: string;
+            /**
+             * Format: int64
+             * @description Updated execution interval in seconds (minimum 10)
+             */
+            interval_seconds?: number;
+            /** @description Updated Check name */
+            name?: string;
+            /** @description Updated Markdown documentation Notes */
+            notes?: string;
+            /**
+             * Format: int64
+             * @description Updated consecutive success threshold
+             */
+            success_threshold?: number;
+            /** @description Updated probe target */
+            target?: string;
+            /**
+             * Format: int64
+             * @description Updated per-run timeout in seconds
+             */
+            timeout_seconds?: number;
+            /** @description Updated Check probe type (http or tcp) */
+            type?: string;
         };
         UpdateDNSRecordBody: {
             /**
@@ -6318,6 +6769,285 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-checks": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring search by Check name, target, or notes */
+                search?: string;
+                /** @description Filter by Check type */
+                type?: "" | "http" | "tcp";
+                /** @description Filter by derived Health state */
+                health?: "" | "unknown" | "healthy" | "unhealthy";
+                /** @description Column to sort by */
+                sort_by?: "name" | "type" | "health" | "interval_seconds" | "last_run_at" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCheckBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Check"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Check"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCheckBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Check"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-check-history": {
+        parameters: {
+            query?: {
+                /** @description Maximum transitions and gaps to return */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckHistoryResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-check-results": {
+        parameters: {
+            query?: {
+                /** @description Maximum Check Results to return */
+                limit?: number;
+                /** @description Offset for pagination */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResultListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "run-check-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCheckOutput"];
                 };
             };
             /** @description Error */
@@ -8126,7 +8856,7 @@ export interface operations {
     "global-search": {
         parameters: {
             query?: {
-                /** @description Search query matching Nodes, Subnets, IP Allocations (IP/MAC), Services (name/port/URL/app type), Tags, and Wiki Pages */
+                /** @description Search query matching Nodes, Subnets, IP Allocations (IP/MAC), Services (name/port/URL/app type), Checks, Tags, and Wiki Pages */
                 q?: string;
                 /** @description Maximum results returned per entity group */
                 limit?: number;
@@ -9071,7 +9801,7 @@ export interface operations {
             query?: {
                 /** @description Maximum number of recent pages to return */
                 limit?: number;
-                /** @description Filter recently updated Pages by one or more shared tag IDs */
+                /** @description Filter Wiki Pages by one or more shared tag IDs */
                 tag_id?: string[] | null;
             };
             header?: never;
@@ -9137,7 +9867,7 @@ export interface operations {
     "get-wiki-tree": {
         parameters: {
             query?: {
-                /** @description Filter Wiki Page tree by one or more shared tag IDs (keeps ancestors of matching Pages visible) */
+                /** @description Filter Wiki Pages by one or more shared tag IDs */
                 tag_id?: string[] | null;
             };
             header?: never;

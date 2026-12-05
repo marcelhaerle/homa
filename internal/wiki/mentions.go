@@ -487,6 +487,12 @@ type AutomationTargetMentionStore interface {
 	ListAllTargets(ctx context.Context) ([]db.AutomationTargetRecord, error)
 }
 
+// CheckMentionStore is the narrow read interface required to register
+// monitoring Checks in the Wiki mentionable registry.
+type CheckMentionStore interface {
+	ListAllChecks(ctx context.Context) ([]db.CheckRecord, error)
+}
+
 // NewNodeMentionable builds the MentionableType registration for Inventory Nodes.
 func NewNodeMentionable(store NodeMentionStore) MentionableType {
 	return MentionableType{
