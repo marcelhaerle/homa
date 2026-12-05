@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { DNSRecordFormDrawer } from "@/components/dns/DNSRecordFormDrawer";
 import { LinkedDNSRecordsSection } from "@/components/dns/LinkedDNSRecordsSection";
 import { LinkedProxyRoutesSection } from "@/components/proxy/LinkedProxyRoutesSection";
@@ -456,6 +457,12 @@ export function ServiceDetailPage() {
           </p>
         )}
       </section>
+
+      <EntityChecksPauseSection
+        entityType="service"
+        entityId={service.id}
+        entityLabel={service.node_name ? `${service.node_name} / ${service.name}` : service.name}
+      />
 
       <EntityWikiSection
         entityType="service"

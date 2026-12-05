@@ -15,6 +15,7 @@ var (
 	ErrNotFound         = errors.New("check not found")
 	ErrInvalidInput     = errors.New("invalid check input")
 	ErrVaultUnavailable = errors.New("secrets vault unavailable")
+	ErrCheckPaused      = errors.New("check is paused")
 )
 
 const maskedSecretValue = "••••••••"
@@ -39,6 +40,7 @@ const (
 	HealthUnknown   HealthState = "unknown"
 	HealthHealthy   HealthState = "healthy"
 	HealthUnhealthy HealthState = "unhealthy"
+	HealthPaused    HealthState = "paused"
 )
 
 // Default and bounding values for Check configuration.
@@ -60,6 +62,19 @@ const (
 
 // GapReasonHomaDowntime marks a no-data gap caused by Homa not running.
 const GapReasonHomaDowntime = "homa_downtime"
+
+// GapReasonPaused marks a no-data gap caused by a Check being disabled or snoozed.
+const GapReasonPaused = "paused"
+
+// BulkPauseAction identifies the operation for bulk Entity Check pause controls.
+type BulkPauseAction string
+
+// Supported bulk Entity Check pause actions.
+const (
+	BulkActionPause  BulkPauseAction = "pause"
+	BulkActionSnooze BulkPauseAction = "snooze"
+	BulkActionResume BulkPauseAction = "resume"
+)
 
 // Condition is one typed criterion evaluated against a Check run.
 // All Conditions on a Check must pass (AND semantics).
@@ -132,8 +147,11 @@ type Check struct {
 	SuccessThreshold        int             `json:"success_threshold" doc:"Consecutive successes required to flip Health back to healthy"`
 	ReminderIntervalSeconds int             `json:"reminder_interval_seconds" doc:"Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
 	Enabled                 bool            `json:"enabled" doc:"Whether the runner executes this Check"`
+	SnoozeUntil             *time.Time      `json:"snooze_until,omitempty" doc:"Optional UTC timestamp until which this Check is snoozed (paused)"`
+	EntityType              string          `json:"entity_type,omitempty" doc:"Optional linked Entity type (node, service, dns_record, proxy_route, etc.)"`
+	EntityID                string          `json:"entity_id,omitempty" doc:"Optional linked Entity identifier"`
 	Notes                   string          `json:"notes,omitempty" doc:"Markdown documentation Notes"`
-	Health                  HealthState     `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy)"`
+	Health                  HealthState     `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy, paused)"`
 	ConsecutiveFailures     int             `json:"consecutive_failures" doc:"Current consecutive failed runs"`
 	ConsecutiveSuccesses    int             `json:"consecutive_successes" doc:"Current consecutive passing runs"`
 	LastRunAt               *time.Time      `json:"last_run_at,omitempty" doc:"Timestamp of the most recent Check run"`
@@ -216,6 +234,23 @@ type SearchCheckHit struct {
 	Health HealthState `json:"health" doc:"Derived Health state"`
 }
 
+// BulkEntityChecksPauseInput describes a bulk pause, snooze, or resume action for all Checks of an Entity.
+type BulkEntityChecksPauseInput struct {
+	EntityType  string
+	EntityID    string
+	Action      BulkPauseAction
+	SnoozeUntil *time.Time
+}
+
+// BulkEntityChecksPauseResult summarizes the Checks updated by a bulk Entity pause/snooze/resume action.
+type BulkEntityChecksPauseResult struct {
+	EntityType string          `json:"entity_type" doc:"Target Entity type"`
+	EntityID   string          `json:"entity_id" doc:"Target Entity identifier"`
+	Action     BulkPauseAction `json:"action" doc:"Bulk action applied (pause, snooze, or resume)"`
+	Affected   int             `json:"affected" doc:"Number of Checks updated"`
+	Items      []Check         `json:"items" doc:"Updated Checks belonging to this Entity"`
+}
+
 // CreateCheckInput contains fields for creating a new Check.
 type CreateCheckInput struct {
 	Name                    string
@@ -232,6 +267,9 @@ type CreateCheckInput struct {
 	SuccessThreshold        int
 	ReminderIntervalSeconds int
 	Enabled                 *bool
+	SnoozeUntil             *time.Time
+	EntityType              string
+	EntityID                string
 	Notes                   string
 }
 
@@ -251,18 +289,24 @@ type UpdateCheckInput struct {
 	SuccessThreshold        *int
 	ReminderIntervalSeconds *int
 	Enabled                 *bool
+	SnoozeUntil             *time.Time
+	ClearSnooze             bool
+	EntityType              *string
+	EntityID                *string
 	Notes                   *string
 }
 
 // ListChecksInput defines filtering, sorting, and pagination options for listing Checks.
 type ListChecksInput struct {
-	Search   string
-	Type     string
-	Health   string
-	SortBy   string
-	SortDir  string
-	Page     int
-	PageSize int
+	Search     string
+	Type       string
+	Health     string
+	EntityType string
+	EntityID   string
+	SortBy     string
+	SortDir    string
+	Page       int
+	PageSize   int
 }
 
 // DefaultConditions returns the sensible default Condition list for a CheckType.
@@ -653,4 +697,41 @@ func validateReminderInterval(seconds int) (int, error) {
 		return 0, fmt.Errorf("%w: reminder_interval_seconds must be 0 (off) or between %d and %d seconds", ErrInvalidInput, MinReminderIntervalSeconds, MaxReminderIntervalSeconds)
 	}
 	return seconds, nil
+}
+
+var allowedLinkedEntityTypes = map[string]struct{}{
+	"node":              {},
+	"subnet":            {},
+	"ip":                {},
+	"service":           {},
+	"dns_zone":          {},
+	"dns_record":        {},
+	"proxy_route":       {},
+	"automation_target": {},
+}
+
+func validateEntityLink(rawType, rawID string) (string, string, error) {
+	entityType := strings.ToLower(strings.TrimSpace(rawType))
+	entityID := strings.TrimSpace(rawID)
+	if entityType == "" && entityID == "" {
+		return "", "", nil
+	}
+	if entityType == "" || entityID == "" {
+		return "", "", fmt.Errorf("%w: entity_type and entity_id must both be provided or both be empty", ErrInvalidInput)
+	}
+	if _, ok := allowedLinkedEntityTypes[entityType]; !ok {
+		return "", "", fmt.Errorf("%w: unsupported entity_type %q", ErrInvalidInput, rawType)
+	}
+	return entityType, entityID, nil
+}
+
+func validateSnoozeUntil(snoozeUntil *time.Time, now time.Time) (*time.Time, error) {
+	if snoozeUntil == nil {
+		return nil, nil
+	}
+	ts := snoozeUntil.UTC()
+	if !ts.After(now.UTC()) {
+		return nil, fmt.Errorf("%w: snooze_until must be in the future", ErrInvalidInput)
+	}
+	return &ts, nil
 }

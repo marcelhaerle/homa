@@ -441,7 +441,7 @@ export interface paths {
         };
         /**
          * Get Check state history
-         * @description Returns persisted Health state transitions and no-data gaps (such as Homa downtime) for a Check.
+         * @description Returns persisted Health state transitions and no-data gaps (such as Homa downtime or paused periods) for a Check.
          */
         get: operations["get-check-history"];
         put?: never;
@@ -906,6 +906,26 @@ export interface paths {
          * @description Updates DNS zone name, default TTL, target assignment, tags, or Markdown notes.
          */
         patch: operations["update-dns-zone"];
+        trace?: never;
+    };
+    "/api/v1/entities/{entity_type}/{entity_id}/checks/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk pause, snooze, or resume Entity Checks
+         * @description Pauses, snoozes until a future time, or resumes all Checks linked to an Entity in a single action.
+         */
+        post: operations["bulk-pause-entity-checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/ip-allocations": {
@@ -1811,6 +1831,45 @@ export interface components {
             /** @description Administrator password (minimum 8 characters) */
             password: string;
         };
+        BulkEntityChecksPauseBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/BulkEntityChecksPauseBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description Bulk action to apply to all Checks of this Entity (pause, snooze, or resume)
+             * @enum {string}
+             */
+            action: "pause" | "snooze" | "resume";
+            /**
+             * Format: date-time
+             * @description Required when action is snooze; UTC timestamp until which Checks are snoozed
+             */
+            snooze_until?: string;
+        };
+        BulkEntityChecksPauseResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/BulkEntityChecksPauseResult.json
+             */
+            readonly $schema?: string;
+            /** @description Bulk action applied (pause, snooze, or resume) */
+            action: string;
+            /**
+             * Format: int64
+             * @description Number of Checks updated
+             */
+            affected: number;
+            /** @description Target Entity identifier */
+            entity_id: string;
+            /** @description Target Entity type */
+            entity_type: string;
+            /** @description Updated Checks belonging to this Entity */
+            items: components["schemas"]["Check"][] | null;
+        };
         Check: {
             /**
              * Format: uri
@@ -1841,12 +1900,16 @@ export interface components {
             dns_resolver?: string;
             /** @description Whether the runner executes this Check */
             enabled: boolean;
+            /** @description Optional linked Entity identifier */
+            entity_id?: string;
+            /** @description Optional linked Entity type (node, service, dns_record, proxy_route, etc.) */
+            entity_type?: string;
             /**
              * Format: int64
              * @description Consecutive failures required to flip Health to unhealthy
              */
             failure_threshold: number;
-            /** @description Derived Health state (unknown, healthy, unhealthy) */
+            /** @description Derived Health state (unknown, healthy, unhealthy, paused) */
             health: string;
             /** @description Masked HTTP credential metadata for http Checks (never exposes plaintext secrets) */
             http_auth?: components["schemas"]["HTTPAuthStatus"];
@@ -1892,6 +1955,11 @@ export interface components {
              * @description Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
              */
             reminder_interval_seconds: number;
+            /**
+             * Format: date-time
+             * @description Optional UTC timestamp until which this Check is snoozed (paused)
+             */
+            snooze_until?: string;
             /**
              * Format: int64
              * @description Consecutive successes required to flip Health back to healthy
@@ -2178,6 +2246,10 @@ export interface components {
             dns_resolver?: string;
             /** @description Whether the runner executes this Check (defaults to true) */
             enabled?: boolean;
+            /** @description Optional linked Entity ID */
+            entity_id?: string;
+            /** @description Optional linked Entity type */
+            entity_type?: string;
             /**
              * Format: int64
              * @description Consecutive failures required to flip Health to unhealthy (defaults to 3)
@@ -2201,6 +2273,11 @@ export interface components {
              * @description Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
              */
             reminder_interval_seconds?: number;
+            /**
+             * Format: date-time
+             * @description Optional UTC timestamp until which this Check is snoozed
+             */
+            snooze_until?: string;
             /**
              * Format: int64
              * @description Consecutive successes required to flip Health back to healthy (defaults to 2)
@@ -5490,6 +5567,8 @@ export interface components {
              * @example https://example.com/api/schemas/UpdateCheckBody.json
              */
             readonly $schema?: string;
+            /** @description Set true to clear an active snooze immediately */
+            clear_snooze?: boolean;
             /** @description Complete replacement list of Conditions */
             conditions?: components["schemas"]["Condition"][];
             /** @description Updated DNS record type (for dns Checks) */
@@ -5498,6 +5577,10 @@ export interface components {
             dns_resolver?: string;
             /** @description Updated enabled flag */
             enabled?: boolean;
+            /** @description Updated linked Entity ID */
+            entity_id?: string;
+            /** @description Updated linked Entity type */
+            entity_type?: string;
             /**
              * Format: int64
              * @description Updated consecutive failure threshold
@@ -5521,6 +5604,11 @@ export interface components {
              * @description Updated repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
              */
             reminder_interval_seconds?: number;
+            /**
+             * Format: date-time
+             * @description Set or extend snooze-until UTC timestamp (must be in the future)
+             */
+            snooze_until?: string;
             /**
              * Format: int64
              * @description Updated consecutive success threshold
@@ -6874,7 +6962,11 @@ export interface operations {
                 /** @description Filter by Check type */
                 type?: "" | "http" | "tcp" | "dns" | "icmp" | "tls";
                 /** @description Filter by derived Health state */
-                health?: "" | "unknown" | "healthy" | "unhealthy";
+                health?: "" | "unknown" | "healthy" | "unhealthy" | "paused";
+                /** @description Filter by linked Entity type */
+                entity_type?: string;
+                /** @description Filter by linked Entity ID */
+                entity_id?: string;
                 /** @description Column to sort by */
                 sort_by?: "name" | "type" | "health" | "interval_seconds" | "last_run_at" | "updated_at";
                 /** @description Sort direction */
@@ -8083,6 +8175,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DNSZone"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "bulk-pause-entity-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Linked Entity type (node, service, dns_record, proxy_route, etc.) */
+                entity_type: string;
+                /** @description Linked Entity identifier */
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEntityChecksPauseBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEntityChecksPauseResult"];
                 };
             };
             /** @description Error */

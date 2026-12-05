@@ -142,6 +142,10 @@ type Check struct {
 	DnsResolver             string         `json:"dns_resolver"`
 	ReminderIntervalSeconds int64          `json:"reminder_interval_seconds"`
 	LastAlertedAt           sql.NullString `json:"last_alerted_at"`
+	SnoozeUntil             sql.NullString `json:"snooze_until"`
+	PausedSince             sql.NullString `json:"paused_since"`
+	EntityType              string         `json:"entity_type"`
+	EntityID                string         `json:"entity_id"`
 }
 
 type CheckGap struct {

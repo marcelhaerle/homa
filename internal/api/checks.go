@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -12,13 +13,15 @@ import (
 )
 
 type listChecksInput struct {
-	Search   string `query:"search" doc:"Case-insensitive substring search by Check name, target, or notes"`
-	Type     string `query:"type" enum:",http,tcp,dns,icmp,tls" doc:"Filter by Check type"`
-	Health   string `query:"health" enum:",unknown,healthy,unhealthy" doc:"Filter by derived Health state"`
-	SortBy   string `query:"sort_by" default:"name" enum:"name,type,health,interval_seconds,last_run_at,updated_at" doc:"Column to sort by"`
-	SortDir  string `query:"sort_dir" default:"asc" enum:"asc,desc" doc:"Sort direction"`
-	Page     int    `query:"page" default:"1" minimum:"1" doc:"1-indexed page number"`
-	PageSize int    `query:"page_size" default:"25" minimum:"1" maximum:"100" doc:"Items per page"`
+	Search     string `query:"search" doc:"Case-insensitive substring search by Check name, target, or notes"`
+	Type       string `query:"type" enum:",http,tcp,dns,icmp,tls" doc:"Filter by Check type"`
+	Health     string `query:"health" enum:",unknown,healthy,unhealthy,paused" doc:"Filter by derived Health state"`
+	EntityType string `query:"entity_type" doc:"Filter by linked Entity type"`
+	EntityID   string `query:"entity_id" doc:"Filter by linked Entity ID"`
+	SortBy     string `query:"sort_by" default:"name" enum:"name,type,health,interval_seconds,last_run_at,updated_at" doc:"Column to sort by"`
+	SortDir    string `query:"sort_dir" default:"asc" enum:"asc,desc" doc:"Sort direction"`
+	Page       int    `query:"page" default:"1" minimum:"1" doc:"1-indexed page number"`
+	PageSize   int    `query:"page_size" default:"25" minimum:"1" maximum:"100" doc:"Items per page"`
 }
 
 type listChecksOutput struct {
@@ -40,6 +43,9 @@ type createCheckBody struct {
 	SuccessThreshold        *int                  `json:"success_threshold,omitempty" doc:"Consecutive successes required to flip Health back to healthy (defaults to 2)"`
 	ReminderIntervalSeconds *int                  `json:"reminder_interval_seconds,omitempty" doc:"Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
 	Enabled                 *bool                 `json:"enabled,omitempty" doc:"Whether the runner executes this Check (defaults to true)"`
+	SnoozeUntil             *time.Time            `json:"snooze_until,omitempty" doc:"Optional UTC timestamp until which this Check is snoozed"`
+	EntityType              string                `json:"entity_type,omitempty" doc:"Optional linked Entity type"`
+	EntityID                string                `json:"entity_id,omitempty" doc:"Optional linked Entity ID"`
 	Notes                   string                `json:"notes,omitempty" doc:"Markdown documentation Notes"`
 }
 
@@ -62,6 +68,10 @@ type updateCheckBody struct {
 	SuccessThreshold        *int                  `json:"success_threshold,omitempty" doc:"Updated consecutive success threshold"`
 	ReminderIntervalSeconds *int                  `json:"reminder_interval_seconds,omitempty" doc:"Updated repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
 	Enabled                 *bool                 `json:"enabled,omitempty" doc:"Updated enabled flag"`
+	SnoozeUntil             *time.Time            `json:"snooze_until,omitempty" doc:"Set or extend snooze-until UTC timestamp (must be in the future)"`
+	ClearSnooze             bool                  `json:"clear_snooze,omitempty" doc:"Set true to clear an active snooze immediately"`
+	EntityType              *string               `json:"entity_type,omitempty" doc:"Updated linked Entity type"`
+	EntityID                *string               `json:"entity_id,omitempty" doc:"Updated linked Entity ID"`
 	Notes                   *string               `json:"notes,omitempty" doc:"Updated Markdown documentation Notes"`
 }
 
@@ -101,6 +111,21 @@ type getCheckHistoryOutput struct {
 	Body checks.CheckHistoryResult
 }
 
+type bulkEntityChecksPauseBody struct {
+	Action      string     `json:"action" required:"true" enum:"pause,snooze,resume" doc:"Bulk action to apply to all Checks of this Entity (pause, snooze, or resume)"`
+	SnoozeUntil *time.Time `json:"snooze_until,omitempty" doc:"Required when action is snooze; UTC timestamp until which Checks are snoozed"`
+}
+
+type bulkEntityChecksPauseRequest struct {
+	EntityType string `path:"entity_type" doc:"Linked Entity type (node, service, dns_record, proxy_route, etc.)"`
+	EntityID   string `path:"entity_id" doc:"Linked Entity identifier"`
+	Body       bulkEntityChecksPauseBody
+}
+
+type bulkEntityChecksPauseOutput struct {
+	Body checks.BulkEntityChecksPauseResult
+}
+
 func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *checks.Service) {
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "list-checks",
@@ -113,13 +138,15 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
 	}, func(ctx context.Context, input *listChecksInput) (*listChecksOutput, error) {
 		res, err := checkSvc.ListChecks(ctx, checks.ListChecksInput{
-			Search:   input.Search,
-			Type:     input.Type,
-			Health:   input.Health,
-			SortBy:   input.SortBy,
-			SortDir:  input.SortDir,
-			Page:     input.Page,
-			PageSize: input.PageSize,
+			Search:     input.Search,
+			Type:       input.Type,
+			Health:     input.Health,
+			EntityType: input.EntityType,
+			EntityID:   input.EntityID,
+			SortBy:     input.SortBy,
+			SortDir:    input.SortDir,
+			Page:       input.Page,
+			PageSize:   input.PageSize,
 		})
 		if err != nil {
 			return nil, mapCheckError(err)
@@ -148,6 +175,9 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			DNSResolver:   input.Body.DNSResolver,
 			Conditions:    input.Body.Conditions,
 			Enabled:       input.Body.Enabled,
+			SnoozeUntil:   input.Body.SnoozeUntil,
+			EntityType:    input.Body.EntityType,
+			EntityID:      input.Body.EntityID,
 			Notes:         input.Body.Notes,
 		}
 		if input.Body.IntervalSeconds != nil {
@@ -227,6 +257,10 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			SuccessThreshold:        input.Body.SuccessThreshold,
 			ReminderIntervalSeconds: input.Body.ReminderIntervalSeconds,
 			Enabled:                 input.Body.Enabled,
+			SnoozeUntil:             input.Body.SnoozeUntil,
+			ClearSnooze:             input.Body.ClearSnooze,
+			EntityType:              input.Body.EntityType,
+			EntityID:                input.Body.EntityID,
 			Notes:                   input.Body.Notes,
 		})
 		if err != nil {
@@ -291,7 +325,7 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 		Method:      http.MethodGet,
 		Path:        "/api/v1/checks/{id}/history",
 		Summary:     "Get Check state history",
-		Description: "Returns persisted Health state transitions and no-data gaps (such as Homa downtime) for a Check.",
+		Description: "Returns persisted Health state transitions and no-data gaps (such as Homa downtime or paused periods) for a Check.",
 		Tags:        []string{"Checks"},
 		Security:    protectedSecurity(auth.ScopeRead),
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
@@ -301,6 +335,28 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			return nil, mapCheckError(err)
 		}
 		return &getCheckHistoryOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "bulk-pause-entity-checks",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/entities/{entity_type}/{entity_id}/checks/pause",
+		Summary:     "Bulk pause, snooze, or resume Entity Checks",
+		Description: "Pauses, snoozes until a future time, or resumes all Checks linked to an Entity in a single action.",
+		Tags:        []string{"Checks"},
+		Security:    protectedSecurity(auth.ScopeWrite),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *bulkEntityChecksPauseRequest) (*bulkEntityChecksPauseOutput, error) {
+		res, err := checkSvc.BulkEntityChecksPause(ctx, checks.BulkEntityChecksPauseInput{
+			EntityType:  input.EntityType,
+			EntityID:    input.EntityID,
+			Action:      checks.BulkPauseAction(input.Body.Action),
+			SnoozeUntil: input.Body.SnoozeUntil,
+		})
+		if err != nil {
+			return nil, mapCheckError(err)
+		}
+		return &bulkEntityChecksPauseOutput{Body: res}, nil
 	})
 }
 
@@ -312,6 +368,8 @@ func mapCheckError(err error) error {
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, checks.ErrVaultUnavailable):
 		return huma.Error400BadRequest(err.Error())
+	case errors.Is(err, checks.ErrCheckPaused):
+		return huma.Error409Conflict(err.Error())
 	default:
 		return huma.Error500InternalServerError("check request failed", err)
 	}

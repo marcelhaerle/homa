@@ -3,17 +3,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
-import { type Check, listChecks, runCheckNow } from "@/lib/api/client";
+import { type Check, listChecks, runCheckNow, updateCheck } from "@/lib/api/client";
 import {
   type CheckType,
   formatCheckType,
   formatIntervalSeconds,
+  isCheckPaused,
   resolveCheckHealth,
 } from "@/lib/checks";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Pencil, Play, Plus, Search } from "lucide-react";
+import { Pause, Pencil, Play, Plus, Search } from "lucide-react";
 import { useState } from "react";
 
 export function ChecksPage() {
@@ -21,10 +22,13 @@ export function ChecksPage() {
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"" | CheckType>("");
-  const [healthFilter, setHealthFilter] = useState<"" | "unknown" | "healthy" | "unhealthy">("");
+  const [healthFilter, setHealthFilter] = useState<
+    "" | "unknown" | "healthy" | "unhealthy" | "paused"
+  >("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingCheck, setEditingCheck] = useState<Check | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const checksQuery = useQuery({
     queryKey: ["checks", "list", { search, type: typeFilter, health: healthFilter }],
@@ -46,6 +50,24 @@ export function ChecksPage() {
     },
     onSettled: () => {
       setRunningId(null);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+    },
+  });
+
+  const togglePauseMutation = useMutation({
+    mutationFn: (check: Check) => {
+      if (isCheckPaused(check)) {
+        return updateCheck(check.id, { enabled: true, clear_snooze: true });
+      }
+      return updateCheck(check.id, { enabled: false });
+    },
+    onMutate: (check) => {
+      setTogglingId(check.id);
+    },
+    onSettled: () => {
+      setTogglingId(null);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["checks"] });
@@ -114,13 +136,14 @@ export function ChecksPage() {
           aria-label="Filter by health"
           value={healthFilter}
           onChange={(e) =>
-            setHealthFilter(e.target.value as "" | "unknown" | "healthy" | "unhealthy")
+            setHealthFilter(e.target.value as "" | "unknown" | "healthy" | "unhealthy" | "paused")
           }
           className="w-40"
         >
           <option value="">All health</option>
           <option value="healthy">Healthy</option>
           <option value="unhealthy">Unhealthy</option>
+          <option value="paused">Paused</option>
           <option value="unknown">Unknown</option>
         </Select>
       </div>
@@ -173,11 +196,20 @@ export function ChecksPage() {
             <tbody className="divide-y divide-hairline/60">
               {items.map((check) => {
                 const health = resolveCheckHealth(check.health);
+                const paused = isCheckPaused(check);
                 const isRunning = runningId === check.id;
+                const isToggling = togglingId === check.id;
                 return (
                   <tr key={check.id} className="hover:bg-surface/70">
                     <td className="whitespace-nowrap px-3 py-2.5">
-                      <StatusIndicator tone={health.tone} label={health.label} />
+                      <div className="space-y-0.5">
+                        <StatusIndicator tone={health.tone} label={health.label} />
+                        {check.snooze_until && (
+                          <p className="font-mono text-[11px] tabular-nums text-ink-faint">
+                            Until {formatUTCTimestamp(check.snooze_until)}
+                          </p>
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 font-medium text-ink">
                       <Link
@@ -222,7 +254,22 @@ export function ChecksPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          disabled={isRunning}
+                          disabled={isToggling}
+                          onClick={() => togglePauseMutation.mutate(check)}
+                          aria-label={paused ? `Resume ${check.name}` : `Pause ${check.name}`}
+                        >
+                          {paused ? (
+                            <Play size={13} strokeWidth={1.5} />
+                          ) : (
+                            <Pause size={13} strokeWidth={1.5} />
+                          )}
+                          {paused ? "Resume" : "Pause"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isRunning || paused}
+                          title={paused ? "Paused Checks do not run" : undefined}
                           onClick={() => runNowMutation.mutate(check.id)}
                           aria-label={`Run ${check.name} now`}
                         >

@@ -26,6 +26,10 @@ type CheckRecord struct {
 	SuccessThreshold        int
 	ReminderIntervalSeconds int
 	Enabled                 bool
+	SnoozeUntil             *time.Time
+	PausedSince             *time.Time
+	EntityType              string
+	EntityID                string
 	Notes                   string
 	Health                  string
 	ConsecutiveFailures     int
@@ -98,7 +102,9 @@ type CheckRepository interface {
 	CreateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
 	GetCheckByID(ctx context.Context, id string) (CheckRecord, error)
 	ListAllChecks(ctx context.Context) ([]CheckRecord, error)
+	ListChecksByEntity(ctx context.Context, entityType, entityID string) ([]CheckRecord, error)
 	UpdateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
+	UpdateCheckPauseState(ctx context.Context, id string, enabled bool, snoozeUntil, pausedSince *time.Time, updatedAt time.Time) (CheckRecord, error)
 	DeleteCheck(ctx context.Context, id string) (bool, error)
 	RecordCheckState(ctx context.Context, state CheckStateUpdate, transition *CheckStateTransitionRecord) error
 	ListCheckStateTransitions(ctx context.Context, checkID string, limit int) ([]CheckStateTransitionRecord, error)
@@ -159,6 +165,10 @@ func (r *SQLiteCheckRepository) CreateCheck(ctx context.Context, rec CheckRecord
 		SuccessThreshold:        int64(rec.SuccessThreshold),
 		ReminderIntervalSeconds: int64(rec.ReminderIntervalSeconds),
 		Enabled:                 boolToInt64(rec.Enabled),
+		SnoozeUntil:             nullableTimePtr(rec.SnoozeUntil),
+		PausedSince:             nullableTimePtr(rec.PausedSince),
+		EntityType:              rec.EntityType,
+		EntityID:                rec.EntityID,
 		Notes:                   rec.Notes,
 		Health:                  rec.Health,
 		ConsecutiveFailures:     int64(rec.ConsecutiveFailures),
@@ -201,6 +211,26 @@ func (r *SQLiteCheckRepository) ListAllChecks(ctx context.Context) ([]CheckRecor
 	return out, nil
 }
 
+// ListChecksByEntity returns all Checks linked to a specific Entity ordered by name.
+func (r *SQLiteCheckRepository) ListChecksByEntity(ctx context.Context, entityType, entityID string) ([]CheckRecord, error) {
+	rows, err := r.queries.ListChecksByEntity(ctx, sqlc.ListChecksByEntityParams{
+		EntityType: entityType,
+		EntityID:   entityID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list checks by entity: %w", err)
+	}
+	out := make([]CheckRecord, 0, len(rows))
+	for _, row := range rows {
+		rec, err := mapCheckRow(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
 // UpdateCheck updates a Check's configuration and metadata.
 func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error) {
 	row, err := r.queries.UpdateCheck(ctx, sqlc.UpdateCheckParams{
@@ -217,6 +247,10 @@ func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord
 		SuccessThreshold:        int64(rec.SuccessThreshold),
 		ReminderIntervalSeconds: int64(rec.ReminderIntervalSeconds),
 		Enabled:                 boolToInt64(rec.Enabled),
+		SnoozeUntil:             nullableTimePtr(rec.SnoozeUntil),
+		PausedSince:             nullableTimePtr(rec.PausedSince),
+		EntityType:              rec.EntityType,
+		EntityID:                rec.EntityID,
 		Notes:                   rec.Notes,
 		UpdatedAt:               rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		ID:                      rec.ID,
@@ -226,6 +260,24 @@ func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord
 			return CheckRecord{}, ErrNotFound
 		}
 		return CheckRecord{}, fmt.Errorf("update check: %w", err)
+	}
+	return mapCheckRow(row)
+}
+
+// UpdateCheckPauseState updates a Check's enabled flag, snooze-until time, and paused-since marker.
+func (r *SQLiteCheckRepository) UpdateCheckPauseState(ctx context.Context, id string, enabled bool, snoozeUntil, pausedSince *time.Time, updatedAt time.Time) (CheckRecord, error) {
+	row, err := r.queries.UpdateCheckPauseState(ctx, sqlc.UpdateCheckPauseStateParams{
+		Enabled:     boolToInt64(enabled),
+		SnoozeUntil: nullableTimePtr(snoozeUntil),
+		PausedSince: nullableTimePtr(pausedSince),
+		UpdatedAt:   updatedAt.UTC().Format(time.RFC3339Nano),
+		ID:          id,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return CheckRecord{}, ErrNotFound
+		}
+		return CheckRecord{}, fmt.Errorf("update check pause state: %w", err)
 	}
 	return mapCheckRow(row)
 }
@@ -527,6 +579,17 @@ func (r *SQLCheckResultRepository) ListCheckResults(ctx context.Context, checkID
 	return out, int(total), nil
 }
 
+func parseNullableTime(ns sql.NullString, label string) (*time.Time, error) {
+	if !ns.Valid || ns.String == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, ns.String)
+	if err != nil {
+		return nil, fmt.Errorf("parse check %s: %w", label, err)
+	}
+	return &t, nil
+}
+
 func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 	if err != nil {
@@ -536,29 +599,25 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 	if err != nil {
 		return CheckRecord{}, fmt.Errorf("parse check updated_at: %w", err)
 	}
-	var lastRunAt *time.Time
-	if row.LastRunAt.Valid && row.LastRunAt.String != "" {
-		t, err := time.Parse(time.RFC3339Nano, row.LastRunAt.String)
-		if err != nil {
-			return CheckRecord{}, fmt.Errorf("parse check last_run_at: %w", err)
-		}
-		lastRunAt = &t
+	snoozeUntil, err := parseNullableTime(row.SnoozeUntil, "snooze_until")
+	if err != nil {
+		return CheckRecord{}, err
 	}
-	var lastStateChangeAt *time.Time
-	if row.LastStateChangeAt.Valid && row.LastStateChangeAt.String != "" {
-		t, err := time.Parse(time.RFC3339Nano, row.LastStateChangeAt.String)
-		if err != nil {
-			return CheckRecord{}, fmt.Errorf("parse check last_state_change_at: %w", err)
-		}
-		lastStateChangeAt = &t
+	pausedSince, err := parseNullableTime(row.PausedSince, "paused_since")
+	if err != nil {
+		return CheckRecord{}, err
 	}
-	var lastAlertedAt *time.Time
-	if row.LastAlertedAt.Valid && row.LastAlertedAt.String != "" {
-		t, err := time.Parse(time.RFC3339Nano, row.LastAlertedAt.String)
-		if err != nil {
-			return CheckRecord{}, fmt.Errorf("parse check last_alerted_at: %w", err)
-		}
-		lastAlertedAt = &t
+	lastRunAt, err := parseNullableTime(row.LastRunAt, "last_run_at")
+	if err != nil {
+		return CheckRecord{}, err
+	}
+	lastStateChangeAt, err := parseNullableTime(row.LastStateChangeAt, "last_state_change_at")
+	if err != nil {
+		return CheckRecord{}, err
+	}
+	lastAlertedAt, err := parseNullableTime(row.LastAlertedAt, "last_alerted_at")
+	if err != nil {
+		return CheckRecord{}, err
 	}
 	var lastResponseTimeMS *int64
 	if row.LastResponseTimeMs.Valid {
@@ -586,6 +645,10 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 		SuccessThreshold:        int(row.SuccessThreshold),
 		ReminderIntervalSeconds: int(row.ReminderIntervalSeconds),
 		Enabled:                 row.Enabled != 0,
+		SnoozeUntil:             snoozeUntil,
+		PausedSince:             pausedSince,
+		EntityType:              row.EntityType,
+		EntityID:                row.EntityID,
 		Notes:                   row.Notes,
 		Health:                  row.Health,
 		ConsecutiveFailures:     int(row.ConsecutiveFailures),

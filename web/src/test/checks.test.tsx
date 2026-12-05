@@ -512,4 +512,198 @@ describe("Checks list and detail pages", () => {
       conditions: [{ field: "cert_days_remaining", operator: "gte", value: "14" }],
     });
   });
+
+  it("supports pausing, snoozing, clearing snooze, and displaying Paused Health and gaps", async () => {
+    const user = userEvent.setup();
+    let currentCheck: Check = { ...httpCheckFixture };
+    const patchPayloads: Record<string, unknown>[] = [];
+    const history: CheckHistoryResponse = {
+      transitions: [],
+      gaps: [
+        {
+          id: "gap-paused-1",
+          check_id: httpCheckFixture.id,
+          started_at: "2026-12-05T11:00:00Z",
+          ended_at: "2026-12-05T11:20:00Z",
+          reason: "paused",
+        },
+      ],
+    };
+
+    server.use(
+      http.get("/api/v1/checks/:id", () => HttpResponse.json(currentCheck)),
+      http.get("/api/v1/checks/:id/results", () =>
+        HttpResponse.json({ items: [], total: 0, limit: 50, offset: 0 }),
+      ),
+      http.get("/api/v1/checks/:id/history", () => HttpResponse.json(history)),
+      http.patch("/api/v1/checks/:id", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        patchPayloads.push(body);
+        const nextEnabled = typeof body.enabled === "boolean" ? body.enabled : currentCheck.enabled;
+        const nextSnooze =
+          body.clear_snooze === true
+            ? undefined
+            : typeof body.snooze_until === "string"
+              ? body.snooze_until
+              : currentCheck.snooze_until;
+        currentCheck = {
+          ...currentCheck,
+          enabled: nextEnabled,
+          snooze_until: nextSnooze,
+          health: !nextEnabled || nextSnooze ? "paused" : "healthy",
+        };
+        return HttpResponse.json(currentCheck);
+      }),
+    );
+
+    window.history.pushState({}, "", `/checks/${httpCheckFixture.id}`);
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Caddy Edge" })).toBeInTheDocument();
+    // Recorded paused gap displays as "Paused" in No-Data Gaps.
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+
+    // Pause the Check.
+    await user.click(screen.getByRole("button", { name: /^pause$/i }));
+    await waitFor(() => expect(patchPayloads).toHaveLength(1));
+    expect(patchPayloads[0]).toEqual({ enabled: false });
+    expect(await screen.findByRole("button", { name: /^resume$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /run now/i })).toBeDisabled();
+
+    // Snooze for 4 hours.
+    await user.selectOptions(screen.getByLabelText(/snooze duration/i), "240");
+    await user.click(screen.getByRole("button", { name: /^snooze$/i }));
+    await waitFor(() => expect(patchPayloads).toHaveLength(2));
+    expect(typeof patchPayloads[1].snooze_until).toBe("string");
+
+    // Clear snooze early.
+    const clearBtn = await screen.findByRole("button", { name: /clear snooze/i });
+    await user.click(clearBtn);
+    await waitFor(() => expect(patchPayloads).toHaveLength(3));
+    expect(patchPayloads[2]).toEqual({ clear_snooze: true });
+    expect(await screen.findByRole("button", { name: /^pause$/i })).toBeInTheDocument();
+  });
+
+  it("supports bulk snooze, pause, and resume for all Checks of an Entity on the Node page", async () => {
+    const user = userEvent.setup();
+    const bulkPayloads: Record<string, unknown>[] = [];
+    let nodeChecks: Check[] = [
+      {
+        ...httpCheckFixture,
+        id: "chk-node-1",
+        name: "Proxmox API",
+        entity_type: "node",
+        entity_id: "node-pve-1",
+      },
+      {
+        ...tcpCheckFixture,
+        id: "chk-node-2",
+        name: "Proxmox SSH",
+        entity_type: "node",
+        entity_id: "node-pve-1",
+        health: "healthy",
+      },
+    ];
+
+    server.use(
+      http.get("/api/v1/nodes/:id", () =>
+        HttpResponse.json({
+          id: "node-pve-1",
+          name: "pve-01",
+          kind: "host",
+          role: "hypervisor",
+          status: "online",
+          ip_address: "10.0.10.10",
+          notes: "",
+          tags: [],
+          children: [],
+          ip_allocations: [],
+          services: [],
+          dns_records: [],
+          proxy_routes: [],
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        }),
+      ),
+      http.get("/api/v1/checks", ({ request }) => {
+        const url = new URL(request.url);
+        if (
+          url.searchParams.get("entity_type") === "node" &&
+          url.searchParams.get("entity_id") === "node-pve-1"
+        ) {
+          return HttpResponse.json({
+            items: nodeChecks,
+            total: nodeChecks.length,
+            page: 1,
+            page_size: 100,
+            vault_configured: true,
+          });
+        }
+        return HttpResponse.json({
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 100,
+          vault_configured: true,
+        });
+      }),
+      http.post("/api/v1/entities/:entityType/:entityId/checks/pause", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        bulkPayloads.push(body);
+        if (body.action === "snooze") {
+          nodeChecks = nodeChecks.map((c) => ({
+            ...c,
+            health: "paused",
+            snooze_until: String(body.snooze_until),
+          }));
+        } else if (body.action === "pause") {
+          nodeChecks = nodeChecks.map((c) => ({
+            ...c,
+            enabled: false,
+            snooze_until: undefined,
+            health: "paused",
+          }));
+        } else if (body.action === "resume") {
+          nodeChecks = nodeChecks.map((c) => ({
+            ...c,
+            enabled: true,
+            snooze_until: undefined,
+            health: "healthy",
+          }));
+        }
+        return HttpResponse.json({
+          entity_type: "node",
+          entity_id: "node-pve-1",
+          action: body.action,
+          affected: nodeChecks.length,
+          items: nodeChecks,
+        });
+      }),
+    );
+
+    window.history.pushState({}, "", "/nodes/node-pve-1");
+    render(<App />);
+
+    const checksSection = await screen.findByRole("region", { name: /checks for pve-01/i });
+    expect(within(checksSection).getByText("Proxmox API")).toBeInTheDocument();
+    expect(within(checksSection).getByText("Proxmox SSH")).toBeInTheDocument();
+
+    // Snooze all Checks of this Node.
+    await user.click(within(checksSection).getByRole("button", { name: /snooze all/i }));
+    await waitFor(() => expect(bulkPayloads).toHaveLength(1));
+    expect(bulkPayloads[0].action).toBe("snooze");
+    expect(typeof bulkPayloads[0].snooze_until).toBe("string");
+
+    // Resume all Checks of this Node.
+    const resumeAllBtn = await within(checksSection).findByRole("button", { name: /resume all/i });
+    await user.click(resumeAllBtn);
+    await waitFor(() => expect(bulkPayloads).toHaveLength(2));
+    expect(bulkPayloads[1]).toEqual({ action: "resume" });
+
+    // Pause all Checks of this Node.
+    const pauseAllBtn = await within(checksSection).findByRole("button", { name: /pause all/i });
+    await user.click(pauseAllBtn);
+    await waitFor(() => expect(bulkPayloads).toHaveLength(3));
+    expect(bulkPayloads[2]).toEqual({ action: "pause" });
+  });
 });

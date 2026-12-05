@@ -136,14 +136,20 @@ func (s *Service) Start(ctx context.Context) error {
 
 	now := s.clock().UTC()
 	for _, rec := range records {
-		chk, err := mapCheckRecord(rec)
+		rec, err = s.reconcileExpiredSnooze(runCtx, rec, now)
+		if err != nil {
+			slog.Warn("failed to reconcile expired snooze on startup", "check_id", rec.ID, "error", err)
+		}
+		chk, err := mapCheckRecordAt(rec, now)
 		if err != nil {
 			slog.Warn("skipping malformed check on startup", "check_id", rec.ID, "error", err)
 			continue
 		}
 		if chk.Enabled {
-			if err := s.recordDowntimeGapIfNeeded(runCtx, chk, now); err != nil {
-				slog.Warn("failed to record downtime gap", "check_id", chk.ID, "error", err)
+			if !isPausedAt(rec.Enabled, rec.SnoozeUntil, now) {
+				if err := s.recordDowntimeGapIfNeeded(runCtx, chk, now); err != nil {
+					slog.Warn("failed to record downtime gap", "check_id", chk.ID, "error", err)
+				}
 			}
 			s.startLoop(chk)
 		}
@@ -352,12 +358,27 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 		enabled = *input.Enabled
 	}
 
+	entityType, entityID, err := validateEntityLink(input.EntityType, input.EntityID)
+	if err != nil {
+		return Check{}, err
+	}
+
 	condsJSON, err := json.Marshal(conds)
 	if err != nil {
 		return Check{}, fmt.Errorf("encode conditions: %w", err)
 	}
 
 	now := s.clock().UTC()
+	snoozeUntil, err := validateSnoozeUntil(input.SnoozeUntil, now)
+	if err != nil {
+		return Check{}, err
+	}
+	var pausedSince *time.Time
+	if isPausedAt(enabled, snoozeUntil, now) {
+		t := now
+		pausedSince = &t
+	}
+
 	checkID := uuid.NewString()
 	secretRecords, secretsChanged, err := prepareCheckSecrets(s.vault, checkID, checkType, input.HTTPAuth, nil, now)
 	if err != nil {
@@ -379,6 +400,10 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 		SuccessThreshold:        successThreshold,
 		ReminderIntervalSeconds: reminderInterval,
 		Enabled:                 enabled,
+		SnoozeUntil:             snoozeUntil,
+		PausedSince:             pausedSince,
+		EntityType:              entityType,
+		EntityID:                entityID,
 		Notes:                   strings.TrimSpace(input.Notes),
 		Health:                  string(HealthUnknown),
 		CreatedAt:               now,
@@ -394,7 +419,7 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 		}
 	}
 
-	chk, err := mapCheckRecord(rec)
+	chk, err := mapCheckRecordAt(rec, now)
 	if err != nil {
 		return Check{}, err
 	}
@@ -414,7 +439,12 @@ func (s *Service) GetCheck(ctx context.Context, id string) (Check, error) {
 		}
 		return Check{}, err
 	}
-	chk, err := mapCheckRecord(rec)
+	now := s.clock().UTC()
+	rec, err = s.reconcileExpiredSnooze(ctx, rec, now)
+	if err != nil {
+		return Check{}, err
+	}
+	chk, err := mapCheckRecordAt(rec, now)
 	if err != nil {
 		return Check{}, err
 	}
@@ -445,13 +475,20 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 		secretsByCheckID[sec.CheckID] = append(secretsByCheckID[sec.CheckID], sec)
 	}
 
+	now := s.clock().UTC()
 	search := strings.ToLower(strings.TrimSpace(input.Search))
 	filterType := strings.ToLower(strings.TrimSpace(input.Type))
 	filterHealth := strings.ToLower(strings.TrimSpace(input.Health))
+	filterEntityType := strings.ToLower(strings.TrimSpace(input.EntityType))
+	filterEntityID := strings.TrimSpace(input.EntityID)
 
 	filtered := make([]Check, 0, len(records))
 	for _, rec := range records {
-		chk, err := mapCheckRecord(rec)
+		rec, err = s.reconcileExpiredSnooze(ctx, rec, now)
+		if err != nil {
+			return CheckListResult{}, err
+		}
+		chk, err := mapCheckRecordAt(rec, now)
 		if err != nil {
 			return CheckListResult{}, err
 		}
@@ -460,6 +497,12 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 			continue
 		}
 		if filterHealth != "" && string(chk.Health) != filterHealth {
+			continue
+		}
+		if filterEntityType != "" && chk.EntityType != filterEntityType {
+			continue
+		}
+		if filterEntityID != "" && chk.EntityID != filterEntityID {
 			continue
 		}
 		if search != "" {
@@ -514,14 +557,24 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 
 // UpdateCheck validates and persists partial updates to a Check and reconciles its runner loop.
 func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckInput) (Check, error) {
-	existingRec, err := s.repo.GetCheckByID(ctx, strings.TrimSpace(id))
+	trimmedID := strings.TrimSpace(id)
+	lock := s.getCheckLock(trimmedID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	existingRec, err := s.repo.GetCheckByID(ctx, trimmedID)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			return Check{}, ErrNotFound
 		}
 		return Check{}, err
 	}
-	existing, err := mapCheckRecord(existingRec)
+	now := s.clock().UTC()
+	existingRec, err = s.reconcileExpiredSnoozeLocked(ctx, existingRec, now)
+	if err != nil {
+		return Check{}, err
+	}
+	existing, err := mapCheckRecordAt(existingRec, now)
 	if err != nil {
 		return Check{}, err
 	}
@@ -629,9 +682,32 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		return Check{}, err
 	}
 
-	enabled := existing.Enabled
+	enabled := existingRec.Enabled
 	if input.Enabled != nil {
 		enabled = *input.Enabled
+	}
+
+	snoozeUntil := existingRec.SnoozeUntil
+	if input.ClearSnooze {
+		snoozeUntil = nil
+	} else if input.SnoozeUntil != nil {
+		snoozeUntil, err = validateSnoozeUntil(input.SnoozeUntil, now)
+		if err != nil {
+			return Check{}, err
+		}
+	}
+
+	entityType := existingRec.EntityType
+	entityID := existingRec.EntityID
+	if input.EntityType != nil {
+		entityType = *input.EntityType
+	}
+	if input.EntityID != nil {
+		entityID = *input.EntityID
+	}
+	entityType, entityID, err = validateEntityLink(entityType, entityID)
+	if err != nil {
+		return Check{}, err
 	}
 
 	notes := existing.Notes
@@ -648,8 +724,13 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 	if err != nil {
 		return Check{}, err
 	}
-	now := s.clock().UTC()
 	nextSecrets, secretsChanged, err := prepareCheckSecrets(s.vault, existing.ID, checkType, input.HTTPAuth, existingSecrets, now)
+	if err != nil {
+		return Check{}, err
+	}
+
+	wasPaused := isPausedAt(existingRec.Enabled, existingRec.SnoozeUntil, now)
+	nextPausedSince, err := s.applyPauseTransition(ctx, existing.ID, wasPaused, existingRec.PausedSince, enabled, snoozeUntil, now)
 	if err != nil {
 		return Check{}, err
 	}
@@ -669,6 +750,10 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		SuccessThreshold:        successThreshold,
 		ReminderIntervalSeconds: reminderInterval,
 		Enabled:                 enabled,
+		SnoozeUntil:             snoozeUntil,
+		PausedSince:             nextPausedSince,
+		EntityType:              entityType,
+		EntityID:                entityID,
 		Notes:                   notes,
 		UpdatedAt:               now,
 	})
@@ -684,7 +769,7 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		}
 	}
 
-	chk, err := mapCheckRecord(updatedRec)
+	chk, err := mapCheckRecordAt(updatedRec, now)
 	if err != nil {
 		return Check{}, err
 	}
@@ -695,6 +780,109 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		s.stopLoop(chk.ID)
 	}
 	return chk, nil
+}
+
+// BulkEntityChecksPause pauses, snoozes, or resumes all Checks linked to an Entity in a single action.
+func (s *Service) BulkEntityChecksPause(ctx context.Context, input BulkEntityChecksPauseInput) (BulkEntityChecksPauseResult, error) {
+	entityType, entityID, err := validateEntityLink(input.EntityType, input.EntityID)
+	if err != nil {
+		return BulkEntityChecksPauseResult{}, err
+	}
+	if entityType == "" || entityID == "" {
+		return BulkEntityChecksPauseResult{}, fmt.Errorf("%w: entity_type and entity_id are required", ErrInvalidInput)
+	}
+
+	action := BulkPauseAction(strings.ToLower(strings.TrimSpace(string(input.Action))))
+	switch action {
+	case BulkActionPause, BulkActionSnooze, BulkActionResume:
+	default:
+		return BulkEntityChecksPauseResult{}, fmt.Errorf("%w: action must be pause, snooze, or resume", ErrInvalidInput)
+	}
+
+	now := s.clock().UTC()
+	var validatedSnooze *time.Time
+	if action == BulkActionSnooze {
+		if input.SnoozeUntil == nil {
+			return BulkEntityChecksPauseResult{}, fmt.Errorf("%w: snooze_until is required when action is snooze", ErrInvalidInput)
+		}
+		validatedSnooze, err = validateSnoozeUntil(input.SnoozeUntil, now)
+		if err != nil {
+			return BulkEntityChecksPauseResult{}, err
+		}
+	}
+
+	records, err := s.repo.ListChecksByEntity(ctx, entityType, entityID)
+	if err != nil {
+		return BulkEntityChecksPauseResult{}, err
+	}
+
+	updated := make([]Check, 0, len(records))
+	for _, rec := range records {
+		lock := s.getCheckLock(rec.ID)
+		lock.Lock()
+		freshRec, getErr := s.repo.GetCheckByID(ctx, rec.ID)
+		if getErr != nil {
+			lock.Unlock()
+			if errors.Is(getErr, db.ErrNotFound) {
+				continue
+			}
+			return BulkEntityChecksPauseResult{}, getErr
+		}
+		freshRec, recErr := s.reconcileExpiredSnoozeLocked(ctx, freshRec, now)
+		if recErr != nil {
+			lock.Unlock()
+			return BulkEntityChecksPauseResult{}, recErr
+		}
+
+		wasPaused := isPausedAt(freshRec.Enabled, freshRec.SnoozeUntil, now)
+		nextEnabled := freshRec.Enabled
+		var nextSnooze *time.Time
+		switch action {
+		case BulkActionPause:
+			nextEnabled = false
+			nextSnooze = nil
+		case BulkActionSnooze:
+			nextEnabled = true
+			nextSnooze = validatedSnooze
+		case BulkActionResume:
+			nextEnabled = true
+			nextSnooze = nil
+		}
+
+		nextPausedSince, gapErr := s.applyPauseTransition(ctx, freshRec.ID, wasPaused, freshRec.PausedSince, nextEnabled, nextSnooze, now)
+		if gapErr != nil {
+			lock.Unlock()
+			return BulkEntityChecksPauseResult{}, gapErr
+		}
+
+		savedRec, saveErr := s.repo.UpdateCheckPauseState(ctx, freshRec.ID, nextEnabled, nextSnooze, nextPausedSince, now)
+		lock.Unlock()
+		if saveErr != nil {
+			if errors.Is(saveErr, db.ErrNotFound) {
+				continue
+			}
+			return BulkEntityChecksPauseResult{}, saveErr
+		}
+
+		chk, mapErr := mapCheckRecordAt(savedRec, now)
+		if mapErr != nil {
+			return BulkEntityChecksPauseResult{}, mapErr
+		}
+		if chk.Enabled {
+			s.startLoop(chk)
+		} else {
+			s.stopLoop(chk.ID)
+		}
+		updated = append(updated, chk)
+	}
+
+	return BulkEntityChecksPauseResult{
+		EntityType: entityType,
+		EntityID:   entityID,
+		Action:     action,
+		Affected:   len(updated),
+		Items:      updated,
+	}, nil
 }
 
 // DeleteCheck stops the Check's runner loop and removes the Check Entity from persistence.
@@ -737,7 +925,18 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 		}
 		return RunCheckOutput{}, err
 	}
-	chk, err := mapCheckRecord(rec)
+	now := s.clock().UTC()
+	rec, err = s.reconcileExpiredSnoozeLocked(ctx, rec, now)
+	if err != nil {
+		return RunCheckOutput{}, err
+	}
+	if isPausedAt(rec.Enabled, rec.SnoozeUntil, now) {
+		if skipIfInFlight {
+			return RunCheckOutput{}, nil
+		}
+		return RunCheckOutput{}, ErrCheckPaused
+	}
+	chk, err := mapCheckRecordAt(rec, now)
 	if err != nil {
 		return RunCheckOutput{}, err
 	}
@@ -850,7 +1049,7 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 	if err != nil {
 		return RunCheckOutput{}, err
 	}
-	updatedCheck, err := mapCheckRecord(updatedRec)
+	updatedCheck, err := mapCheckRecordAt(updatedRec, checkedAt)
 	if err != nil {
 		return RunCheckOutput{}, err
 	}
@@ -984,10 +1183,14 @@ func (s *Service) ListResults(ctx context.Context, checkID string, limit, offset
 // GetHistory returns persisted Health state transitions and no-data gaps for a Check.
 func (s *Service) GetHistory(ctx context.Context, checkID string, limit int) (CheckHistoryResult, error) {
 	trimmed := strings.TrimSpace(checkID)
-	if _, err := s.repo.GetCheckByID(ctx, trimmed); err != nil {
+	rec, err := s.repo.GetCheckByID(ctx, trimmed)
+	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			return CheckHistoryResult{}, ErrNotFound
 		}
+		return CheckHistoryResult{}, err
+	}
+	if _, err := s.reconcileExpiredSnooze(ctx, rec, s.clock().UTC()); err != nil {
 		return CheckHistoryResult{}, err
 	}
 	if limit <= 0 {
@@ -1047,6 +1250,7 @@ func (s *Service) SearchChecks(ctx context.Context, query string, limit int) ([]
 	if err != nil {
 		return nil, err
 	}
+	now := s.clock().UTC()
 	hits := make([]SearchCheckHit, 0, limit)
 	for _, rec := range records {
 		if !strings.Contains(strings.ToLower(rec.Name), q) &&
@@ -1060,7 +1264,7 @@ func (s *Service) SearchChecks(ctx context.Context, query string, limit int) ([]
 			Name:   rec.Name,
 			Type:   CheckType(rec.Type),
 			Target: rec.Target,
-			Health: HealthState(rec.Health),
+			Health: effectiveHealth(rec, now),
 		})
 		if len(hits) >= limit {
 			break
@@ -1069,7 +1273,108 @@ func (s *Service) SearchChecks(ctx context.Context, query string, limit int) ([]
 	return hits, nil
 }
 
-func mapCheckRecord(rec db.CheckRecord) (Check, error) {
+func isPausedAt(enabled bool, snoozeUntil *time.Time, now time.Time) bool {
+	if !enabled {
+		return true
+	}
+	if snoozeUntil != nil && now.Before(snoozeUntil.UTC()) {
+		return true
+	}
+	return false
+}
+
+func effectiveHealth(rec db.CheckRecord, now time.Time) HealthState {
+	if isPausedAt(rec.Enabled, rec.SnoozeUntil, now) {
+		return HealthPaused
+	}
+	health := HealthState(rec.Health)
+	if health == "" {
+		return HealthUnknown
+	}
+	return health
+}
+
+func (s *Service) reconcileExpiredSnooze(ctx context.Context, rec db.CheckRecord, now time.Time) (db.CheckRecord, error) {
+	if rec.SnoozeUntil == nil || now.Before(rec.SnoozeUntil.UTC()) {
+		return rec, nil
+	}
+	lock := s.getCheckLock(rec.ID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	fresh, err := s.repo.GetCheckByID(ctx, rec.ID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return rec, nil
+		}
+		return rec, err
+	}
+	return s.reconcileExpiredSnoozeLocked(ctx, fresh, now)
+}
+
+func (s *Service) reconcileExpiredSnoozeLocked(ctx context.Context, rec db.CheckRecord, now time.Time) (db.CheckRecord, error) {
+	if rec.SnoozeUntil == nil || now.Before(rec.SnoozeUntil.UTC()) {
+		return rec, nil
+	}
+	expiredAt := rec.SnoozeUntil.UTC()
+	if rec.Enabled {
+		if rec.PausedSince != nil && expiredAt.After(rec.PausedSince.UTC()) {
+			if err := s.repo.InsertCheckGap(ctx, db.CheckGapRecord{
+				ID:        uuid.NewString(),
+				CheckID:   rec.ID,
+				StartedAt: rec.PausedSince.UTC(),
+				EndedAt:   expiredAt,
+				Reason:    GapReasonPaused,
+			}); err != nil {
+				return rec, err
+			}
+		}
+		return s.repo.UpdateCheckPauseState(ctx, rec.ID, true, nil, nil, expiredAt)
+	}
+	// Disabled and snooze expired: clear stale snooze_until while preserving paused_since.
+	return s.repo.UpdateCheckPauseState(ctx, rec.ID, false, nil, rec.PausedSince, now)
+}
+
+func (s *Service) applyPauseTransition(
+	ctx context.Context,
+	checkID string,
+	wasPaused bool,
+	oldPausedSince *time.Time,
+	nextEnabled bool,
+	nextSnoozeUntil *time.Time,
+	now time.Time,
+) (*time.Time, error) {
+	nowPaused := isPausedAt(nextEnabled, nextSnoozeUntil, now)
+	switch {
+	case !wasPaused && nowPaused:
+		t := now.UTC()
+		return &t, nil
+	case wasPaused && nowPaused:
+		if oldPausedSince != nil {
+			t := oldPausedSince.UTC()
+			return &t, nil
+		}
+		t := now.UTC()
+		return &t, nil
+	case wasPaused && !nowPaused:
+		if oldPausedSince != nil && now.UTC().After(oldPausedSince.UTC()) {
+			if err := s.repo.InsertCheckGap(ctx, db.CheckGapRecord{
+				ID:        uuid.NewString(),
+				CheckID:   checkID,
+				StartedAt: oldPausedSince.UTC(),
+				EndedAt:   now.UTC(),
+				Reason:    GapReasonPaused,
+			}); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	default:
+		return nil, nil
+	}
+}
+
+func mapCheckRecordAt(rec db.CheckRecord, now time.Time) (Check, error) {
 	var conds []Condition
 	if rec.ConditionsJSON != "" {
 		if err := json.Unmarshal([]byte(rec.ConditionsJSON), &conds); err != nil {
@@ -1079,10 +1384,12 @@ func mapCheckRecord(rec db.CheckRecord) (Check, error) {
 	if conds == nil {
 		conds = []Condition{}
 	}
-	health := HealthState(rec.Health)
-	if health == "" {
-		health = HealthUnknown
+	var activeSnooze *time.Time
+	if rec.SnoozeUntil != nil && now.Before(rec.SnoozeUntil.UTC()) {
+		t := rec.SnoozeUntil.UTC()
+		activeSnooze = &t
 	}
+	health := effectiveHealth(rec, now)
 	return Check{
 		ID:                      rec.ID,
 		Name:                    rec.Name,
@@ -1098,6 +1405,9 @@ func mapCheckRecord(rec db.CheckRecord) (Check, error) {
 		SuccessThreshold:        rec.SuccessThreshold,
 		ReminderIntervalSeconds: rec.ReminderIntervalSeconds,
 		Enabled:                 rec.Enabled,
+		SnoozeUntil:             activeSnooze,
+		EntityType:              rec.EntityType,
+		EntityID:                rec.EntityID,
 		Notes:                   rec.Notes,
 		Health:                  health,
 		ConsecutiveFailures:     rec.ConsecutiveFailures,
@@ -1149,10 +1459,12 @@ func healthRank(h HealthState) int {
 		return 0
 	case HealthUnknown:
 		return 1
-	case HealthHealthy:
+	case HealthPaused:
 		return 2
-	default:
+	case HealthHealthy:
 		return 3
+	default:
+		return 4
 	}
 }
 

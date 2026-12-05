@@ -546,6 +546,15 @@ export const handlers = [
       results: [],
     });
   }),
+  http.get("/api/v1/checks", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      vault_configured: true,
+    });
+  }),
 ];
 
 export const server = setupServer(...handlers);

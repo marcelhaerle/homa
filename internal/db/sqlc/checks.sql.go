@@ -39,37 +39,45 @@ INSERT INTO checks (
     success_threshold,
     reminder_interval_seconds,
     enabled,
+    snooze_until,
+    paused_since,
+    entity_type,
+    entity_id,
     notes,
     health,
     consecutive_failures,
     consecutive_successes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at, snooze_until, paused_since, entity_type, entity_id
 `
 
 type CreateCheckParams struct {
-	ID                      string `json:"id"`
-	Name                    string `json:"name"`
-	Type                    string `json:"type"`
-	Target                  string `json:"target"`
-	HttpMethod              string `json:"http_method"`
-	DnsRecordType           string `json:"dns_record_type"`
-	DnsResolver             string `json:"dns_resolver"`
-	IntervalSeconds         int64  `json:"interval_seconds"`
-	TimeoutSeconds          int64  `json:"timeout_seconds"`
-	ConditionsJson          string `json:"conditions_json"`
-	FailureThreshold        int64  `json:"failure_threshold"`
-	SuccessThreshold        int64  `json:"success_threshold"`
-	ReminderIntervalSeconds int64  `json:"reminder_interval_seconds"`
-	Enabled                 int64  `json:"enabled"`
-	Notes                   string `json:"notes"`
-	Health                  string `json:"health"`
-	ConsecutiveFailures     int64  `json:"consecutive_failures"`
-	ConsecutiveSuccesses    int64  `json:"consecutive_successes"`
-	CreatedAt               string `json:"created_at"`
-	UpdatedAt               string `json:"updated_at"`
+	ID                      string         `json:"id"`
+	Name                    string         `json:"name"`
+	Type                    string         `json:"type"`
+	Target                  string         `json:"target"`
+	HttpMethod              string         `json:"http_method"`
+	DnsRecordType           string         `json:"dns_record_type"`
+	DnsResolver             string         `json:"dns_resolver"`
+	IntervalSeconds         int64          `json:"interval_seconds"`
+	TimeoutSeconds          int64          `json:"timeout_seconds"`
+	ConditionsJson          string         `json:"conditions_json"`
+	FailureThreshold        int64          `json:"failure_threshold"`
+	SuccessThreshold        int64          `json:"success_threshold"`
+	ReminderIntervalSeconds int64          `json:"reminder_interval_seconds"`
+	Enabled                 int64          `json:"enabled"`
+	SnoozeUntil             sql.NullString `json:"snooze_until"`
+	PausedSince             sql.NullString `json:"paused_since"`
+	EntityType              string         `json:"entity_type"`
+	EntityID                string         `json:"entity_id"`
+	Notes                   string         `json:"notes"`
+	Health                  string         `json:"health"`
+	ConsecutiveFailures     int64          `json:"consecutive_failures"`
+	ConsecutiveSuccesses    int64          `json:"consecutive_successes"`
+	CreatedAt               string         `json:"created_at"`
+	UpdatedAt               string         `json:"updated_at"`
 }
 
 func (q *Queries) CreateCheck(ctx context.Context, arg CreateCheckParams) (Check, error) {
@@ -88,6 +96,10 @@ func (q *Queries) CreateCheck(ctx context.Context, arg CreateCheckParams) (Check
 		arg.SuccessThreshold,
 		arg.ReminderIntervalSeconds,
 		arg.Enabled,
+		arg.SnoozeUntil,
+		arg.PausedSince,
+		arg.EntityType,
+		arg.EntityID,
 		arg.Notes,
 		arg.Health,
 		arg.ConsecutiveFailures,
@@ -123,6 +135,10 @@ func (q *Queries) CreateCheck(ctx context.Context, arg CreateCheckParams) (Check
 		&i.DnsResolver,
 		&i.ReminderIntervalSeconds,
 		&i.LastAlertedAt,
+		&i.SnoozeUntil,
+		&i.PausedSince,
+		&i.EntityType,
+		&i.EntityID,
 	)
 	return i, err
 }
@@ -151,7 +167,7 @@ func (q *Queries) DeleteCheckSecretsByCheckID(ctx context.Context, checkID strin
 }
 
 const getCheckByID = `-- name: GetCheckByID :one
-SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
+SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at, snooze_until, paused_since, entity_type, entity_id
 FROM checks
 WHERE id = ?
 `
@@ -186,6 +202,10 @@ func (q *Queries) GetCheckByID(ctx context.Context, id string) (Check, error) {
 		&i.DnsResolver,
 		&i.ReminderIntervalSeconds,
 		&i.LastAlertedAt,
+		&i.SnoozeUntil,
+		&i.PausedSince,
+		&i.EntityType,
+		&i.EntityID,
 	)
 	return i, err
 }
@@ -324,7 +344,7 @@ func (q *Queries) ListAllCheckSecrets(ctx context.Context) ([]CheckSecret, error
 }
 
 const listAllChecks = `-- name: ListAllChecks :many
-SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
+SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at, snooze_until, paused_since, entity_type, entity_id
 FROM checks
 ORDER BY LOWER(name) ASC, id ASC
 `
@@ -365,6 +385,10 @@ func (q *Queries) ListAllChecks(ctx context.Context) ([]Check, error) {
 			&i.DnsResolver,
 			&i.ReminderIntervalSeconds,
 			&i.LastAlertedAt,
+			&i.SnoozeUntil,
+			&i.PausedSince,
+			&i.EntityType,
+			&i.EntityID,
 		); err != nil {
 			return nil, err
 		}
@@ -545,6 +569,72 @@ func (q *Queries) ListCheckStateTransitionsByCheckID(ctx context.Context, arg Li
 	return items, nil
 }
 
+const listChecksByEntity = `-- name: ListChecksByEntity :many
+SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at, snooze_until, paused_since, entity_type, entity_id
+FROM checks
+WHERE entity_type = ? AND entity_id = ?
+ORDER BY LOWER(name) ASC, id ASC
+`
+
+type ListChecksByEntityParams struct {
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+}
+
+func (q *Queries) ListChecksByEntity(ctx context.Context, arg ListChecksByEntityParams) ([]Check, error) {
+	rows, err := q.db.QueryContext(ctx, listChecksByEntity, arg.EntityType, arg.EntityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Check{}
+	for rows.Next() {
+		var i Check
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Type,
+			&i.Target,
+			&i.HttpMethod,
+			&i.IntervalSeconds,
+			&i.TimeoutSeconds,
+			&i.ConditionsJson,
+			&i.FailureThreshold,
+			&i.SuccessThreshold,
+			&i.Enabled,
+			&i.Notes,
+			&i.Health,
+			&i.ConsecutiveFailures,
+			&i.ConsecutiveSuccesses,
+			&i.LastRunAt,
+			&i.LastStateChangeAt,
+			&i.LastResponseTimeMs,
+			&i.LastPassed,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DnsRecordType,
+			&i.DnsResolver,
+			&i.ReminderIntervalSeconds,
+			&i.LastAlertedAt,
+			&i.SnoozeUntil,
+			&i.PausedSince,
+			&i.EntityType,
+			&i.EntityID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateCheck = `-- name: UpdateCheck :one
 UPDATE checks
 SET name = ?,
@@ -560,29 +650,37 @@ SET name = ?,
     success_threshold = ?,
     reminder_interval_seconds = ?,
     enabled = ?,
+    snooze_until = ?,
+    paused_since = ?,
+    entity_type = ?,
+    entity_id = ?,
     notes = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at
+RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at, snooze_until, paused_since, entity_type, entity_id
 `
 
 type UpdateCheckParams struct {
-	Name                    string `json:"name"`
-	Type                    string `json:"type"`
-	Target                  string `json:"target"`
-	HttpMethod              string `json:"http_method"`
-	DnsRecordType           string `json:"dns_record_type"`
-	DnsResolver             string `json:"dns_resolver"`
-	IntervalSeconds         int64  `json:"interval_seconds"`
-	TimeoutSeconds          int64  `json:"timeout_seconds"`
-	ConditionsJson          string `json:"conditions_json"`
-	FailureThreshold        int64  `json:"failure_threshold"`
-	SuccessThreshold        int64  `json:"success_threshold"`
-	ReminderIntervalSeconds int64  `json:"reminder_interval_seconds"`
-	Enabled                 int64  `json:"enabled"`
-	Notes                   string `json:"notes"`
-	UpdatedAt               string `json:"updated_at"`
-	ID                      string `json:"id"`
+	Name                    string         `json:"name"`
+	Type                    string         `json:"type"`
+	Target                  string         `json:"target"`
+	HttpMethod              string         `json:"http_method"`
+	DnsRecordType           string         `json:"dns_record_type"`
+	DnsResolver             string         `json:"dns_resolver"`
+	IntervalSeconds         int64          `json:"interval_seconds"`
+	TimeoutSeconds          int64          `json:"timeout_seconds"`
+	ConditionsJson          string         `json:"conditions_json"`
+	FailureThreshold        int64          `json:"failure_threshold"`
+	SuccessThreshold        int64          `json:"success_threshold"`
+	ReminderIntervalSeconds int64          `json:"reminder_interval_seconds"`
+	Enabled                 int64          `json:"enabled"`
+	SnoozeUntil             sql.NullString `json:"snooze_until"`
+	PausedSince             sql.NullString `json:"paused_since"`
+	EntityType              string         `json:"entity_type"`
+	EntityID                string         `json:"entity_id"`
+	Notes                   string         `json:"notes"`
+	UpdatedAt               string         `json:"updated_at"`
+	ID                      string         `json:"id"`
 }
 
 func (q *Queries) UpdateCheck(ctx context.Context, arg UpdateCheckParams) (Check, error) {
@@ -600,6 +698,10 @@ func (q *Queries) UpdateCheck(ctx context.Context, arg UpdateCheckParams) (Check
 		arg.SuccessThreshold,
 		arg.ReminderIntervalSeconds,
 		arg.Enabled,
+		arg.SnoozeUntil,
+		arg.PausedSince,
+		arg.EntityType,
+		arg.EntityID,
 		arg.Notes,
 		arg.UpdatedAt,
 		arg.ID,
@@ -632,6 +734,72 @@ func (q *Queries) UpdateCheck(ctx context.Context, arg UpdateCheckParams) (Check
 		&i.DnsResolver,
 		&i.ReminderIntervalSeconds,
 		&i.LastAlertedAt,
+		&i.SnoozeUntil,
+		&i.PausedSince,
+		&i.EntityType,
+		&i.EntityID,
+	)
+	return i, err
+}
+
+const updateCheckPauseState = `-- name: UpdateCheckPauseState :one
+UPDATE checks
+SET enabled = ?,
+    snooze_until = ?,
+    paused_since = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at, snooze_until, paused_since, entity_type, entity_id
+`
+
+type UpdateCheckPauseStateParams struct {
+	Enabled     int64          `json:"enabled"`
+	SnoozeUntil sql.NullString `json:"snooze_until"`
+	PausedSince sql.NullString `json:"paused_since"`
+	UpdatedAt   string         `json:"updated_at"`
+	ID          string         `json:"id"`
+}
+
+func (q *Queries) UpdateCheckPauseState(ctx context.Context, arg UpdateCheckPauseStateParams) (Check, error) {
+	row := q.db.QueryRowContext(ctx, updateCheckPauseState,
+		arg.Enabled,
+		arg.SnoozeUntil,
+		arg.PausedSince,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i Check
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Target,
+		&i.HttpMethod,
+		&i.IntervalSeconds,
+		&i.TimeoutSeconds,
+		&i.ConditionsJson,
+		&i.FailureThreshold,
+		&i.SuccessThreshold,
+		&i.Enabled,
+		&i.Notes,
+		&i.Health,
+		&i.ConsecutiveFailures,
+		&i.ConsecutiveSuccesses,
+		&i.LastRunAt,
+		&i.LastStateChangeAt,
+		&i.LastResponseTimeMs,
+		&i.LastPassed,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DnsRecordType,
+		&i.DnsResolver,
+		&i.ReminderIntervalSeconds,
+		&i.LastAlertedAt,
+		&i.SnoozeUntil,
+		&i.PausedSince,
+		&i.EntityType,
+		&i.EntityID,
 	)
 	return i, err
 }

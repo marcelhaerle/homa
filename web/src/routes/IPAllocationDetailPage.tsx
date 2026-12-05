@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { DNSRecordFormDrawer } from "@/components/dns/DNSRecordFormDrawer";
 import { LinkedDNSRecordsSection } from "@/components/dns/LinkedDNSRecordsSection";
 import { IPAllocationFormDrawer } from "@/components/ipam/IPAllocationFormDrawer";
@@ -333,6 +334,12 @@ export function IPAllocationDetailPage() {
       <LinkedProxyRoutesSection
         routes={linkedRoutes}
         emptyMessage={`No reverse proxy routes target services on ${alloc.address}.`}
+      />
+
+      <EntityChecksPauseSection
+        entityType="ip"
+        entityId={alloc.id}
+        entityLabel={alloc.subnet_name ? `${alloc.address} (${alloc.subnet_name})` : alloc.address}
       />
 
       <EntityWikiSection

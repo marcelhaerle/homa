@@ -14,13 +14,17 @@ INSERT INTO checks (
     success_threshold,
     reminder_interval_seconds,
     enabled,
+    snooze_until,
+    paused_since,
+    entity_type,
+    entity_id,
     notes,
     health,
     consecutive_failures,
     consecutive_successes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetCheckByID :one
@@ -31,6 +35,12 @@ WHERE id = ?;
 -- name: ListAllChecks :many
 SELECT *
 FROM checks
+ORDER BY LOWER(name) ASC, id ASC;
+
+-- name: ListChecksByEntity :many
+SELECT *
+FROM checks
+WHERE entity_type = ? AND entity_id = ?
 ORDER BY LOWER(name) ASC, id ASC;
 
 -- name: UpdateCheck :one
@@ -48,7 +58,20 @@ SET name = ?,
     success_threshold = ?,
     reminder_interval_seconds = ?,
     enabled = ?,
+    snooze_until = ?,
+    paused_since = ?,
+    entity_type = ?,
+    entity_id = ?,
     notes = ?,
+    updated_at = ?
+WHERE id = ?
+RETURNING *;
+
+-- name: UpdateCheckPauseState :one
+UPDATE checks
+SET enabled = ?,
+    snooze_until = ?,
+    paused_since = ?,
     updated_at = ?
 WHERE id = ?
 RETURNING *;

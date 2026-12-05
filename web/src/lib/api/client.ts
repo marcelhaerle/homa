@@ -1497,11 +1497,15 @@ export type CheckHistoryResponse = components["schemas"]["CheckHistoryResult"];
 export type RunCheckResponse = components["schemas"]["RunCheckOutput"];
 export type CreateCheckPayload = components["schemas"]["CreateCheckBody"];
 export type UpdateCheckPayload = components["schemas"]["UpdateCheckBody"];
+export type BulkEntityChecksPausePayload = components["schemas"]["BulkEntityChecksPauseBody"];
+export type BulkEntityChecksPauseResponse = components["schemas"]["BulkEntityChecksPauseResult"];
 
 export interface ListChecksParams {
   search?: string;
   type?: "" | "http" | "tcp" | "dns" | "icmp" | "tls";
-  health?: "" | "unknown" | "healthy" | "unhealthy";
+  health?: "" | "unknown" | "healthy" | "unhealthy" | "paused";
+  entity_type?: string;
+  entity_id?: string;
   sort_by?: "name" | "type" | "health" | "interval_seconds" | "last_run_at" | "updated_at";
   sort_dir?: "asc" | "desc";
   page?: number;
@@ -1619,5 +1623,26 @@ export async function getCheckHistory(id: string, limit = 50): Promise<CheckHist
   return {
     transitions: data.transitions ?? [],
     gaps: data.gaps ?? [],
+  };
+}
+
+export async function bulkPauseEntityChecks(
+  entityType: string,
+  entityId: string,
+  payload: BulkEntityChecksPausePayload,
+): Promise<BulkEntityChecksPauseResponse> {
+  const { data, error } = await apiClient.POST(
+    "/api/v1/entities/{entity_type}/{entity_id}/checks/pause",
+    {
+      params: { path: { entity_type: entityType, entity_id: entityId } },
+      body: payload,
+    },
+  );
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update entity checks"));
+  }
+  return {
+    ...data,
+    items: data.items ?? [],
   };
 }

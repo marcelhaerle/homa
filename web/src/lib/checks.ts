@@ -1,4 +1,4 @@
-import type { CheckCondition } from "@/lib/api/client";
+import type { Check, CheckCondition } from "@/lib/api/client";
 
 export interface ResolvedHealth {
   tone: "ok" | "warn" | "err" | "neutral";
@@ -11,9 +11,26 @@ export function resolveCheckHealth(health: string): ResolvedHealth {
       return { tone: "ok", label: "Healthy" };
     case "unhealthy":
       return { tone: "err", label: "Unhealthy" };
+    case "paused":
+      return { tone: "warn", label: "Paused" };
     default:
       return { tone: "neutral", label: "Unknown" };
   }
+}
+
+export function isCheckPaused(check: Pick<Check, "health" | "enabled" | "snooze_until">): boolean {
+  return check.health === "paused" || !check.enabled || Boolean(check.snooze_until);
+}
+
+export const SNOOZE_PRESETS = [
+  { label: "15 minutes", minutes: 15 },
+  { label: "1 hour", minutes: 60 },
+  { label: "4 hours", minutes: 240 },
+  { label: "24 hours", minutes: 1440 },
+] as const;
+
+export function computeSnoozeUntilISO(minutes: number): string {
+  return new Date(Date.now() + minutes * 60_000).toISOString();
 }
 
 export type CheckType = "http" | "tcp" | "dns" | "icmp" | "tls";

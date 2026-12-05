@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { DNSRecordFormDrawer } from "@/components/dns/DNSRecordFormDrawer";
 import { DNSRecordsTable } from "@/components/dns/DNSRecordsTable";
 import { DNSZoneFormDrawer } from "@/components/dns/DNSZoneFormDrawer";
@@ -367,6 +368,8 @@ export function DNSZoneDetailPage() {
           </p>
         )}
       </section>
+
+      <EntityChecksPauseSection entityType="dns_zone" entityId={zone.id} entityLabel={zone.name} />
 
       <EntityWikiSection entityType="dns_zone" entityId={zone.id} entityLabel={zone.name} />
 

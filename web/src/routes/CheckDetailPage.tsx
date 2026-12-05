@@ -1,6 +1,7 @@
 import { CheckFormDrawer } from "@/components/checks/CheckFormDrawer";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/ui/markdown";
+import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
 import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
@@ -13,15 +14,18 @@ import {
   updateCheck,
 } from "@/lib/api/client";
 import {
+  SNOOZE_PRESETS,
+  computeSnoozeUntilISO,
   formatCheckType,
   formatConditionSummary,
   formatIntervalSeconds,
+  isCheckPaused,
   resolveCheckHealth,
 } from "@/lib/checks";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChevronRight, Pencil, Play, Trash2 } from "lucide-react";
+import { ChevronRight, Clock, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function CheckDetailPage() {
@@ -34,6 +38,7 @@ export function CheckDetailPage() {
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
   const [notesTab, setNotesTab] = useState<"write" | "preview">("write");
+  const [snoozeMinutes, setSnoozeMinutes] = useState<number>(60);
 
   const checkQuery = useQuery({
     queryKey: ["checks", "detail", checkId],
@@ -56,6 +61,15 @@ export function CheckDetailPage() {
   const runNowMutation = useMutation({
     mutationFn: () => runCheckNow(checkId),
     onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+    },
+  });
+
+  const pauseActionMutation = useMutation({
+    mutationFn: (payload: { enabled?: boolean; snooze_until?: string; clear_snooze?: boolean }) =>
+      updateCheck(checkId, payload),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(["checks", "detail", checkId], updated);
       await queryClient.invalidateQueries({ queryKey: ["checks"] });
     },
   });
@@ -113,6 +127,7 @@ export function CheckDetailPage() {
 
   const check = checkQuery.data;
   const health = resolveCheckHealth(check.health);
+  const paused = isCheckPaused(check);
   const results = resultsQuery.data?.items ?? [];
   const transitions = historyQuery.data?.transitions ?? [];
   const gaps = historyQuery.data?.gaps ?? [];
@@ -141,6 +156,11 @@ export function CheckDetailPage() {
                   Disabled
                 </span>
               )}
+              {check.snooze_until && (
+                <span className="bg-surface px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
+                  Snoozed until {formatUTCTimestamp(check.snooze_until)}
+                </span>
+              )}
             </div>
             <p className="font-mono text-[13px] text-ink-muted">
               {formatCheckType(check.type)}
@@ -154,11 +174,29 @@ export function CheckDetailPage() {
             <Button
               variant="primary"
               size="sm"
-              disabled={runNowMutation.isPending}
+              disabled={runNowMutation.isPending || paused}
+              title={paused ? "Paused Checks do not run" : undefined}
               onClick={() => runNowMutation.mutate()}
             >
               <Play size={14} strokeWidth={1.5} />
               {runNowMutation.isPending ? "Running..." : "Run now"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={pauseActionMutation.isPending}
+              onClick={() =>
+                pauseActionMutation.mutate(
+                  paused ? { enabled: true, clear_snooze: true } : { enabled: false },
+                )
+              }
+            >
+              {paused ? (
+                <Play size={14} strokeWidth={1.5} />
+              ) : (
+                <Pause size={14} strokeWidth={1.5} />
+              )}
+              {paused ? "Resume" : "Pause"}
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setEditDrawerOpen(true)}>
               <Pencil size={14} strokeWidth={1.5} />
@@ -187,6 +225,68 @@ export function CheckDetailPage() {
             : "Failed to run check."}
         </div>
       )}
+
+      {pauseActionMutation.isError && (
+        <div
+          role="alert"
+          className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err"
+        >
+          {pauseActionMutation.error instanceof Error
+            ? pauseActionMutation.error.message
+            : "Failed to update pause state."}
+        </div>
+      )}
+
+      <section className="flex flex-wrap items-center justify-between gap-4 bg-surface px-5 py-3.5">
+        <div className="space-y-0.5">
+          <p className="text-[12px] font-medium text-ink">Maintenance &amp; Snooze</p>
+          <p className="text-[12px] text-ink-muted">
+            {check.snooze_until
+              ? `Snoozed until ${formatUTCTimestamp(check.snooze_until)}. Paused periods are recorded as no-data gaps.`
+              : !check.enabled
+                ? "Check is disabled and will not run or send alerts until resumed."
+                : "Temporarily silence this Check for planned work without alerts or uptime impact."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            aria-label="Snooze duration"
+            value={String(snoozeMinutes)}
+            onChange={(e) => setSnoozeMinutes(Number(e.target.value))}
+            className="h-8 w-32 text-[12px]"
+          >
+            {SNOOZE_PRESETS.map((preset) => (
+              <option key={preset.minutes} value={preset.minutes}>
+                {preset.label}
+              </option>
+            ))}
+          </Select>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={pauseActionMutation.isPending}
+            onClick={() =>
+              pauseActionMutation.mutate({
+                enabled: true,
+                snooze_until: computeSnoozeUntilISO(snoozeMinutes),
+              })
+            }
+          >
+            <Clock size={13} strokeWidth={1.5} />
+            Snooze
+          </Button>
+          {check.snooze_until && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={pauseActionMutation.isPending}
+              onClick={() => pauseActionMutation.mutate({ clear_snooze: true })}
+            >
+              Clear snooze
+            </Button>
+          )}
+        </div>
+      </section>
 
       <section className="grid grid-cols-2 gap-4 bg-surface p-5 sm:grid-cols-4">
         <div className="space-y-1">
@@ -373,7 +473,11 @@ export function CheckDetailPage() {
                 <div key={gap.id} className="space-y-1 px-4 py-3 text-[13px]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-ink">
-                      {gap.reason === "homa_downtime" ? "Homa downtime" : gap.reason}
+                      {gap.reason === "homa_downtime"
+                        ? "Homa downtime"
+                        : gap.reason === "paused"
+                          ? "Paused"
+                          : gap.reason}
                     </span>
                     <span className="font-mono text-[12px] text-ink-faint">no data</span>
                   </div>
