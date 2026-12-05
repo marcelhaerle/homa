@@ -563,6 +563,7 @@ func (s *Service) DeleteService(ctx context.Context, id string) error {
 	if !deleted {
 		return ErrNotFound
 	}
+	s.notifyEntityDeleted(ctx, EntityTypeService, id)
 	return nil
 }
 

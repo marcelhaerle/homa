@@ -555,6 +555,27 @@ export const handlers = [
       vault_configured: true,
     });
   }),
+  http.get("/api/v1/checks/suggestions", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+    });
+  }),
+  http.get("/api/v1/entities/:entityType/:entityId/health", ({ params }) => {
+    return HttpResponse.json({
+      entity_type: String(params.entityType),
+      entity_id: String(params.entityId),
+      health: "unknown",
+      total_checks: 0,
+      enabled_checks: 0,
+      healthy_checks: 0,
+      unhealthy_checks: 0,
+      unknown_checks: 0,
+      paused_checks: 0,
+      checks: [],
+      suggestions: [],
+    });
+  }),
 ];
 
 export const server = setupServer(...handlers);

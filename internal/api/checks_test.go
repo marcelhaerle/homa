@@ -183,11 +183,15 @@ func openChecksTestEnvWithVault(t *testing.T, dbPath string, clock *fakeClock, b
 	checkRepo := db.NewSQLiteCheckRepository(conn)
 	checkResultRepo := db.NewSQLCheckResultRepository(conn)
 	checkSvc := checks.NewService(checkRepo, checkResultRepo, checks.Options{
-		Clock:     clock.Now,
-		NetProber: prober,
-		Jitter:    func(time.Duration) time.Duration { return 0 },
-		Vault:     vault,
+		Clock:      clock.Now,
+		NetProber:  prober,
+		Jitter:     func(time.Duration) time.Duration { return 0 },
+		Vault:      vault,
+		Inventory:  invRepo,
+		Automation: autoRepo,
 	})
+	invSvc.SetEntityDeleteHook(checkSvc.HandleEntityDeleted)
+	autoSvc.SetEntityDeleteHook(checkSvc.HandleEntityDeleted)
 	if err := checkSvc.Start(ctx); err != nil {
 		t.Fatalf("start check runner: %v", err)
 	}

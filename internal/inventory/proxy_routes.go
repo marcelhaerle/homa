@@ -385,6 +385,7 @@ func (s *Service) DeleteReverseProxyRoute(ctx context.Context, id string) error 
 	if getErr == nil && existing.TargetID != nil {
 		s.notifyProxyRouteChange(ctx, existing.TargetID, fmt.Sprintf("Deleted reverse proxy route %s", existing.Hostname))
 	}
+	s.notifyEntityDeleted(ctx, EntityTypeProxyRoute, id)
 	return nil
 }
 

@@ -1499,6 +1499,10 @@ export type CreateCheckPayload = components["schemas"]["CreateCheckBody"];
 export type UpdateCheckPayload = components["schemas"]["UpdateCheckBody"];
 export type BulkEntityChecksPausePayload = components["schemas"]["BulkEntityChecksPauseBody"];
 export type BulkEntityChecksPauseResponse = components["schemas"]["BulkEntityChecksPauseResult"];
+export type CheckDrift = components["schemas"]["CheckDrift"];
+export type CheckSuggestion = components["schemas"]["CheckSuggestion"];
+export type CheckSuggestionListResponse = components["schemas"]["CheckSuggestionListResult"];
+export type EntityHealthResponse = components["schemas"]["EntityHealthSummary"];
 
 export interface ListChecksParams {
   search?: string;
@@ -1644,5 +1648,51 @@ export async function bulkPauseEntityChecks(
   return {
     ...data,
     items: data.items ?? [],
+  };
+}
+
+export interface ListCheckSuggestionsParams {
+  entity_type?: string;
+  entity_id?: string;
+}
+
+export async function listCheckSuggestions(
+  params: ListCheckSuggestionsParams = {},
+): Promise<CheckSuggestionListResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/suggestions", {
+    params: { query: params },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check suggestions"));
+  }
+  return {
+    ...data,
+    items: (data.items ?? []).map((item) => ({
+      ...item,
+      conditions: item.conditions ?? [],
+    })),
+  };
+}
+
+export async function getEntityHealth(
+  entityType: string,
+  entityId: string,
+): Promise<EntityHealthResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/entities/{entity_type}/{entity_id}/health", {
+    params: { path: { entity_type: entityType, entity_id: entityId } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load entity health"));
+  }
+  return {
+    ...data,
+    checks: (data.checks ?? []).map((c) => ({
+      ...c,
+      conditions: c.conditions ?? [],
+    })),
+    suggestions: (data.suggestions ?? []).map((s) => ({
+      ...s,
+      conditions: s.conditions ?? [],
+    })),
   };
 }

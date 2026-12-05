@@ -328,12 +328,20 @@ func (s *Service) UpdateNode(ctx context.Context, id string, input UpdateNodeInp
 
 // DeleteNode deletes a node, detaching any direct children and removing its tag assignments.
 func (s *Service) DeleteNode(ctx context.Context, id string) error {
+	var cascadedServices []db.ServiceRecord
+	if s.entityDeleteHook != nil {
+		cascadedServices, _ = s.repo.ListServicesByNode(ctx, id)
+	}
 	deleted, err := s.repo.DeleteNode(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !deleted {
 		return ErrNotFound
+	}
+	s.notifyEntityDeleted(ctx, EntityTypeNode, id)
+	for _, svc := range cascadedServices {
+		s.notifyEntityDeleted(ctx, EntityTypeService, svc.ID)
 	}
 	return nil
 }

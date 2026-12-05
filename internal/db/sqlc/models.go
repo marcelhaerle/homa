@@ -146,6 +146,7 @@ type Check struct {
 	PausedSince             sql.NullString `json:"paused_since"`
 	EntityType              string         `json:"entity_type"`
 	EntityID                string         `json:"entity_id"`
+	Orphaned                int64          `json:"orphaned"`
 }
 
 type CheckGap struct {

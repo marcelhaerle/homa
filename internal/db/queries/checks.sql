@@ -18,13 +18,14 @@ INSERT INTO checks (
     paused_since,
     entity_type,
     entity_id,
+    orphaned,
     notes,
     health,
     consecutive_failures,
     consecutive_successes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetCheckByID :one
@@ -62,10 +63,19 @@ SET name = ?,
     paused_since = ?,
     entity_type = ?,
     entity_id = ?,
+    orphaned = ?,
     notes = ?,
     updated_at = ?
 WHERE id = ?
 RETURNING *;
+
+-- name: OrphanChecksByEntity :execrows
+UPDATE checks
+SET entity_type = '',
+    entity_id = '',
+    orphaned = 1,
+    updated_at = ?
+WHERE entity_type = ? AND entity_id = ?;
 
 -- name: UpdateCheckPauseState :one
 UPDATE checks

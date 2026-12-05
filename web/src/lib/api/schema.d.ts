@@ -404,6 +404,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checks/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List suggested Checks
+         * @description Computes on-demand suggested Checks across the inventory (or for one Entity), omitting suggestions already covered by an existing Check.
+         */
+        get: operations["list-check-suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/checks/{id}": {
         parameters: {
             query?: never;
@@ -922,6 +942,26 @@ export interface paths {
          * @description Pauses, snoozes until a future time, or resumes all Checks linked to an Entity in a single action.
          */
         post: operations["bulk-pause-entity-checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{entity_type}/{entity_id}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Entity Health and linked Checks
+         * @description Returns derived Health (worst of enabled linked Checks, non-cascading), linked Checks with drift hints, and on-demand suggested Checks for an Entity.
+         */
+        get: operations["get-entity-health"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1898,10 +1938,16 @@ export interface components {
             dns_record_type?: string;
             /** @description Optional DNS resolver address (host or host:port) for dns Checks */
             dns_resolver?: string;
+            /** @description Present when the linked Entity's current address differs from this Check's target */
+            drift?: components["schemas"]["CheckDrift"];
             /** @description Whether the runner executes this Check */
             enabled: boolean;
+            /** @description Frontend route to the linked Entity, when available */
+            entity_detail_url?: string;
             /** @description Optional linked Entity identifier */
             entity_id?: string;
+            /** @description Resolved human-readable label of the linked Entity */
+            entity_label?: string;
             /** @description Optional linked Entity type (node, service, dns_record, proxy_route, etc.) */
             entity_type?: string;
             /**
@@ -1950,6 +1996,8 @@ export interface components {
             name: string;
             /** @description Markdown documentation Notes */
             notes?: string;
+            /** @description True when a previously linked Entity was deleted (the Check stays unlinked and continues running) */
+            orphaned: boolean;
             /**
              * Format: int64
              * @description Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
@@ -1979,6 +2027,12 @@ export interface components {
              * @description Last modification timestamp
              */
             updated_at: string;
+        };
+        CheckDrift: {
+            /** @description Current address or target derived from the linked Entity */
+            expected_target: string;
+            /** @description Human-readable explanation of why the target differs from the linked Entity */
+            reason: string;
         };
         CheckGap: {
             /** @description Parent Check identifier */
@@ -2107,6 +2161,43 @@ export interface components {
             reason?: string;
             /** @description New Health state */
             to_health: string;
+        };
+        CheckSuggestion: {
+            /** @description Suggested Conditions */
+            conditions: components["schemas"]["Condition"][] | null;
+            /** @description Suggested DNS record type (for dns Checks) */
+            dns_record_type?: string;
+            /** @description Entity identifier */
+            entity_id: string;
+            /** @description Human-readable Entity name */
+            entity_label: string;
+            /** @description Entity type (node, service, dns_record, proxy_route) */
+            entity_type: string;
+            /** @description Suggested HTTP method (for http Checks) */
+            http_method?: string;
+            /** @description Suggested Check name */
+            name: string;
+            /** @description Short explanation of why this Check is suggested */
+            reason: string;
+            /** @description Suggested probe target */
+            target: string;
+            /** @description Suggested Check probe type */
+            type: string;
+        };
+        CheckSuggestionListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckSuggestionListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Suggested Checks not yet covered by any existing Check */
+            items: components["schemas"]["CheckSuggestion"][] | null;
+            /**
+             * Format: int64
+             * @description Total number of suggested Checks
+             */
+            total: number;
         };
         Condition: {
             /** @description Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms; dns: resolved, answer, response_time_ms; icmp: reachable, response_time_ms; tls: cert_days_remaining, response_time_ms) */
@@ -3012,6 +3103,54 @@ export interface components {
              * @description Entities with no scan reachability telemetry yet
              */
             unknown: number;
+        };
+        EntityHealthSummary: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/EntityHealthSummary.json
+             */
+            readonly $schema?: string;
+            /** @description Checks linked to this Entity */
+            checks: components["schemas"]["Check"][] | null;
+            /**
+             * Format: int64
+             * @description Number of active (non-paused) Checks linked to this Entity
+             */
+            enabled_checks: number;
+            /** @description Entity identifier */
+            entity_id: string;
+            /** @description Entity type */
+            entity_type: string;
+            /** @description Derived Entity Health (worst of enabled linked Checks; unknown when none or none has run; paused when all are paused) */
+            health: string;
+            /**
+             * Format: int64
+             * @description Number of enabled Healthy Checks
+             */
+            healthy_checks: number;
+            /**
+             * Format: int64
+             * @description Number of paused (disabled or snoozed) Checks
+             */
+            paused_checks: number;
+            /** @description Suggested Checks for this Entity not yet covered by any Check */
+            suggestions: components["schemas"]["CheckSuggestion"][] | null;
+            /**
+             * Format: int64
+             * @description Total Checks linked to this Entity
+             */
+            total_checks: number;
+            /**
+             * Format: int64
+             * @description Number of enabled Unhealthy Checks
+             */
+            unhealthy_checks: number;
+            /**
+             * Format: int64
+             * @description Number of enabled Unknown Checks
+             */
+            unknown_checks: number;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -5567,6 +5706,8 @@ export interface components {
              * @example https://example.com/api/schemas/UpdateCheckBody.json
              */
             readonly $schema?: string;
+            /** @description Set true to clear the orphaned flag after acknowledging a deleted linked Entity */
+            clear_orphaned?: boolean;
             /** @description Set true to clear an active snooze immediately */
             clear_snooze?: boolean;
             /** @description Complete replacement list of Conditions */
@@ -7035,6 +7176,40 @@ export interface operations {
             };
         };
     };
+    "list-check-suggestions": {
+        parameters: {
+            query?: {
+                /** @description Optional Entity type filter (node, service, dns_record, proxy_route, etc.) */
+                entity_type?: string;
+                /** @description Optional Entity ID filter (requires entity_type) */
+                entity_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckSuggestionListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-check": {
         parameters: {
             query?: never;
@@ -8213,6 +8388,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkEntityChecksPauseResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-entity-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entity type (node, service, dns_record, proxy_route, etc.) */
+                entity_type: string;
+                /** @description Entity identifier */
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityHealthSummary"];
                 };
             };
             /** @description Error */

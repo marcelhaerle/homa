@@ -72,6 +72,7 @@ type updateCheckBody struct {
 	ClearSnooze             bool                  `json:"clear_snooze,omitempty" doc:"Set true to clear an active snooze immediately"`
 	EntityType              *string               `json:"entity_type,omitempty" doc:"Updated linked Entity type"`
 	EntityID                *string               `json:"entity_id,omitempty" doc:"Updated linked Entity ID"`
+	ClearOrphaned           bool                  `json:"clear_orphaned,omitempty" doc:"Set true to clear the orphaned flag after acknowledging a deleted linked Entity"`
 	Notes                   *string               `json:"notes,omitempty" doc:"Updated Markdown documentation Notes"`
 }
 
@@ -124,6 +125,24 @@ type bulkEntityChecksPauseRequest struct {
 
 type bulkEntityChecksPauseOutput struct {
 	Body checks.BulkEntityChecksPauseResult
+}
+
+type listCheckSuggestionsInput struct {
+	EntityType string `query:"entity_type" doc:"Optional Entity type filter (node, service, dns_record, proxy_route, etc.)"`
+	EntityID   string `query:"entity_id" doc:"Optional Entity ID filter (requires entity_type)"`
+}
+
+type listCheckSuggestionsOutput struct {
+	Body checks.CheckSuggestionListResult
+}
+
+type getEntityHealthInput struct {
+	EntityType string `path:"entity_type" doc:"Entity type (node, service, dns_record, proxy_route, etc.)"`
+	EntityID   string `path:"entity_id" doc:"Entity identifier"`
+}
+
+type getEntityHealthOutput struct {
+	Body checks.EntityHealthSummary
 }
 
 func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *checks.Service) {
@@ -261,6 +280,7 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			ClearSnooze:             input.Body.ClearSnooze,
 			EntityType:              input.Body.EntityType,
 			EntityID:                input.Body.EntityID,
+			ClearOrphaned:           input.Body.ClearOrphaned,
 			Notes:                   input.Body.Notes,
 		})
 		if err != nil {
@@ -357,6 +377,40 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			return nil, mapCheckError(err)
 		}
 		return &bulkEntityChecksPauseOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "list-check-suggestions",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/checks/suggestions",
+		Summary:     "List suggested Checks",
+		Description: "Computes on-demand suggested Checks across the inventory (or for one Entity), omitting suggestions already covered by an existing Check.",
+		Tags:        []string{"Checks"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *listCheckSuggestionsInput) (*listCheckSuggestionsOutput, error) {
+		res, err := checkSvc.ListSuggestions(ctx, input.EntityType, input.EntityID)
+		if err != nil {
+			return nil, mapCheckError(err)
+		}
+		return &listCheckSuggestionsOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-entity-health",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/entities/{entity_type}/{entity_id}/health",
+		Summary:     "Get Entity Health and linked Checks",
+		Description: "Returns derived Health (worst of enabled linked Checks, non-cascading), linked Checks with drift hints, and on-demand suggested Checks for an Entity.",
+		Tags:        []string{"Checks"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *getEntityHealthInput) (*getEntityHealthOutput, error) {
+		res, err := checkSvc.GetEntityHealth(ctx, input.EntityType, input.EntityID)
+		if err != nil {
+			return nil, mapCheckError(err)
+		}
+		return &getEntityHealthOutput{Body: res}, nil
 	})
 }
 

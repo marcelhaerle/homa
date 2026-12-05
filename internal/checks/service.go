@@ -34,6 +34,8 @@ type Options struct {
 	Jitter     func(max time.Duration) time.Duration
 	Vault      *secrets.Vault
 	EventHook  func(webhooks.Event)
+	Inventory  InventoryReader
+	Automation AutomationReader
 }
 
 // Service manages Check Entities, runs recurring probes, persists Check Results,
@@ -42,6 +44,8 @@ type Service struct {
 	repo       db.CheckRepository
 	results    db.CheckResultRepository
 	vault      *secrets.Vault
+	inv        InventoryReader
+	auto       AutomationReader
 	clock      func() time.Time
 	httpClient *http.Client
 	prober     NetProber
@@ -84,6 +88,8 @@ func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts 
 		repo:       repo,
 		results:    results,
 		vault:      opts.Vault,
+		inv:        opts.Inventory,
+		auto:       opts.Automation,
 		clock:      clock,
 		httpClient: client,
 		prober:     prober,
@@ -424,6 +430,9 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 		return Check{}, err
 	}
 	chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, secretRecords)
+	if snap, snapErr := s.loadInventorySnapshot(ctx); snapErr == nil {
+		enrichCheck(&chk, snap)
+	}
 	if chk.Enabled {
 		s.startLoop(chk)
 	}
@@ -455,6 +464,9 @@ func (s *Service) GetCheck(ctx context.Context, id string) (Check, error) {
 		}
 		chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, secRecs)
 	}
+	if snap, snapErr := s.loadInventorySnapshot(ctx); snapErr == nil {
+		enrichCheck(&chk, snap)
+	}
 	return chk, nil
 }
 
@@ -476,6 +488,10 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 	}
 
 	now := s.clock().UTC()
+	snap, err := s.loadInventorySnapshot(ctx)
+	if err != nil {
+		return CheckListResult{}, err
+	}
 	search := strings.ToLower(strings.TrimSpace(input.Search))
 	filterType := strings.ToLower(strings.TrimSpace(input.Type))
 	filterHealth := strings.ToLower(strings.TrimSpace(input.Health))
@@ -493,6 +509,7 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 			return CheckListResult{}, err
 		}
 		chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, secretsByCheckID[chk.ID])
+		enrichCheck(&chk, snap)
 		if filterType != "" && string(chk.Type) != filterType {
 			continue
 		}
@@ -710,6 +727,11 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		return Check{}, err
 	}
 
+	orphaned := existingRec.Orphaned
+	if (entityType != "" && entityID != "") || input.ClearOrphaned {
+		orphaned = false
+	}
+
 	notes := existing.Notes
 	if input.Notes != nil {
 		notes = strings.TrimSpace(*input.Notes)
@@ -754,6 +776,7 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		PausedSince:             nextPausedSince,
 		EntityType:              entityType,
 		EntityID:                entityID,
+		Orphaned:                orphaned,
 		Notes:                   notes,
 		UpdatedAt:               now,
 	})
@@ -774,6 +797,9 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		return Check{}, err
 	}
 	chk.HTTPAuth = buildHTTPAuthStatus(chk.Type, nextSecrets)
+	if snap, snapErr := s.loadInventorySnapshot(ctx); snapErr == nil {
+		enrichCheck(&chk, snap)
+	}
 	if chk.Enabled {
 		s.startLoop(chk)
 	} else {
@@ -1408,6 +1434,7 @@ func mapCheckRecordAt(rec db.CheckRecord, now time.Time) (Check, error) {
 		SnoozeUntil:             activeSnooze,
 		EntityType:              rec.EntityType,
 		EntityID:                rec.EntityID,
+		Orphaned:                rec.Orphaned,
 		Notes:                   rec.Notes,
 		Health:                  health,
 		ConsecutiveFailures:     rec.ConsecutiveFailures,

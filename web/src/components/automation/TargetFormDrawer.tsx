@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Drawer } from "@/components/ui/drawer";
@@ -1017,6 +1018,16 @@ export function TargetFormDrawer({
           </Button>
         </div>
       </form>
+
+      {open && target && (
+        <div className="mt-6">
+          <EntityChecksPauseSection
+            entityType="automation_target"
+            entityId={target.id}
+            entityLabel={target.name}
+          />
+        </div>
+      )}
 
       {open && target && (
         <EntityWikiSection

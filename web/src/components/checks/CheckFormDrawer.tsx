@@ -32,6 +32,9 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 interface CheckFormDrawerProps {
   open: boolean;
   editingCheck?: Check | null;
+  defaultEntityType?: string;
+  defaultEntityId?: string;
+  defaultEntityLabel?: string;
   vaultConfigured?: boolean;
   vaultError?: string;
   onClose: () => void;
@@ -51,6 +54,9 @@ const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
 export function CheckFormDrawer({
   open,
   editingCheck,
+  defaultEntityType,
+  defaultEntityId,
+  defaultEntityLabel,
   vaultConfigured = true,
   vaultError,
   onClose,
@@ -73,6 +79,8 @@ export function CheckFormDrawer({
   const failThresholdId = useId();
   const succThresholdId = useId();
   const reminderIntervalId = useId();
+  const entityTypeId = useId();
+  const entityIdInputId = useId();
   const notesId = useId();
 
   const [name, setName] = useState("");
@@ -94,6 +102,8 @@ export function CheckFormDrawer({
   const [successThreshold, setSuccessThreshold] = useState("2");
   const [reminderIntervalSeconds, setReminderIntervalSeconds] = useState("0");
   const [enabled, setEnabled] = useState(true);
+  const [entityType, setEntityType] = useState("");
+  const [entityId, setEntityId] = useState("");
   const [conditions, setConditions] = useState<CheckCondition[]>(() =>
     defaultConditionsForType("http"),
   );
@@ -134,6 +144,8 @@ export function CheckFormDrawer({
       setSuccessThreshold(String(editingCheck.success_threshold));
       setReminderIntervalSeconds(String(editingCheck.reminder_interval_seconds ?? 0));
       setEnabled(editingCheck.enabled);
+      setEntityType(editingCheck.entity_type ?? "");
+      setEntityId(editingCheck.entity_id ?? "");
       setConditions(
         editingCheck.conditions && editingCheck.conditions.length > 0
           ? editingCheck.conditions.map((c) => ({ ...c }))
@@ -154,10 +166,12 @@ export function CheckFormDrawer({
       setSuccessThreshold("2");
       setReminderIntervalSeconds("0");
       setEnabled(true);
+      setEntityType(defaultEntityType ?? "");
+      setEntityId(defaultEntityId ?? "");
       setConditions(defaultConditionsForType("http"));
       setNotes("");
     }
-  }, [open, editingCheck]);
+  }, [open, editingCheck, defaultEntityType, defaultEntityId]);
 
   const buildHTTPAuthPayload = (): CheckHTTPAuthInput | undefined => {
     if (type !== "http") {
@@ -229,6 +243,8 @@ export function CheckFormDrawer({
           success_threshold: Number.isNaN(parsedSuccess) ? 0 : parsedSuccess,
           reminder_interval_seconds: Number.isNaN(parsedReminder) ? 0 : parsedReminder,
           enabled,
+          entity_type: entityType.trim(),
+          entity_id: entityId.trim(),
           conditions,
           notes,
         };
@@ -249,6 +265,9 @@ export function CheckFormDrawer({
         success_threshold: Number.isNaN(parsedSuccess) ? 0 : parsedSuccess,
         reminder_interval_seconds: Number.isNaN(parsedReminder) ? 0 : parsedReminder,
         enabled,
+        ...(entityType.trim() && entityId.trim()
+          ? { entity_type: entityType.trim(), entity_id: entityId.trim() }
+          : {}),
         conditions,
         notes,
       };
@@ -828,6 +847,84 @@ export function CheckFormDrawer({
             while the Check stays Unhealthy. Set to <span className="font-mono">0</span> to disable
             reminders.
           </p>
+        </div>
+
+        <div className="space-y-3 bg-surface px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-medium text-ink">Linked Entity (Optional)</p>
+              <p className="text-[12px] text-ink-muted">
+                Associate this Check with an Entity to roll up its Health and detect target drift.
+                The Check keeps its own target value.
+              </p>
+            </div>
+            {(entityType || entityId) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setEntityType("");
+                  setEntityId("");
+                }}
+              >
+                Unlink
+              </Button>
+            )}
+          </div>
+          {defaultEntityLabel &&
+            entityType === (defaultEntityType ?? "") &&
+            entityId === (defaultEntityId ?? "") && (
+              <p className="text-[12px] text-ink-muted">
+                Linked to <span className="font-medium text-ink">{defaultEntityLabel}</span>
+              </p>
+            )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label
+                htmlFor={entityTypeId}
+                className="block text-[12px] font-medium text-ink-muted"
+              >
+                Entity Type
+              </label>
+              <Select
+                id={entityTypeId}
+                value={entityType}
+                onChange={(e) => {
+                  setEntityType(e.target.value);
+                  if (!e.target.value) {
+                    setEntityId("");
+                  }
+                }}
+              >
+                <option value="">None (Standalone)</option>
+                <option value="node">Node</option>
+                <option value="service">Service</option>
+                <option value="dns_record">DNS Record</option>
+                <option value="proxy_route">Proxy Route</option>
+                <option value="dns_zone">DNS Zone</option>
+                <option value="subnet">Subnet</option>
+                <option value="ip">IP Allocation</option>
+                <option value="automation_target">Automation Target</option>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor={entityIdInputId}
+                className="block text-[12px] font-medium text-ink-muted"
+              >
+                Entity ID
+              </label>
+              <Input
+                id={entityIdInputId}
+                value={entityId}
+                disabled={!entityType}
+                onChange={(e) => setEntityId(e.target.value)}
+                placeholder={entityType ? "Entity UUID" : "Select an Entity type first"}
+                className="font-mono text-[12px]"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="flex items-center justify-between bg-surface px-4 py-3">

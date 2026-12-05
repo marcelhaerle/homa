@@ -423,6 +423,10 @@ func (s *Service) UpdateDNSZone(ctx context.Context, id string, input UpdateDNSZ
 // DeleteDNSZone removes a DNS zone, its cascaded DNS records, and its tag assignments.
 func (s *Service) DeleteDNSZone(ctx context.Context, id string) error {
 	existing, getErr := s.repo.GetDNSZoneByID(ctx, id)
+	var cascadedRecords []db.DNSRecordRow
+	if s.entityDeleteHook != nil {
+		cascadedRecords, _ = s.repo.ListDNSRecordsByZone(ctx, id)
+	}
 	deleted, err := s.repo.DeleteDNSZone(ctx, id)
 	if err != nil {
 		return err
@@ -432,6 +436,10 @@ func (s *Service) DeleteDNSZone(ctx context.Context, id string) error {
 	}
 	if getErr == nil && existing.TargetID != nil {
 		s.notifyDNSChange(ctx, existing.TargetID, fmt.Sprintf("Deleted DNS zone %s", existing.Name))
+	}
+	s.notifyEntityDeleted(ctx, EntityTypeDNSZone, id)
+	for _, rec := range cascadedRecords {
+		s.notifyEntityDeleted(ctx, EntityTypeDNSRecord, rec.ID)
 	}
 	return nil
 }
@@ -778,6 +786,7 @@ func (s *Service) DeleteDNSRecord(ctx context.Context, id string) error {
 		fqdn := formatDNSFQDN(existing.Name, zone.Name)
 		s.notifyDNSChange(ctx, zone.TargetID, fmt.Sprintf("Deleted managed %s record %s", existing.RecordType, fqdn))
 	}
+	s.notifyEntityDeleted(ctx, EntityTypeDNSRecord, id)
 	return nil
 }
 

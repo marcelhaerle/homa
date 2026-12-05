@@ -30,6 +30,7 @@ type CheckRecord struct {
 	PausedSince             *time.Time
 	EntityType              string
 	EntityID                string
+	Orphaned                bool
 	Notes                   string
 	Health                  string
 	ConsecutiveFailures     int
@@ -105,6 +106,7 @@ type CheckRepository interface {
 	ListChecksByEntity(ctx context.Context, entityType, entityID string) ([]CheckRecord, error)
 	UpdateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
 	UpdateCheckPauseState(ctx context.Context, id string, enabled bool, snoozeUntil, pausedSince *time.Time, updatedAt time.Time) (CheckRecord, error)
+	OrphanChecksByEntity(ctx context.Context, entityType, entityID string, updatedAt time.Time) (int64, error)
 	DeleteCheck(ctx context.Context, id string) (bool, error)
 	RecordCheckState(ctx context.Context, state CheckStateUpdate, transition *CheckStateTransitionRecord) error
 	ListCheckStateTransitions(ctx context.Context, checkID string, limit int) ([]CheckStateTransitionRecord, error)
@@ -169,6 +171,7 @@ func (r *SQLiteCheckRepository) CreateCheck(ctx context.Context, rec CheckRecord
 		PausedSince:             nullableTimePtr(rec.PausedSince),
 		EntityType:              rec.EntityType,
 		EntityID:                rec.EntityID,
+		Orphaned:                boolToInt64(rec.Orphaned),
 		Notes:                   rec.Notes,
 		Health:                  rec.Health,
 		ConsecutiveFailures:     int64(rec.ConsecutiveFailures),
@@ -251,6 +254,7 @@ func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord
 		PausedSince:             nullableTimePtr(rec.PausedSince),
 		EntityType:              rec.EntityType,
 		EntityID:                rec.EntityID,
+		Orphaned:                boolToInt64(rec.Orphaned),
 		Notes:                   rec.Notes,
 		UpdatedAt:               rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		ID:                      rec.ID,
@@ -280,6 +284,20 @@ func (r *SQLiteCheckRepository) UpdateCheckPauseState(ctx context.Context, id st
 		return CheckRecord{}, fmt.Errorf("update check pause state: %w", err)
 	}
 	return mapCheckRow(row)
+}
+
+// OrphanChecksByEntity unlinks all Checks tied to (entityType, entityID) and marks them orphaned
+// without stopping or disabling them.
+func (r *SQLiteCheckRepository) OrphanChecksByEntity(ctx context.Context, entityType, entityID string, updatedAt time.Time) (int64, error) {
+	affected, err := r.queries.OrphanChecksByEntity(ctx, sqlc.OrphanChecksByEntityParams{
+		UpdatedAt:  updatedAt.UTC().Format(time.RFC3339Nano),
+		EntityType: entityType,
+		EntityID:   entityID,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("orphan checks by entity: %w", err)
+	}
+	return affected, nil
 }
 
 // DeleteCheck removes a Check and its cascaded results, transitions, gaps, and secrets.
@@ -649,6 +667,7 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 		PausedSince:             pausedSince,
 		EntityType:              row.EntityType,
 		EntityID:                row.EntityID,
+		Orphaned:                row.Orphaned != 0,
 		Notes:                   row.Notes,
 		Health:                  row.Health,
 		ConsecutiveFailures:     int(row.ConsecutiveFailures),

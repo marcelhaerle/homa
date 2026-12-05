@@ -476,12 +476,20 @@ func (s *Service) UpdateSubnet(ctx context.Context, id string, input UpdateSubne
 
 // DeleteSubnet removes a Subnet and its cascaded IP allocations and tag links.
 func (s *Service) DeleteSubnet(ctx context.Context, id string) error {
+	var cascadedAllocs []db.IPAllocationRecord
+	if s.entityDeleteHook != nil {
+		cascadedAllocs, _ = s.repo.ListIPAllocationsBySubnet(ctx, id)
+	}
 	deleted, err := s.repo.DeleteSubnet(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !deleted {
 		return ErrNotFound
+	}
+	s.notifyEntityDeleted(ctx, EntityTypeSubnet, id)
+	for _, alloc := range cascadedAllocs {
+		s.notifyEntityDeleted(ctx, EntityTypeIP, alloc.ID)
 	}
 	return nil
 }
@@ -930,6 +938,7 @@ func (s *Service) DeleteIPAllocation(ctx context.Context, id string) error {
 	if !deleted {
 		return ErrNotFound
 	}
+	s.notifyEntityDeleted(ctx, EntityTypeIP, id)
 	return nil
 }
 

@@ -25,7 +25,16 @@ import {
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChevronRight, Clock, Pause, Pencil, Play, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronRight,
+  Clock,
+  Link2,
+  Pause,
+  Pencil,
+  Play,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function CheckDetailPage() {
@@ -65,9 +74,14 @@ export function CheckDetailPage() {
     },
   });
 
-  const pauseActionMutation = useMutation({
-    mutationFn: (payload: { enabled?: boolean; snooze_until?: string; clear_snooze?: boolean }) =>
-      updateCheck(checkId, payload),
+  const updateCheckMutation = useMutation({
+    mutationFn: (payload: {
+      enabled?: boolean;
+      snooze_until?: string;
+      clear_snooze?: boolean;
+      target?: string;
+      clear_orphaned?: boolean;
+    }) => updateCheck(checkId, payload),
     onSuccess: async (updated) => {
       queryClient.setQueryData(["checks", "detail", checkId], updated);
       await queryClient.invalidateQueries({ queryKey: ["checks"] });
@@ -161,6 +175,11 @@ export function CheckDetailPage() {
                   Snoozed until {formatUTCTimestamp(check.snooze_until)}
                 </span>
               )}
+              {check.orphaned && (
+                <span className="bg-surface px-2 py-0.5 text-[11px] font-medium text-status-warn">
+                  Orphaned
+                </span>
+              )}
             </div>
             <p className="font-mono text-[13px] text-ink-muted">
               {formatCheckType(check.type)}
@@ -168,6 +187,24 @@ export function CheckDetailPage() {
               {check.dns_record_type ? ` · ${check.dns_record_type}` : ""} · {check.target}
               {check.dns_resolver ? ` · resolver ${check.dns_resolver}` : ""}
             </p>
+            {check.entity_type && check.entity_id && (
+              <p className="flex items-center gap-1.5 text-[12px] text-ink-muted">
+                <Link2 size={13} strokeWidth={1.5} />
+                <span>Linked Entity:</span>
+                {check.entity_detail_url ? (
+                  <Link
+                    to={check.entity_detail_url as "/nodes"}
+                    className="font-medium text-ink hover:text-accent hover:underline"
+                  >
+                    {check.entity_label || `${check.entity_type}:${check.entity_id}`}
+                  </Link>
+                ) : (
+                  <span className="font-medium text-ink">
+                    {check.entity_label || `${check.entity_type}:${check.entity_id}`}
+                  </span>
+                )}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -184,9 +221,9 @@ export function CheckDetailPage() {
             <Button
               variant="secondary"
               size="sm"
-              disabled={pauseActionMutation.isPending}
+              disabled={updateCheckMutation.isPending}
               onClick={() =>
-                pauseActionMutation.mutate(
+                updateCheckMutation.mutate(
                   paused ? { enabled: true, clear_snooze: true } : { enabled: false },
                 )
               }
@@ -215,6 +252,66 @@ export function CheckDetailPage() {
         </div>
       </div>
 
+      {check.orphaned && (
+        <output className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-status-warn bg-surface px-4 py-3 text-[13px]">
+          <div className="flex items-start gap-2">
+            <AlertTriangle
+              size={16}
+              strokeWidth={1.5}
+              className="mt-0.5 shrink-0 text-status-warn"
+            />
+            <div className="space-y-0.5">
+              <p className="font-medium text-ink">Orphaned Check</p>
+              <p className="text-[12px] text-ink-muted">
+                The linked Entity was deleted. This Check was unlinked and continues running with
+                its own target.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={updateCheckMutation.isPending}
+              onClick={() => updateCheckMutation.mutate({ clear_orphaned: true })}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </output>
+      )}
+
+      {check.drift && (
+        <output className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-status-warn bg-surface px-4 py-3 text-[13px]">
+          <div className="flex items-start gap-2">
+            <AlertTriangle
+              size={16}
+              strokeWidth={1.5}
+              className="mt-0.5 shrink-0 text-status-warn"
+            />
+            <div className="space-y-0.5">
+              <p className="font-medium text-ink">Target drift detected</p>
+              <p className="text-[12px] text-ink-muted">
+                {check.drift.reason}. Current target is{" "}
+                <span className="font-mono text-ink">{check.target}</span>, while the linked Entity
+                now points to{" "}
+                <span className="font-mono text-ink">{check.drift.expected_target}</span>.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={updateCheckMutation.isPending}
+            onClick={() =>
+              check.drift && updateCheckMutation.mutate({ target: check.drift.expected_target })
+            }
+          >
+            Update to {check.drift.expected_target}
+          </Button>
+        </output>
+      )}
+
       {runNowMutation.isError && (
         <div
           role="alert"
@@ -226,13 +323,13 @@ export function CheckDetailPage() {
         </div>
       )}
 
-      {pauseActionMutation.isError && (
+      {updateCheckMutation.isError && (
         <div
           role="alert"
           className="border-l-2 border-status-err bg-surface px-4 py-3 text-[13px] text-status-err"
         >
-          {pauseActionMutation.error instanceof Error
-            ? pauseActionMutation.error.message
+          {updateCheckMutation.error instanceof Error
+            ? updateCheckMutation.error.message
             : "Failed to update pause state."}
         </div>
       )}
@@ -264,9 +361,9 @@ export function CheckDetailPage() {
           <Button
             variant="secondary"
             size="sm"
-            disabled={pauseActionMutation.isPending}
+            disabled={updateCheckMutation.isPending}
             onClick={() =>
-              pauseActionMutation.mutate({
+              updateCheckMutation.mutate({
                 enabled: true,
                 snooze_until: computeSnoozeUntilISO(snoozeMinutes),
               })
@@ -279,8 +376,8 @@ export function CheckDetailPage() {
             <Button
               variant="ghost"
               size="sm"
-              disabled={pauseActionMutation.isPending}
-              onClick={() => pauseActionMutation.mutate({ clear_snooze: true })}
+              disabled={updateCheckMutation.isPending}
+              onClick={() => updateCheckMutation.mutate({ clear_snooze: true })}
             >
               Clear snooze
             </Button>

@@ -130,6 +130,49 @@ type HTTPAuthInput struct {
 	Headers         *[]HTTPHeaderInput  `json:"headers,omitempty" doc:"Custom HTTP headers (omit on update to keep existing; empty value for an existing header name retains its stored secret)"`
 }
 
+// CheckDrift describes a mismatch between a Check's own target and the current
+// address derived from its linked Entity.
+type CheckDrift struct {
+	ExpectedTarget string `json:"expected_target" doc:"Current address or target derived from the linked Entity"`
+	Reason         string `json:"reason" doc:"Human-readable explanation of why the target differs from the linked Entity"`
+}
+
+// CheckSuggestion represents an on-demand recommended Check for an inventory Entity.
+// Suggestions are never created automatically and disappear once an existing Check covers the target.
+type CheckSuggestion struct {
+	EntityType    string      `json:"entity_type" doc:"Entity type (node, service, dns_record, proxy_route)"`
+	EntityID      string      `json:"entity_id" doc:"Entity identifier"`
+	EntityLabel   string      `json:"entity_label" doc:"Human-readable Entity name"`
+	Name          string      `json:"name" doc:"Suggested Check name"`
+	Type          CheckType   `json:"type" doc:"Suggested Check type"`
+	Target        string      `json:"target" doc:"Suggested Check target"`
+	HTTPMethod    string      `json:"http_method,omitempty" doc:"Suggested HTTP method (for http Checks)"`
+	DNSRecordType string      `json:"dns_record_type,omitempty" doc:"Suggested DNS record type (for dns Checks)"`
+	Conditions    []Condition `json:"conditions" doc:"Suggested Conditions"`
+	Reason        string      `json:"reason" doc:"Short explanation of why this Check is suggested"`
+}
+
+// CheckSuggestionListResult returns on-demand suggested Checks across the inventory or for one Entity.
+type CheckSuggestionListResult struct {
+	Items []CheckSuggestion `json:"items" doc:"Suggested Checks not yet covered by any existing Check"`
+	Total int               `json:"total" doc:"Total number of suggested Checks"`
+}
+
+// EntityHealthSummary aggregates derived Health, linked Checks, and on-demand suggestions for one Entity.
+type EntityHealthSummary struct {
+	EntityType      string            `json:"entity_type" doc:"Entity type"`
+	EntityID        string            `json:"entity_id" doc:"Entity identifier"`
+	Health          HealthState       `json:"health" doc:"Derived Entity Health (worst of enabled linked Checks; unknown when none or none has run; paused when all are paused)"`
+	TotalChecks     int               `json:"total_checks" doc:"Total Checks linked to this Entity"`
+	EnabledChecks   int               `json:"enabled_checks" doc:"Number of active (non-paused) Checks linked to this Entity"`
+	HealthyChecks   int               `json:"healthy_checks" doc:"Number of enabled Healthy Checks"`
+	UnhealthyChecks int               `json:"unhealthy_checks" doc:"Number of enabled Unhealthy Checks"`
+	UnknownChecks   int               `json:"unknown_checks" doc:"Number of enabled Unknown Checks"`
+	PausedChecks    int               `json:"paused_checks" doc:"Number of paused (disabled or snoozed) Checks"`
+	Checks          []Check           `json:"checks" doc:"Checks linked to this Entity"`
+	Suggestions     []CheckSuggestion `json:"suggestions" doc:"Suggested Checks for this Entity not yet covered by any Check"`
+}
+
 // Check is a first-class monitoring Entity with its configuration and derived Health.
 type Check struct {
 	ID                      string          `json:"id" doc:"Unique Check identifier"`
@@ -150,6 +193,10 @@ type Check struct {
 	SnoozeUntil             *time.Time      `json:"snooze_until,omitempty" doc:"Optional UTC timestamp until which this Check is snoozed (paused)"`
 	EntityType              string          `json:"entity_type,omitempty" doc:"Optional linked Entity type (node, service, dns_record, proxy_route, etc.)"`
 	EntityID                string          `json:"entity_id,omitempty" doc:"Optional linked Entity identifier"`
+	EntityLabel             string          `json:"entity_label,omitempty" doc:"Resolved human-readable label of the linked Entity"`
+	EntityDetailURL         string          `json:"entity_detail_url,omitempty" doc:"Frontend route to the linked Entity, when available"`
+	Orphaned                bool            `json:"orphaned" doc:"True when a previously linked Entity was deleted (the Check stays unlinked and continues running)"`
+	Drift                   *CheckDrift     `json:"drift,omitempty" doc:"Present when the linked Entity's current address differs from this Check's target"`
 	Notes                   string          `json:"notes,omitempty" doc:"Markdown documentation Notes"`
 	Health                  HealthState     `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy, paused)"`
 	ConsecutiveFailures     int             `json:"consecutive_failures" doc:"Current consecutive failed runs"`
@@ -293,6 +340,7 @@ type UpdateCheckInput struct {
 	ClearSnooze             bool
 	EntityType              *string
 	EntityID                *string
+	ClearOrphaned           bool
 	Notes                   *string
 }
 

@@ -22,6 +22,7 @@ const httpCheckFixture: Check = {
   success_threshold: 2,
   reminder_interval_seconds: 0,
   enabled: true,
+  orphaned: false,
   notes: "Checks the primary reverse proxy endpoint.",
   health: "healthy",
   consecutive_failures: 0,
@@ -46,6 +47,7 @@ const tcpCheckFixture: Check = {
   success_threshold: 2,
   reminder_interval_seconds: 0,
   enabled: true,
+  orphaned: false,
   health: "unhealthy",
   consecutive_failures: 3,
   consecutive_successes: 0,
@@ -90,6 +92,7 @@ describe("Checks list and detail pages", () => {
           success_threshold: Number(body.success_threshold ?? 2),
           reminder_interval_seconds: Number(body.reminder_interval_seconds ?? 0),
           enabled: true,
+          orphaned: false,
           health: "unknown",
           consecutive_failures: 0,
           consecutive_successes: 0,
@@ -433,6 +436,7 @@ describe("Checks list and detail pages", () => {
           success_threshold: Number(body.success_threshold ?? 2),
           reminder_interval_seconds: Number(body.reminder_interval_seconds ?? 0),
           enabled: true,
+          orphaned: false,
           health: "unknown",
           consecutive_failures: 0,
           consecutive_successes: 0,
@@ -647,6 +651,37 @@ describe("Checks list and detail pages", () => {
           vault_configured: true,
         });
       }),
+      http.get("/api/v1/entities/:entityType/:entityId/health", ({ params }) => {
+        if (params.entityType === "node" && params.entityId === "node-pve-1") {
+          const allPaused = nodeChecks.every((c) => c.health === "paused");
+          return HttpResponse.json({
+            entity_type: "node",
+            entity_id: "node-pve-1",
+            health: allPaused ? "paused" : "healthy",
+            total_checks: nodeChecks.length,
+            enabled_checks: nodeChecks.filter((c) => c.health !== "paused").length,
+            healthy_checks: nodeChecks.filter((c) => c.health === "healthy").length,
+            unhealthy_checks: 0,
+            unknown_checks: 0,
+            paused_checks: nodeChecks.filter((c) => c.health === "paused").length,
+            checks: nodeChecks,
+            suggestions: [],
+          });
+        }
+        return HttpResponse.json({
+          entity_type: String(params.entityType),
+          entity_id: String(params.entityId),
+          health: "unknown",
+          total_checks: 0,
+          enabled_checks: 0,
+          healthy_checks: 0,
+          unhealthy_checks: 0,
+          unknown_checks: 0,
+          paused_checks: 0,
+          checks: [],
+          suggestions: [],
+        });
+      }),
       http.post("/api/v1/entities/:entityType/:entityId/checks/pause", async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
         bulkPayloads.push(body);
@@ -685,7 +720,7 @@ describe("Checks list and detail pages", () => {
     render(<App />);
 
     const checksSection = await screen.findByRole("region", { name: /checks for pve-01/i });
-    expect(within(checksSection).getByText("Proxmox API")).toBeInTheDocument();
+    expect(await within(checksSection).findByText("Proxmox API")).toBeInTheDocument();
     expect(within(checksSection).getByText("Proxmox SSH")).toBeInTheDocument();
 
     // Snooze all Checks of this Node.
