@@ -4,6 +4,7 @@ import { WikiMarkdownView } from "@/components/wiki/WikiMarkdownView";
 import { WikiPageForm, type WikiPageFormValues } from "@/components/wiki/WikiPageForm";
 import { WikiTreeSidebar } from "@/components/wiki/WikiTreeSidebar";
 import {
+  WikiEditConflictError,
   type WikiPage as WikiPageData,
   type WikiPageTreeItem,
   createWikiPage,
@@ -317,8 +318,16 @@ export function WikiPage() {
   const [formErrorState, setFormErrorState] = useState<{ path: string; message: string } | null>(
     null,
   );
+  const [editConflictState, setEditConflictState] = useState<{
+    path: string;
+    currentPage: WikiPageData;
+  } | null>(null);
   const formError =
     formErrorState && formErrorState.path === location.pathname ? formErrorState.message : null;
+  const editConflict =
+    editConflictState && editConflictState.path === location.pathname
+      ? editConflictState.currentPage
+      : null;
   const setFormError = (message: string | null) => {
     setFormErrorState(message ? { path: location.pathname, message } : null);
   };
@@ -335,6 +344,7 @@ export function WikiPage() {
     queryKey: ["wiki", "page", "by-path", activePagePath],
     queryFn: () => getWikiPageByPath(activePagePath),
     enabled: Boolean(activePagePath),
+    refetchOnWindowFocus: route.kind !== "edit",
   });
 
   const createMutation = useMutation({
@@ -356,19 +366,35 @@ export function WikiPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, values }: { id: string; values: WikiPageFormValues }) =>
+    mutationFn: ({
+      id,
+      values,
+      expectedUpdatedAt,
+    }: {
+      id: string;
+      values: WikiPageFormValues;
+      expectedUpdatedAt?: string;
+    }) =>
       updateWikiPage(id, {
         title: values.title,
         slug: values.slug,
         body: values.body,
         parent_page_id: values.parentPageId,
+        expected_updated_at: expectedUpdatedAt,
       }),
     onSuccess: async (updated) => {
       setFormError(null);
+      setEditConflictState(null);
       await queryClient.invalidateQueries({ queryKey: ["wiki"] });
       await navigate({ to: `/wiki/${updated.path}`, ignoreBlocker: true });
     },
     onError: (err) => {
+      if (err instanceof WikiEditConflictError) {
+        setFormError(null);
+        setEditConflictState({ path: location.pathname, currentPage: err.currentPage });
+        return;
+      }
+      setEditConflictState(null);
       setFormError(err instanceof Error ? err.message : "Failed to save changes");
     },
   });
@@ -498,12 +524,42 @@ export function WikiPage() {
               editingPageId={currentPage.id}
               submitting={updateMutation.isPending}
               errorMessage={formError}
+              conflict={
+                editConflict
+                  ? {
+                      page: editConflict,
+                      onReload: () => {
+                        setFormError(null);
+                        setEditConflictState(null);
+                        queryClient.setQueryData(
+                          ["wiki", "page", "by-path", activePagePath],
+                          editConflict,
+                        );
+                        queryClient.setQueryData(
+                          ["wiki", "page", "by-path", editConflict.path],
+                          editConflict,
+                        );
+                        void queryClient.invalidateQueries({ queryKey: ["wiki", "tree"] });
+                        void queryClient.invalidateQueries({ queryKey: ["wiki", "recent"] });
+                      },
+                      onOverwrite: (values) => {
+                        setFormError(null);
+                        updateMutation.mutate({ id: currentPage.id, values });
+                      },
+                    }
+                  : null
+              }
               onSubmit={(values) => {
                 setFormError(null);
-                updateMutation.mutate({ id: currentPage.id, values });
+                updateMutation.mutate({
+                  id: currentPage.id,
+                  values,
+                  expectedUpdatedAt: currentPage.updated_at,
+                });
               }}
               onCancel={() => {
                 setFormError(null);
+                setEditConflictState(null);
                 void navigate({ to: `/wiki/${currentPage.path}` });
               }}
             />

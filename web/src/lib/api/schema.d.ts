@@ -1417,7 +1417,7 @@ export interface paths {
         };
         /**
          * Get Wiki Page by Path
-         * @description Looks up a Wiki Page by its slash-delimited ancestor-slug Path.
+         * @description Looks up a Wiki Page by its slash-delimited ancestor-slug Path, resolving recorded Path redirects to the target Page and its canonical Path.
          */
         get: operations["get-wiki-page-by-path"];
         put?: never;
@@ -1491,7 +1491,7 @@ export interface paths {
         head?: never;
         /**
          * Update Wiki Page
-         * @description Updates a Wiki Page's title, slug, Markdown body, and/or parent Page.
+         * @description Updates a Wiki Page's title, slug, Markdown body, and/or parent Page. Returns 409 Conflict with the current Page when expected_updated_at is stale.
          */
         patch: operations["update-wiki-page"];
         trace?: never;
@@ -1507,7 +1507,7 @@ export interface paths {
         put?: never;
         /**
          * Move Wiki Page
-         * @description Moves a Wiki Page under another Page or to the root. Rejects cyclic moves.
+         * @description Moves a Wiki Page under another Page or to the root. Rejects cyclic moves and returns 409 Conflict with the current Page when expected_updated_at is stale.
          */
         post: operations["move-wiki-page"];
         delete?: never;
@@ -3313,6 +3313,11 @@ export interface components {
              * @example https://example.com/api/schemas/MoveWikiPageBody.json
              */
             readonly $schema?: string;
+            /**
+             * Format: date-time
+             * @description Optional optimistic-concurrency precondition matching the Page's updated_at timestamp. Omit to move unconditionally.
+             */
+            expected_updated_at?: string;
             /** @description Target parent Page ID, or empty string / null to move to root */
             parent_page_id?: string;
         };
@@ -5218,6 +5223,11 @@ export interface components {
             readonly $schema?: string;
             /** @description Updated Markdown body content */
             body?: string;
+            /**
+             * Format: date-time
+             * @description Optional optimistic-concurrency precondition matching the Page's updated_at timestamp. Omit to overwrite unconditionally.
+             */
+            expected_updated_at?: string;
             /** @description Updated parent Page ID, or empty string to move to root */
             parent_page_id?: string;
             /** @description Updated URL slug */

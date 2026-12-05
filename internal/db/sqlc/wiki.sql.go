@@ -413,6 +413,54 @@ func (q *Queries) UpdateWikiPage(ctx context.Context, arg UpdateWikiPageParams) 
 	return i, err
 }
 
+const updateWikiPageIfUpdatedAt = `-- name: UpdateWikiPageIfUpdatedAt :one
+UPDATE wiki_pages
+SET title = ?,
+    slug = ?,
+    body = ?,
+    parent_page_id = ?,
+    last_edited_by = ?,
+    updated_at = ?
+WHERE id = ? AND updated_at = ?8
+RETURNING id, title, slug, body, parent_page_id, last_edited_by, created_at, updated_at
+`
+
+type UpdateWikiPageIfUpdatedAtParams struct {
+	Title             string         `json:"title"`
+	Slug              string         `json:"slug"`
+	Body              string         `json:"body"`
+	ParentPageID      sql.NullString `json:"parent_page_id"`
+	LastEditedBy      sql.NullString `json:"last_edited_by"`
+	UpdatedAt         string         `json:"updated_at"`
+	ID                string         `json:"id"`
+	ExpectedUpdatedAt string         `json:"expected_updated_at"`
+}
+
+func (q *Queries) UpdateWikiPageIfUpdatedAt(ctx context.Context, arg UpdateWikiPageIfUpdatedAtParams) (WikiPage, error) {
+	row := q.db.QueryRowContext(ctx, updateWikiPageIfUpdatedAt,
+		arg.Title,
+		arg.Slug,
+		arg.Body,
+		arg.ParentPageID,
+		arg.LastEditedBy,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.ExpectedUpdatedAt,
+	)
+	var i WikiPage
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Slug,
+		&i.Body,
+		&i.ParentPageID,
+		&i.LastEditedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const upsertWikiPathRedirect = `-- name: UpsertWikiPathRedirect :exec
 INSERT INTO wiki_path_redirects (
     old_path,

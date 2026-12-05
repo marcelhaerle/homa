@@ -12,6 +12,11 @@ interface MockPage {
   slug: string;
   body: string;
   parent_page_id?: string;
+  last_edited_by?: {
+    id: string;
+    display_name: string;
+    email: string;
+  };
   created_at: string;
   updated_at: string;
 }
@@ -57,7 +62,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
       parent_page_id: p.parent_page_id,
       breadcrumbs: crumbs,
       child_count: childCount,
-      last_edited_by: mockEditor,
+      last_edited_by: p.last_edited_by ?? mockEditor,
       created_at: p.created_at,
       updated_at: p.updated_at,
     };
@@ -90,7 +95,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
         slug: p.slug,
         path: computePath(p.id),
         parent_page_id: p.parent_page_id,
-        last_edited_by: mockEditor,
+        last_edited_by: p.last_edited_by ?? mockEditor,
         updated_at: p.updated_at,
       }));
   };
@@ -112,6 +117,13 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
   };
 
   let seq = 100;
+  const patchRequests: Array<{
+    title?: string;
+    slug?: string;
+    body?: string;
+    parent_page_id?: string;
+    expected_updated_at?: string;
+  }> = [];
 
   const registerHandlers = () => {
     server.use(
@@ -167,7 +179,21 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
           slug?: string;
           body?: string;
           parent_page_id?: string;
+          expected_updated_at?: string;
         };
+        patchRequests.push(patch);
+        if (patch.expected_updated_at && patch.expected_updated_at !== existing.updated_at) {
+          return HttpResponse.json(
+            {
+              title: "Conflict",
+              status: 409,
+              detail: "wiki page was modified since you loaded it",
+              code: "edit_conflict",
+              current_page: toWikiPage(existing),
+            },
+            { status: 409 },
+          );
+        }
         const updated: MockPage = {
           ...existing,
           title: patch.title ?? existing.title,
@@ -177,7 +203,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
             patch.parent_page_id === undefined
               ? existing.parent_page_id
               : patch.parent_page_id || undefined,
-          updated_at: "2026-12-03T18:05:00Z",
+          updated_at: `2026-12-03T18:05:${String(++seq - 100).padStart(2, "0")}Z`,
         };
         pages.set(id, updated);
         return HttpResponse.json(toWikiPage(updated));
@@ -199,7 +225,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
     );
   };
 
-  return { pages, registerHandlers };
+  return { pages, patchRequests, registerHandlers };
 }
 
 describe("Wiki Pages, Tree, and Paths UI", () => {
@@ -601,5 +627,134 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
 
     // Navigates to Storage page after confirming.
     expect(await screen.findByRole("heading", { name: "Storage" })).toBeInTheDocument();
+  });
+
+  it("shows a conflict notice on 409, preserves unsaved text, and reloads the latest version on Reload", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([
+      {
+        id: "page-backup",
+        title: "Backup Strategy",
+        slug: "backup-strategy",
+        body: "Initial backup notes",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+    ]);
+    state.registerHandlers();
+
+    render(<App initialPath="/wiki/backup-strategy/-/edit" />);
+
+    expect(await screen.findByRole("heading", { name: "Edit Wiki Page" })).toBeInTheDocument();
+    const editorContent = await screen.findByLabelText("Markdown Content");
+
+    // Local user edits the body.
+    await user.click(editorContent);
+    await user.paste("\n\nLocal unsaved paragraph");
+
+    // Meanwhile, another user updates the page on the server.
+    state.pages.set("page-backup", {
+      id: "page-backup",
+      title: "Backup Strategy (Updated)",
+      slug: "backup-strategy",
+      body: "Latest remote content from Alice",
+      last_edited_by: {
+        id: "user-alice",
+        display_name: "Alice Operator",
+        email: "alice@homa.local",
+      },
+      created_at: "2026-12-01T10:00:00Z",
+      updated_at: "2026-12-03T15:45:00Z",
+    });
+
+    // Attempting to save hits 409 Conflict.
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(/Alice Operator/)).toBeInTheDocument();
+    expect(within(alert).getByText(/2026-12-03 15:45 UTC/)).toBeInTheDocument();
+    expect(within(alert).getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(within(alert).getByRole("button", { name: "Overwrite" })).toBeInTheDocument();
+
+    // The initial save sent expected_updated_at matching the loaded version.
+    expect(state.patchRequests).toHaveLength(1);
+    expect(state.patchRequests[0]?.expected_updated_at).toBe("2026-12-01T10:00:00Z");
+
+    // Local unsaved text is still preserved in the editor.
+    expect(editorContent).toHaveTextContent("Local unsaved paragraph");
+
+    // Clicking Reload replaces the editor content with the latest remote version and clears the notice.
+    await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    expect(screen.getByLabelText("Title")).toHaveValue("Backup Strategy (Updated)");
+    expect(await screen.findByLabelText("Markdown Content")).toHaveTextContent(
+      "Latest remote content from Alice",
+    );
+
+    // Saving again now sends the reloaded version's updated_at and succeeds.
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(
+      await screen.findByRole("heading", { name: "Backup Strategy (Updated)" }),
+    ).toBeInTheDocument();
+    expect(state.patchRequests).toHaveLength(2);
+    expect(state.patchRequests[1]?.expected_updated_at).toBe("2026-12-03T15:45:00Z");
+  });
+
+  it("overwrites the remote version without a precondition when Overwrite is chosen", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([
+      {
+        id: "page-backup",
+        title: "Backup Strategy",
+        slug: "backup-strategy",
+        body: "Initial backup notes",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+    ]);
+    state.registerHandlers();
+
+    render(<App initialPath="/wiki/backup-strategy/-/edit" />);
+
+    expect(await screen.findByRole("heading", { name: "Edit Wiki Page" })).toBeInTheDocument();
+    const editorContent = await screen.findByLabelText("Markdown Content");
+
+    await user.click(editorContent);
+    await user.paste("\n\nMy local override");
+
+    // Remote concurrent edit.
+    state.pages.set("page-backup", {
+      id: "page-backup",
+      title: "Backup Strategy",
+      slug: "backup-strategy",
+      body: "Remote edit to be overwritten",
+      last_edited_by: {
+        id: "user-bob",
+        display_name: "Bob Admin",
+        email: "bob@homa.local",
+      },
+      created_at: "2026-12-01T10:00:00Z",
+      updated_at: "2026-12-03T16:20:00Z",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(/Bob Admin/)).toBeInTheDocument();
+    expect(within(alert).getByText(/2026-12-03 16:20 UTC/)).toBeInTheDocument();
+
+    // Clicking Overwrite resubmits local content without expected_updated_at.
+    await user.click(within(alert).getByRole("button", { name: "Overwrite" }));
+
+    expect(await screen.findByRole("heading", { name: "Backup Strategy" })).toBeInTheDocument();
+    expect(screen.getByText(/My local override/)).toBeInTheDocument();
+
+    expect(state.patchRequests).toHaveLength(2);
+    expect(state.patchRequests[0]?.expected_updated_at).toBe("2026-12-01T10:00:00Z");
+    expect(state.patchRequests[1]?.expected_updated_at).toBeUndefined();
+    expect(state.patchRequests[1]?.body).toContain("My local override");
   });
 });

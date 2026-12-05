@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -49,10 +50,11 @@ type createWikiPageRequest struct {
 }
 
 type updateWikiPageBody struct {
-	Title        *string `json:"title,omitempty" minLength:"1" maxLength:"200" doc:"Updated Page title"`
-	Slug         *string `json:"slug,omitempty" minLength:"1" maxLength:"120" doc:"Updated URL slug"`
-	Body         *string `json:"body,omitempty" doc:"Updated Markdown body content"`
-	ParentPageID *string `json:"parent_page_id,omitempty" doc:"Updated parent Page ID, or empty string to move to root"`
+	Title             *string    `json:"title,omitempty" minLength:"1" maxLength:"200" doc:"Updated Page title"`
+	Slug              *string    `json:"slug,omitempty" minLength:"1" maxLength:"120" doc:"Updated URL slug"`
+	Body              *string    `json:"body,omitempty" doc:"Updated Markdown body content"`
+	ParentPageID      *string    `json:"parent_page_id,omitempty" doc:"Updated parent Page ID, or empty string to move to root"`
+	ExpectedUpdatedAt *time.Time `json:"expected_updated_at,omitempty" doc:"Optional optimistic-concurrency precondition matching the Page's updated_at timestamp. Omit to overwrite unconditionally."`
 }
 
 type updateWikiPageRequest struct {
@@ -61,7 +63,8 @@ type updateWikiPageRequest struct {
 }
 
 type moveWikiPageBody struct {
-	ParentPageID *string `json:"parent_page_id,omitempty" doc:"Target parent Page ID, or empty string / null to move to root"`
+	ParentPageID      *string    `json:"parent_page_id,omitempty" doc:"Target parent Page ID, or empty string / null to move to root"`
+	ExpectedUpdatedAt *time.Time `json:"expected_updated_at,omitempty" doc:"Optional optimistic-concurrency precondition matching the Page's updated_at timestamp. Omit to move unconditionally."`
 }
 
 type moveWikiPageRequest struct {
@@ -179,17 +182,18 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/wiki/pages/{id}",
 		Summary:     "Update Wiki Page",
-		Description: "Updates a Wiki Page's title, slug, Markdown body, and/or parent Page.",
+		Description: "Updates a Wiki Page's title, slug, Markdown body, and/or parent Page. Returns 409 Conflict with the current Page when expected_updated_at is stale.",
 		Tags:        []string{"Wiki"},
 		Security:    protectedSecurity(auth.ScopeWrite),
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
 	}, func(ctx context.Context, input *updateWikiPageRequest) (*wikiPageOutput, error) {
 		page, err := wikiSvc.UpdatePage(ctx, input.ID, wiki.UpdatePageInput{
-			Title:        input.Body.Title,
-			Slug:         input.Body.Slug,
-			Body:         input.Body.Body,
-			ParentPageID: input.Body.ParentPageID,
-			EditorUserID: editorUserID(ctx),
+			Title:             input.Body.Title,
+			Slug:              input.Body.Slug,
+			Body:              input.Body.Body,
+			ParentPageID:      input.Body.ParentPageID,
+			ExpectedUpdatedAt: input.Body.ExpectedUpdatedAt,
+			EditorUserID:      editorUserID(ctx),
 		})
 		if err != nil {
 			return nil, mapWikiError(err)
@@ -202,12 +206,18 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 		Method:      http.MethodPost,
 		Path:        "/api/v1/wiki/pages/{id}/move",
 		Summary:     "Move Wiki Page",
-		Description: "Moves a Wiki Page under another Page or to the root. Rejects cyclic moves.",
+		Description: "Moves a Wiki Page under another Page or to the root. Rejects cyclic moves and returns 409 Conflict with the current Page when expected_updated_at is stale.",
 		Tags:        []string{"Wiki"},
 		Security:    protectedSecurity(auth.ScopeWrite),
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
 	}, func(ctx context.Context, input *moveWikiPageRequest) (*wikiPageOutput, error) {
-		page, err := wikiSvc.MovePage(ctx, input.ID, input.Body.ParentPageID, editorUserID(ctx))
+		page, err := wikiSvc.MovePage(
+			ctx,
+			input.ID,
+			input.Body.ParentPageID,
+			input.Body.ExpectedUpdatedAt,
+			editorUserID(ctx),
+		)
 		if err != nil {
 			return nil, mapWikiError(err)
 		}
@@ -239,7 +249,36 @@ func editorUserID(ctx context.Context) string {
 	return ""
 }
 
+// WikiEditConflictError is returned with HTTP 409 Conflict when an update or move
+// precondition fails because the Page changed after the client loaded it.
+type WikiEditConflictError struct {
+	Title       string    `json:"title" doc:"Short human-readable summary of the problem"`
+	Status      int       `json:"status" doc:"HTTP status code (409)"`
+	Detail      string    `json:"detail" doc:"Human-readable explanation of the edit conflict"`
+	Code        string    `json:"code" doc:"Machine-readable conflict code (edit_conflict)"`
+	CurrentPage wiki.Page `json:"current_page" doc:"The latest persisted version of the Wiki Page"`
+}
+
+func (e *WikiEditConflictError) Error() string {
+	return e.Detail
+}
+
+// GetStatus returns the HTTP status code for the edit conflict response.
+func (e *WikiEditConflictError) GetStatus() int {
+	return e.Status
+}
+
 func mapWikiError(err error) error {
+	var editConflict *wiki.EditConflictError
+	if errors.As(err, &editConflict) {
+		return &WikiEditConflictError{
+			Title:       http.StatusText(http.StatusConflict),
+			Status:      http.StatusConflict,
+			Detail:      editConflict.Error(),
+			Code:        "edit_conflict",
+			CurrentPage: editConflict.CurrentPage,
+		}
+	}
 	switch {
 	case errors.Is(err, wiki.ErrNotFound):
 		return huma.Error404NotFound(err.Error())

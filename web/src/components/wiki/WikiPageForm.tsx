@@ -3,9 +3,11 @@ import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { ParentPagePicker } from "@/components/wiki/ParentPagePicker";
 import { WikiMarkdownEditor } from "@/components/wiki/WikiMarkdownEditor";
-import type { WikiPageTreeItem } from "@/lib/api/client";
+import type { WikiPage, WikiPageTreeItem } from "@/lib/api/client";
+import { formatUTCTimestamp } from "@/lib/inventory";
 import { findWikiNodeById, slugifyWikiTitle } from "@/lib/wiki";
 import { useBlocker } from "@tanstack/react-router";
+import { AlertTriangle } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 
 export interface WikiPageFormValues {
@@ -15,6 +17,12 @@ export interface WikiPageFormValues {
   parentPageId: string;
 }
 
+export interface WikiPageEditConflict {
+  page: WikiPage;
+  onReload: () => void;
+  onOverwrite: (values: WikiPageFormValues) => void;
+}
+
 interface WikiPageFormProps {
   mode: "create" | "edit";
   initialValues: WikiPageFormValues;
@@ -22,6 +30,7 @@ interface WikiPageFormProps {
   editingPageId?: string;
   submitting: boolean;
   errorMessage: string | null;
+  conflict?: WikiPageEditConflict | null;
   onSubmit: (values: WikiPageFormValues) => void;
   onCancel: () => void;
 }
@@ -33,6 +42,7 @@ export function WikiPageForm({
   editingPageId,
   submitting,
   errorMessage,
+  conflict,
   onSubmit,
   onCancel,
 }: WikiPageFormProps) {
@@ -110,6 +120,64 @@ export function WikiPageForm({
             </Button>
           </div>
         </div>
+
+        {conflict && (
+          <div
+            role="alert"
+            className="space-y-3 border-l-2 border-status-warn bg-surface px-4 py-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle
+                size={16}
+                strokeWidth={1.5}
+                className="mt-0.5 shrink-0 text-status-warn"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 space-y-1 text-[13px]">
+                <p className="font-medium text-ink">This page changed since you opened it</p>
+                <p className="text-ink-muted tabular-nums">
+                  Last edited by{" "}
+                  <span className="font-medium text-ink">
+                    {conflict.page.last_edited_by?.display_name ||
+                      conflict.page.last_edited_by?.email ||
+                      "another user"}
+                  </span>{" "}
+                  on <span>{formatUTCTimestamp(conflict.page.updated_at)}</span>. Your unsaved edits
+                  are still in the editor below.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pl-6">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={submitting}
+                className="bg-elevated"
+                onClick={conflict.onReload}
+              >
+                Reload
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={submitting}
+                className="bg-elevated"
+                onClick={() =>
+                  conflict.onOverwrite({
+                    title: title.trim(),
+                    slug: slug.trim(),
+                    body,
+                    parentPageId,
+                  })
+                }
+              >
+                {submitting ? "Overwriting..." : "Overwrite"}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {errorMessage && (
           <div

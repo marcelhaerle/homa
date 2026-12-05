@@ -25,6 +25,16 @@ var (
 	ErrDeleteCollision = errors.New("cannot delete page due to sibling slug collisions")
 )
 
+// EditConflictError indicates that a Page update or move failed its optimistic-concurrency
+// precondition because the Page changed after the caller loaded it.
+type EditConflictError struct {
+	CurrentPage Page
+}
+
+func (e *EditConflictError) Error() string {
+	return "wiki page was modified since you loaded it"
+}
+
 const (
 	maxTitleLength = 200
 	maxSlugLength  = 120
@@ -94,11 +104,12 @@ type CreatePageInput struct {
 
 // UpdatePageInput contains partial fields for updating a Wiki Page.
 type UpdatePageInput struct {
-	Title        *string
-	Slug         *string
-	Body         *string
-	ParentPageID *string // nil = unchanged, "" = move to root, non-empty = move to parent
-	EditorUserID string
+	Title             *string
+	Slug              *string
+	Body              *string
+	ParentPageID      *string    // nil = unchanged, "" = move to root, non-empty = move to parent
+	ExpectedUpdatedAt *time.Time // optional optimistic-concurrency precondition
+	EditorUserID      string
 }
 
 // Service implements Wiki Page business logic.
@@ -295,6 +306,9 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 	if !ok {
 		return Page{}, ErrNotFound
 	}
+	if input.ExpectedUpdatedAt != nil && !existing.UpdatedAt.Equal(*input.ExpectedUpdatedAt) {
+		return Page{}, &EditConflictError{CurrentPage: idx.toPage(existing.ID)}
+	}
 
 	title := existing.Title
 	if input.Title != nil {
@@ -337,6 +351,11 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 		editorID = &trimmed
 	}
 
+	now := time.Now().UTC()
+	if !now.After(existing.UpdatedAt) {
+		now = existing.UpdatedAt.Add(time.Nanosecond)
+	}
+
 	updatedRec := db.WikiPageRecord{
 		ID:           existing.ID,
 		Title:        title,
@@ -345,7 +364,7 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 		ParentPageID: parentID,
 		LastEditedBy: editorID,
 		CreatedAt:    existing.CreatedAt,
-		UpdatedAt:    time.Now().UTC(),
+		UpdatedAt:    now,
 	}
 
 	newPrefix := slug
@@ -354,9 +373,16 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 	}
 	redirects := idx.redirectChangesForSubtree(existing.ID, newPrefix)
 
-	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec, redirects); err != nil {
+	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec, input.ExpectedUpdatedAt, redirects); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Page{}, ErrNotFound
+		}
+		if errors.Is(err, db.ErrEditConflict) {
+			current, hydrateErr := s.hydratePage(ctx, existing.ID)
+			if hydrateErr != nil {
+				return Page{}, hydrateErr
+			}
+			return Page{}, &EditConflictError{CurrentPage: current}
 		}
 		if errors.Is(err, db.ErrConflict) {
 			return Page{}, fmt.Errorf("%w: slug %q already exists among siblings", ErrConflict, slug)
@@ -368,14 +394,21 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 }
 
 // MovePage moves a Page under a new parent Page (or to root when parentPageID is nil or empty).
-func (s *Service) MovePage(ctx context.Context, id string, parentPageID *string, editorUserID string) (Page, error) {
+func (s *Service) MovePage(
+	ctx context.Context,
+	id string,
+	parentPageID *string,
+	expectedUpdatedAt *time.Time,
+	editorUserID string,
+) (Page, error) {
 	target := ""
 	if parentPageID != nil {
 		target = strings.TrimSpace(*parentPageID)
 	}
 	return s.UpdatePage(ctx, id, UpdatePageInput{
-		ParentPageID: &target,
-		EditorUserID: editorUserID,
+		ParentPageID:      &target,
+		ExpectedUpdatedAt: expectedUpdatedAt,
+		EditorUserID:      editorUserID,
 	})
 }
 

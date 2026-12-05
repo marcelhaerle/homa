@@ -1298,14 +1298,66 @@ export async function createWikiPage(payload: CreateWikiPagePayload): Promise<Wi
   return normalizeWikiPage(data);
 }
 
+export class WikiEditConflictError extends Error {
+  readonly currentPage: WikiPage;
+
+  constructor(message: string, currentPage: WikiPage) {
+    super(message);
+    this.name = "WikiEditConflictError";
+    this.currentPage = currentPage;
+  }
+}
+
+function extractWikiEditConflict(
+  error: unknown,
+): { message: string; currentPage: WikiPage } | null {
+  if (!error || typeof error !== "object") {
+    return null;
+  }
+  const candidate = error as {
+    code?: unknown;
+    detail?: unknown;
+    title?: unknown;
+    current_page?: unknown;
+  };
+  if (
+    candidate.code !== "edit_conflict" ||
+    !candidate.current_page ||
+    typeof candidate.current_page !== "object"
+  ) {
+    return null;
+  }
+  const message =
+    typeof candidate.detail === "string"
+      ? candidate.detail
+      : typeof candidate.title === "string"
+        ? candidate.title
+        : "This page was modified since you opened it";
+  return {
+    message,
+    currentPage: normalizeWikiPage(candidate.current_page as WikiPage),
+  };
+}
+
+function throwIfWikiEditConflict(response: Response | undefined, error: unknown): void {
+  if (response?.status !== 409) {
+    return;
+  }
+  const conflict = extractWikiEditConflict(error);
+  if (conflict) {
+    throw new WikiEditConflictError(conflict.message, conflict.currentPage);
+  }
+}
+
 export async function updateWikiPage(
   id: string,
   payload: UpdateWikiPagePayload,
 ): Promise<WikiPage> {
-  const { data, error } = await apiClient.PATCH("/api/v1/wiki/pages/{id}", {
+  const { data, error, response } = await apiClient.PATCH("/api/v1/wiki/pages/{id}", {
     params: { path: { id } },
     body: payload,
   });
+  throwIfWikiEditConflict(response, error);
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to update wiki page"));
   }
@@ -1313,10 +1365,11 @@ export async function updateWikiPage(
 }
 
 export async function moveWikiPage(id: string, payload: MoveWikiPagePayload): Promise<WikiPage> {
-  const { data, error } = await apiClient.POST("/api/v1/wiki/pages/{id}/move", {
+  const { data, error, response } = await apiClient.POST("/api/v1/wiki/pages/{id}/move", {
     params: { path: { id } },
     body: payload,
   });
+  throwIfWikiEditConflict(response, error);
   if (error || !data) {
     throw new Error(extractErrorMessage(error, "Failed to move wiki page"));
   }

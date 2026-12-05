@@ -618,3 +618,130 @@ func TestWikiPathRedirectsChainsTakeoverAndDeleteCleanup(t *testing.T) {
 	}
 	assertWikiPathResolves(t, handler, cookie, "section/leaf", leaf.ID, "leaf")
 }
+
+type wikiEditConflictResponse struct {
+	Title       string           `json:"title"`
+	Status      int              `json:"status"`
+	Detail      string           `json:"detail"`
+	Code        string           `json:"code"`
+	CurrentPage wikiPageResponse `json:"current_page"`
+}
+
+func TestWikiEditConflictDetection(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	parent := createTestWikiPage(t, handler, cookie, "Runbooks", "runbooks", nil)
+	page := createTestWikiPage(t, handler, cookie, "Backup Strategy", "backup-strategy", nil)
+	initialUpdatedAt := page.UpdatedAt
+
+	// 1. Fresh update with matching expected_updated_at succeeds.
+	freshPatch := patchJSON(t, handler, "/api/v1/wiki/pages/"+page.ID, map[string]any{
+		"body":                "Updated from tab A",
+		"expected_updated_at": initialUpdatedAt,
+	}, cookie)
+	if freshPatch.Code != http.StatusOK {
+		t.Fatalf("fresh PATCH: expected 200, got %d: %s", freshPatch.Code, freshPatch.Body.String())
+	}
+	var v2 wikiPageResponse
+	if err := json.Unmarshal(freshPatch.Body.Bytes(), &v2); err != nil {
+		t.Fatalf("decode v2 page: %v", err)
+	}
+	if v2.Body != "Updated from tab A" {
+		t.Fatalf("expected updated body, got %q", v2.Body)
+	}
+	if v2.UpdatedAt == initialUpdatedAt {
+		t.Fatalf("expected updated_at to advance on update, stayed %q", v2.UpdatedAt)
+	}
+
+	// 2. Stale update with old expected_updated_at returns 409 Conflict with current_page.
+	stalePatch := patchJSON(t, handler, "/api/v1/wiki/pages/"+page.ID, map[string]any{
+		"body":                "Stale edit from tab B",
+		"expected_updated_at": initialUpdatedAt,
+	}, cookie)
+	if stalePatch.Code != http.StatusConflict {
+		t.Fatalf("stale PATCH: expected 409, got %d: %s", stalePatch.Code, stalePatch.Body.String())
+	}
+	var conflict wikiEditConflictResponse
+	if err := json.Unmarshal(stalePatch.Body.Bytes(), &conflict); err != nil {
+		t.Fatalf("decode 409 conflict body: %v", err)
+	}
+	if conflict.Code != "edit_conflict" {
+		t.Fatalf("expected conflict code 'edit_conflict', got %q", conflict.Code)
+	}
+	if conflict.CurrentPage.ID != page.ID || conflict.CurrentPage.Body != "Updated from tab A" || conflict.CurrentPage.UpdatedAt != v2.UpdatedAt {
+		t.Fatalf("expected current_page to match v2, got %+v", conflict.CurrentPage)
+	}
+	if conflict.CurrentPage.LastEditedBy == nil || conflict.CurrentPage.LastEditedBy.DisplayName != "Homelab Admin" {
+		t.Fatalf("expected current_page.last_edited_by to be populated, got %+v", conflict.CurrentPage.LastEditedBy)
+	}
+
+	// Verify the stale edit was NOT persisted.
+	getRec := getRequest(t, handler, "/api/v1/wiki/pages/"+page.ID, "", cookie)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET after stale PATCH: expected 200, got %d", getRec.Code)
+	}
+	var afterStale wikiPageResponse
+	_ = json.Unmarshal(getRec.Body.Bytes(), &afterStale)
+	if afterStale.Body != "Updated from tab A" {
+		t.Fatalf("stale PATCH overwrote body: got %q", afterStale.Body)
+	}
+
+	// 3. Stale move with old expected_updated_at returns 409 Conflict with current_page.
+	staleMove := postJSON(t, handler, "/api/v1/wiki/pages/"+page.ID+"/move", map[string]any{
+		"parent_page_id":      parent.ID,
+		"expected_updated_at": initialUpdatedAt,
+	}, cookie)
+	if staleMove.Code != http.StatusConflict {
+		t.Fatalf("stale move: expected 409, got %d: %s", staleMove.Code, staleMove.Body.String())
+	}
+	var moveConflict wikiEditConflictResponse
+	if err := json.Unmarshal(staleMove.Body.Bytes(), &moveConflict); err != nil {
+		t.Fatalf("decode stale move conflict: %v", err)
+	}
+	if moveConflict.Code != "edit_conflict" || moveConflict.CurrentPage.UpdatedAt != v2.UpdatedAt {
+		t.Fatalf("unexpected stale move conflict payload: %+v", moveConflict)
+	}
+
+	// 4. Fresh move with v2's updated_at succeeds.
+	freshMove := postJSON(t, handler, "/api/v1/wiki/pages/"+page.ID+"/move", map[string]any{
+		"parent_page_id":      parent.ID,
+		"expected_updated_at": v2.UpdatedAt,
+	}, cookie)
+	if freshMove.Code != http.StatusOK {
+		t.Fatalf("fresh move: expected 200, got %d: %s", freshMove.Code, freshMove.Body.String())
+	}
+	var v3 wikiPageResponse
+	_ = json.Unmarshal(freshMove.Body.Bytes(), &v3)
+	if v3.Path != "runbooks/backup-strategy" {
+		t.Fatalf("expected moved path runbooks/backup-strategy, got %q", v3.Path)
+	}
+
+	// 5. Update without expected_updated_at succeeds (explicit overwrite / simple API script path).
+	overwritePatch := patchJSON(t, handler, "/api/v1/wiki/pages/"+page.ID, map[string]any{
+		"body": "Overwritten without precondition",
+	}, cookie)
+	if overwritePatch.Code != http.StatusOK {
+		t.Fatalf("overwrite PATCH without precondition: expected 200, got %d: %s", overwritePatch.Code, overwritePatch.Body.String())
+	}
+	var v4 wikiPageResponse
+	_ = json.Unmarshal(overwritePatch.Body.Bytes(), &v4)
+	if v4.Body != "Overwritten without precondition" {
+		t.Fatalf("expected overwritten body, got %q", v4.Body)
+	}
+
+	// 6. Move without expected_updated_at succeeds.
+	overwriteMove := postJSON(t, handler, "/api/v1/wiki/pages/"+page.ID+"/move", map[string]any{
+		"parent_page_id": "",
+	}, cookie)
+	if overwriteMove.Code != http.StatusOK {
+		t.Fatalf("move without precondition: expected 200, got %d: %s", overwriteMove.Code, overwriteMove.Body.String())
+	}
+	var v5 wikiPageResponse
+	_ = json.Unmarshal(overwriteMove.Body.Bytes(), &v5)
+	if v5.Path != "backup-strategy" {
+		t.Fatalf("expected root path backup-strategy, got %q", v5.Path)
+	}
+}

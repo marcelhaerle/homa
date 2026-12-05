@@ -46,13 +46,17 @@ type WikiRedirectChanges struct {
 	Clear []string
 }
 
+// ErrEditConflict indicates an optimistic-concurrency precondition failed because
+// the target Wiki Page was modified after the caller loaded it.
+var ErrEditConflict = errors.New("wiki page edit conflict")
+
 // WikiRepository abstracts persistence for Wiki Pages and Path redirects.
 type WikiRepository interface {
 	CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string) (WikiPageRecord, error)
 	GetWikiPageByID(ctx context.Context, id string) (WikiPageRecord, error)
 	ListAllWikiPages(ctx context.Context) ([]WikiPageRecord, error)
 	ListRecentWikiPages(ctx context.Context, limit int) ([]WikiPageRecord, error)
-	UpdateWikiPage(ctx context.Context, page WikiPageRecord, redirects WikiRedirectChanges) (WikiPageRecord, error)
+	UpdateWikiPage(ctx context.Context, page WikiPageRecord, expectedUpdatedAt *time.Time, redirects WikiRedirectChanges) (WikiPageRecord, error)
 	DeleteWikiPageReparentingChildren(ctx context.Context, id string, redirects WikiRedirectChanges) (bool, []WikiSlugCollision, error)
 	GetWikiPathRedirect(ctx context.Context, oldPath string) (string, error)
 }
@@ -191,11 +195,13 @@ func (r *SQLiteWikiRepository) ListRecentWikiPages(ctx context.Context, limit in
 	return out, nil
 }
 
-// UpdateWikiPage updates an existing Wiki Page, atomically records any old-Path redirects
-// and clears redirects for newly occupied Paths, and returns it with joined editor info.
+// UpdateWikiPage updates an existing Wiki Page, atomically enforces expectedUpdatedAt
+// when provided, records any old-Path redirects and clears redirects for newly occupied Paths,
+// and returns the updated Page with joined editor info.
 func (r *SQLiteWikiRepository) UpdateWikiPage(
 	ctx context.Context,
 	page WikiPageRecord,
+	expectedUpdatedAt *time.Time,
 	redirects WikiRedirectChanges,
 ) (WikiPageRecord, error) {
 	tx, err := r.conn.BeginTx(ctx, nil)
@@ -208,15 +214,37 @@ func (r *SQLiteWikiRepository) UpdateWikiPage(
 
 	qtx := r.queries.WithTx(tx)
 	nowStr := page.UpdatedAt.UTC().Format(time.RFC3339Nano)
-	_, err = qtx.UpdateWikiPage(ctx, sqlc.UpdateWikiPageParams{
-		Title:        page.Title,
-		Slug:         page.Slug,
-		Body:         page.Body,
-		ParentPageID: nullableStringPtr(page.ParentPageID),
-		LastEditedBy: nullableStringPtr(page.LastEditedBy),
-		UpdatedAt:    nowStr,
-		ID:           page.ID,
-	})
+	if expectedUpdatedAt != nil {
+		_, err = qtx.UpdateWikiPageIfUpdatedAt(ctx, sqlc.UpdateWikiPageIfUpdatedAtParams{
+			Title:             page.Title,
+			Slug:              page.Slug,
+			Body:              page.Body,
+			ParentPageID:      nullableStringPtr(page.ParentPageID),
+			LastEditedBy:      nullableStringPtr(page.LastEditedBy),
+			UpdatedAt:         nowStr,
+			ID:                page.ID,
+			ExpectedUpdatedAt: expectedUpdatedAt.UTC().Format(time.RFC3339Nano),
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			if _, getErr := qtx.GetWikiPageByID(ctx, page.ID); getErr != nil {
+				if errors.Is(getErr, sql.ErrNoRows) {
+					return WikiPageRecord{}, sql.ErrNoRows
+				}
+				return WikiPageRecord{}, fmt.Errorf("verify wiki page existence after conflict: %w", getErr)
+			}
+			return WikiPageRecord{}, ErrEditConflict
+		}
+	} else {
+		_, err = qtx.UpdateWikiPage(ctx, sqlc.UpdateWikiPageParams{
+			Title:        page.Title,
+			Slug:         page.Slug,
+			Body:         page.Body,
+			ParentPageID: nullableStringPtr(page.ParentPageID),
+			LastEditedBy: nullableStringPtr(page.LastEditedBy),
+			UpdatedAt:    nowStr,
+			ID:           page.ID,
+		})
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return WikiPageRecord{}, sql.ErrNoRows

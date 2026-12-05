@@ -83,6 +83,17 @@ SET title = ?,
 WHERE id = ?
 RETURNING *;
 
+-- name: UpdateWikiPageIfUpdatedAt :one
+UPDATE wiki_pages
+SET title = ?,
+    slug = ?,
+    body = ?,
+    parent_page_id = ?,
+    last_edited_by = ?,
+    updated_at = ?
+WHERE id = ? AND updated_at = sqlc.arg(expected_updated_at)
+RETURNING *;
+
 -- name: ReparentWikiPages :exec
 UPDATE wiki_pages
 SET parent_page_id = ?
