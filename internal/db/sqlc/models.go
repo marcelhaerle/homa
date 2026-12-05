@@ -474,6 +474,11 @@ type WikiPage struct {
 	UpdatedAt    string         `json:"updated_at"`
 }
 
+type WikiPagesFt struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
 type WikiPathRedirect struct {
 	OldPath   string `json:"old_path"`
 	PageID    string `json:"page_id"`

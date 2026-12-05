@@ -2,13 +2,14 @@ import { Button } from "@/components/ui/button";
 import type { WikiPageTreeItem } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, FileText, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Plus, Search } from "lucide-react";
 import { useState } from "react";
 
 interface WikiTreeSidebarProps {
   roots: WikiPageTreeItem[];
   isLoading: boolean;
   activePath?: string;
+  isSearchActive?: boolean;
 }
 
 interface TreeBranchProps {
@@ -78,7 +79,12 @@ function TreeBranch({ item, depth, activePath, collapsedIds, onToggle }: TreeBra
   );
 }
 
-export function WikiTreeSidebar({ roots, isLoading, activePath }: WikiTreeSidebarProps) {
+export function WikiTreeSidebar({
+  roots,
+  isLoading,
+  activePath,
+  isSearchActive = false,
+}: WikiTreeSidebarProps) {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
   const handleToggle = (id: string) => {
@@ -112,6 +118,19 @@ export function WikiTreeSidebar({ roots, isLoading, activePath }: WikiTreeSideba
           </Button>
         </Link>
       </div>
+
+      <Link
+        to="/wiki/-/search"
+        className={cn(
+          "mb-3 flex items-center gap-2 border-l-2 px-2 py-1.5 text-[13px] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+          isSearchActive
+            ? "border-accent bg-elevated font-medium text-ink"
+            : "border-transparent bg-canvas/50 text-ink-muted hover:bg-elevated/60 hover:text-ink",
+        )}
+      >
+        <Search size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
+        <span>Search Wiki</span>
+      </Link>
 
       {isLoading ? (
         <div className="space-y-2 px-1">

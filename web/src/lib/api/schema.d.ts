@@ -1093,7 +1093,7 @@ export interface paths {
         };
         /**
          * Global cross-entity search
-         * @description Searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL, app type), and Tags, returning relevance-ranked grouped results.
+         * @description Searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL, app type), Tags, and Wiki Pages, returning relevance-ranked grouped results.
          */
         get: operations["global-search"];
         put?: never;
@@ -1480,6 +1480,26 @@ export interface paths {
          * @description Returns the most recently updated Wiki Pages ordered by updated_at descending.
          */
         get: operations["list-recent-wiki-pages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Full-text search Wiki Pages
+         * @description Searches Wiki Page titles and bodies using SQLite FTS5 with prefix matching, weighting title matches above body matches and returning highlighted snippets.
+         */
+        get: operations["search-wiki-pages"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2595,6 +2615,8 @@ export interface components {
             ip_allocations: components["schemas"]["SearchIPAllocationHit"][] | null;
             /** @description Matching inventory nodes */
             nodes: components["schemas"]["SearchNodeHit"][] | null;
+            /** @description Matching Wiki Pages (by title and body) */
+            pages?: components["schemas"]["SearchWikiPageHit"][] | null;
             /** @description Matching reverse proxy routes (by hostname, upstream, service, target, or tags) */
             proxy_routes?: components["schemas"]["SearchReverseProxyRouteHit"][] | null;
             /** @description Normalized search query string */
@@ -4432,6 +4454,16 @@ export interface components {
             /** @description Assigned target identifier, if any */
             target_id?: string;
         };
+        SearchHit: {
+            /** @description Unique Page identifier */
+            id: string;
+            /** @description Full slash-delimited Path from root to this Page */
+            path: string;
+            /** @description Highlighted search snippet with <mark> tags around matched terms */
+            snippet: string;
+            /** @description Page title */
+            title: string;
+        };
         SearchIPAllocationHit: {
             /** @description Allocated IPv4 or IPv6 address */
             address: string;
@@ -4561,6 +4593,14 @@ export interface components {
              * @description Number of subnets assigned this tag
              */
             subnet_count: number;
+        };
+        SearchWikiPageHit: {
+            /** @description Unique Wiki Page identifier */
+            id: string;
+            /** @description Full slash-delimited Wiki Page Path */
+            path: string;
+            /** @description Wiki Page title */
+            title: string;
         };
         SecretFieldSchema: {
             /** @description Optional delivery mode filter when this secret applies */
@@ -5519,6 +5559,18 @@ export interface components {
             query: string;
             /** @description Matching mentionable targets across registered types */
             results: components["schemas"]["MentionSearchResult"][] | null;
+        };
+        WikiSearchResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/WikiSearchResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Normalized search query */
+            query: string;
+            /** @description Ranked Wiki Page search hits with highlighted snippets */
+            results: components["schemas"]["SearchHit"][] | null;
         };
         WikiTreeResponse: {
             /**
@@ -8054,7 +8106,7 @@ export interface operations {
     "global-search": {
         parameters: {
             query?: {
-                /** @description Search query matching Nodes, Subnets, IP Allocations (IP/MAC), Services (name/port/URL/app type), and Tags */
+                /** @description Search query matching Nodes, Subnets, IP Allocations (IP/MAC), Services (name/port/URL/app type), Tags, and Wiki Pages */
                 q?: string;
                 /** @description Maximum results returned per entity group */
                 limit?: number;
@@ -9013,6 +9065,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecentWikiPagesResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-wiki-pages": {
+        parameters: {
+            query?: {
+                /** @description Free-text search query matching Wiki Page titles and bodies (prefix matching supported) */
+                q?: string;
+                /** @description Maximum number of search hits to return */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiSearchResponse"];
                 };
             };
             /** @description Error */

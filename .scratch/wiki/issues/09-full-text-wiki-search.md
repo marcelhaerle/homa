@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] A migration adds an FTS5 index over Page title and body, backfilled for existing Pages and kept in sync on create, update, and delete.
-- [ ] A Wiki search endpoint takes a free-text query, supports prefix matching (`trueN` finds "TrueNAS"), ranks results by relevance with title matches weighted above body matches, and returns the Page ID, title, Path, and a highlighted snippet. Malformed user input (unbalanced quotes, bare operators) doesn't produce a server error.
-- [ ] Global search results include a Pages group (title, Path), and the ⌘K palette shows it and navigates to the Page.
-- [ ] The Wiki has a search screen with a query box, highlighted snippets, and links to the Pages.
-- [ ] HTTP-boundary Go tests cover title and body matching, prefix matching, ranking, snippet highlighting, index sync after an update and a delete, malformed input, and Pages in global search.
-- [ ] Vitest + MSW tests cover the Wiki search screen and Pages in the ⌘K palette.
+- [x] A migration adds an FTS5 index over Page title and body, backfilled for existing Pages and kept in sync on create, update, and delete.
+- [x] A Wiki search endpoint takes a free-text query, supports prefix matching (`trueN` finds "TrueNAS"), ranks results by relevance with title matches weighted above body matches, and returns the Page ID, title, Path, and a highlighted snippet. Malformed user input (unbalanced quotes, bare operators) doesn't produce a server error.
+- [x] Global search results include a Pages group (title, Path), and the ⌘K palette shows it and navigates to the Page.
+- [x] The Wiki has a search screen with a query box, highlighted snippets, and links to the Pages.
+- [x] HTTP-boundary Go tests cover title and body matching, prefix matching, ranking, snippet highlighting, index sync after an update and a delete, malformed input, and Pages in global search.
+- [x] Vitest + MSW tests cover the Wiki search screen and Pages in the ⌘K palette.

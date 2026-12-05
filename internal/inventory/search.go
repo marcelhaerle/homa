@@ -108,7 +108,14 @@ type SearchTagHit struct {
 	ProxyRouteCount int    `json:"proxy_route_count,omitempty" doc:"Number of reverse proxy routes assigned this tag"`
 }
 
-// GlobalSearchResult groups ranked search matches across all core inventory entities.
+// SearchWikiPageHit is a lightweight Wiki Page result returned by global search.
+type SearchWikiPageHit struct {
+	ID    string `json:"id" doc:"Unique Wiki Page identifier"`
+	Title string `json:"title" doc:"Wiki Page title"`
+	Path  string `json:"path" doc:"Full slash-delimited Wiki Page Path"`
+}
+
+// GlobalSearchResult groups ranked search matches across all core inventory entities and Wiki Pages.
 type GlobalSearchResult struct {
 	Query         string                       `json:"query" doc:"Normalized search query string"`
 	Total         int                          `json:"total" doc:"Total number of returned hits across all groups"`
@@ -120,6 +127,7 @@ type GlobalSearchResult struct {
 	DNSRecords    []SearchDNSRecordHit         `json:"dns_records,omitempty" doc:"Matching DNS records (by FQDN, record name, type, resolved value, service, or notes)"`
 	ProxyRoutes   []SearchReverseProxyRouteHit `json:"proxy_routes,omitempty" doc:"Matching reverse proxy routes (by hostname, upstream, service, target, or tags)"`
 	Tags          []SearchTagHit               `json:"tags" doc:"Matching shared tags"`
+	Pages         []SearchWikiPageHit          `json:"pages,omitempty" doc:"Matching Wiki Pages (by title and body)"`
 }
 
 // GlobalSearch searches across Nodes, Subnets, IP Allocations, Services, and Tags,
@@ -144,6 +152,7 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 		DNSRecords:    []SearchDNSRecordHit{},
 		ProxyRoutes:   []SearchReverseProxyRouteHit{},
 		Tags:          []SearchTagHit{},
+		Pages:         []SearchWikiPageHit{},
 	}
 	if query == "" {
 		return empty, nil
@@ -259,6 +268,7 @@ func (s *Service) GlobalSearch(ctx context.Context, rawQuery string, limit int) 
 		DNSRecords:    dnsRecords,
 		ProxyRoutes:   proxyRoutes,
 		Tags:          tags,
+		Pages:         []SearchWikiPageHit{},
 	}, nil
 }
 

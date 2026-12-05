@@ -54,6 +54,13 @@ type WikiMentionRecord struct {
 	Label        string
 }
 
+// WikiSearchHitRecord represents a ranked FTS5 search hit over Wiki Page title and body.
+type WikiSearchHitRecord struct {
+	PageID  string
+	Title   string
+	Snippet string
+}
+
 // ErrEditConflict indicates an optimistic-concurrency precondition failed because
 // the target Wiki Page was modified after the caller loaded it.
 var ErrEditConflict = errors.New("wiki page edit conflict")
@@ -68,6 +75,7 @@ type WikiRepository interface {
 	DeleteWikiPageReparentingChildren(ctx context.Context, id string, redirects WikiRedirectChanges) (bool, []WikiSlugCollision, error)
 	GetWikiPathRedirect(ctx context.Context, oldPath string) (string, error)
 	ListWikiBacklinkPageIDs(ctx context.Context, targetType, targetID string) ([]string, error)
+	SearchWikiPages(ctx context.Context, matchExpr string, limit int) ([]WikiSearchHitRecord, error)
 }
 
 // SQLiteWikiRepository implements WikiRepository against SQLite via sqlc.
@@ -411,6 +419,46 @@ func (r *SQLiteWikiRepository) ListWikiBacklinkPageIDs(ctx context.Context, targ
 		return nil, fmt.Errorf("list wiki backlink page ids: %w", err)
 	}
 	return ids, nil
+}
+
+// SearchWikiPages executes a hand-written SQLite FTS5 search query over Wiki Page titles and bodies.
+// Title matches are weighted above body matches via bm25(wiki_pages_fts, 10.0, 1.0).
+// Hand-written SQL is used here because sqlc cannot parse FTS5 MATCH/snippet/bm25 queries.
+func (r *SQLiteWikiRepository) SearchWikiPages(ctx context.Context, matchExpr string, limit int) ([]WikiSearchHitRecord, error) {
+	if matchExpr == "" || limit <= 0 {
+		return []WikiSearchHitRecord{}, nil
+	}
+	const query = `
+SELECT
+	p.id,
+	p.title,
+	snippet(wiki_pages_fts, -1, '<mark>', '</mark>', '…', 24) AS snippet
+FROM wiki_pages_fts
+JOIN wiki_pages p ON p.rowid = wiki_pages_fts.rowid
+WHERE wiki_pages_fts MATCH ?
+ORDER BY bm25(wiki_pages_fts, 10.0, 1.0) ASC, p.updated_at DESC, p.id ASC
+LIMIT ?`
+
+	rows, err := r.conn.QueryContext(ctx, query, matchExpr, limit)
+	if err != nil {
+		return nil, fmt.Errorf("search wiki pages fts: %w", err)
+	}
+	defer func() {
+		_ = rows.Close()
+	}()
+
+	hits := make([]WikiSearchHitRecord, 0)
+	for rows.Next() {
+		var hit WikiSearchHitRecord
+		if err := rows.Scan(&hit.PageID, &hit.Title, &hit.Snippet); err != nil {
+			return nil, fmt.Errorf("scan wiki search hit: %w", err)
+		}
+		hits = append(hits, hit)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate wiki search hits: %w", err)
+	}
+	return hits, nil
 }
 
 func replaceWikiMentions(

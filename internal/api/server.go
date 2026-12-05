@@ -93,7 +93,7 @@ func NewServer(deps Dependencies) *Server {
 	registerServiceRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerDNSRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerProxyRouteRoutes(humaAPI, deps.Auth, deps.Inventory)
-	registerSearchRoutes(humaAPI, deps.Auth, deps.Inventory)
+	registerSearchRoutes(humaAPI, deps.Auth, deps.Inventory, deps.Wiki)
 	registerAutomationRoutes(humaAPI, deps.Auth, deps.Automation)
 	registerDiscoveryRoutes(humaAPI, deps.Auth, deps.Discovery)
 	registerJobRoutes(router, humaAPI, deps.Auth, deps.Jobs)

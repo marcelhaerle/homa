@@ -82,6 +82,7 @@ export function findWikiNodeById(
 export type ParsedWikiRoute =
   | { kind: "landing" }
   | { kind: "new" }
+  | { kind: "search" }
   | { kind: "edit"; pagePath: string }
   | { kind: "view"; pagePath: string };
 
@@ -89,6 +90,7 @@ export type ParsedWikiRoute =
  * Parses a splat path under `/wiki` into its semantic mode:
  * - "" or "/"               -> landing (`/wiki`)
  * - "-/new"                 -> create (`/wiki/-/new?parent=<id>&slug=<slug>`)
+ * - "-/search"              -> search (`/wiki/-/search?q=<query>`)
  * - "<path...>/-/edit"      -> edit (`/wiki/<path...>/-/edit`)
  * - "<path...>"             -> view (`/wiki/<path...>`)
  */
@@ -99,6 +101,9 @@ export function parseWikiSplat(rawSplat: string | undefined): ParsedWikiRoute {
   }
   if (cleaned === "-/new") {
     return { kind: "new" };
+  }
+  if (cleaned === "-/search") {
+    return { kind: "search" };
   }
   if (cleaned.endsWith("/-/edit")) {
     const pagePath = cleaned.slice(0, -"/-/edit".length).replace(/^\/+|\/+$/g, "");

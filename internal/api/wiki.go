@@ -38,6 +38,21 @@ type wikiPageByPathInput struct {
 	Path string `query:"path" required:"true" minLength:"1" doc:"Slash-delimited Wiki Page Path (e.g. network/vlans/iot)"`
 }
 
+type wikiSearchInput struct {
+	Query string `query:"q" doc:"Free-text search query matching Wiki Page titles and bodies (prefix matching supported)"`
+	Limit int    `query:"limit" default:"20" minimum:"1" maximum:"50" doc:"Maximum number of search hits to return"`
+}
+
+// WikiSearchResponse wraps ranked full-text Wiki Page search results.
+type WikiSearchResponse struct {
+	Query   string           `json:"query" doc:"Normalized search query"`
+	Results []wiki.SearchHit `json:"results" doc:"Ranked Wiki Page search hits with highlighted snippets"`
+}
+
+type wikiSearchOutput struct {
+	Body WikiSearchResponse
+}
+
 type createWikiPageBody struct {
 	Title        string  `json:"title" required:"true" minLength:"1" maxLength:"200" doc:"Page title"`
 	Slug         string  `json:"slug,omitempty" maxLength:"120" doc:"Optional URL slug (auto-generated from title when omitted)"`
@@ -163,6 +178,28 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 			return nil, mapWikiError(err)
 		}
 		return &wikiPageOutput{Body: page}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "search-wiki-pages",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/pages/search",
+		Summary:     "Full-text search Wiki Pages",
+		Description: "Searches Wiki Page titles and bodies using SQLite FTS5 with prefix matching, weighting title matches above body matches and returning highlighted snippets.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *wikiSearchInput) (*wikiSearchOutput, error) {
+		hits, err := wikiSvc.SearchPages(ctx, input.Query, input.Limit)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiSearchOutput{
+			Body: WikiSearchResponse{
+				Query:   input.Query,
+				Results: hits,
+			},
+		}, nil
 	})
 
 	huma.Register(humaAPI, huma.Operation{

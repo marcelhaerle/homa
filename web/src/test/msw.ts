@@ -511,6 +511,7 @@ export const handlers = [
       dns_records: [],
       proxy_routes: [],
       tags: [],
+      pages: [],
     });
   }),
   http.get("/api/v1/wiki/pages/tree", () => {
@@ -524,6 +525,13 @@ export const handlers = [
       { status: 404, title: "Not Found", detail: "wiki page not found" },
       { status: 404 },
     );
+  }),
+  http.get("/api/v1/wiki/pages/search", ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json({
+      query: url.searchParams.get("q") ?? "",
+      results: [],
+    });
   }),
   http.get("/api/v1/wiki/pages/:id/backlinks", () => {
     return HttpResponse.json({ pages: [] });

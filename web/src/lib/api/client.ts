@@ -126,6 +126,9 @@ export type WikiPageSummary = components["schemas"]["PageSummary"];
 export type WikiPageTreeItem = components["schemas"]["PageTreeItem"];
 export type WikiResolvedMention = components["schemas"]["ResolvedMention"];
 export type WikiMentionSearchResult = components["schemas"]["MentionSearchResult"];
+export type WikiSearchHit = components["schemas"]["SearchHit"];
+export type WikiSearchResponse = components["schemas"]["WikiSearchResponse"];
+export type SearchWikiPageHit = components["schemas"]["SearchWikiPageHit"];
 export type CreateWikiPagePayload = Omit<components["schemas"]["CreateWikiPageBody"], "$schema">;
 export type UpdateWikiPagePayload = Omit<components["schemas"]["UpdateWikiPageBody"], "$schema">;
 export type MoveWikiPagePayload = Omit<components["schemas"]["MoveWikiPageBody"], "$schema">;
@@ -1443,4 +1446,17 @@ export async function autocompleteWikiMentions(
     throw new Error(extractErrorMessage(error, "Failed to search mentionable targets"));
   }
   return data.results ?? [];
+}
+
+export async function searchWikiPages(query: string, limit = 20): Promise<WikiSearchResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/wiki/pages/search", {
+    params: { query: { q: query, limit } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to search wiki pages"));
+  }
+  return {
+    query: data.query ?? query,
+    results: data.results ?? [],
+  };
 }

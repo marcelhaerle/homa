@@ -95,6 +95,14 @@ type PageTreeItem struct {
 	Children     []PageTreeItem `json:"children" doc:"Direct child Pages sorted alphabetically by title"`
 }
 
+// SearchHit represents a ranked full-text search match over Wiki Pages.
+type SearchHit struct {
+	ID      string `json:"id" doc:"Unique Page identifier"`
+	Title   string `json:"title" doc:"Page title"`
+	Path    string `json:"path" doc:"Full slash-delimited Path from root to this Page"`
+	Snippet string `json:"snippet" doc:"Highlighted search snippet with <mark> tags around matched terms"`
+}
+
 // CreatePageInput contains fields for creating a new Wiki Page.
 type CreatePageInput struct {
 	Title        string
@@ -151,6 +159,73 @@ func NewService(repo db.WikiRepository, opts ...Option) *Service {
 // AutocompleteMentions searches across all registered mentionable types.
 func (s *Service) AutocompleteMentions(ctx context.Context, query string, limit int) ([]MentionSearchResult, error) {
 	return s.mentions.Search(ctx, query, limit)
+}
+
+// SearchPages performs full-text prefix search over Wiki Page titles and bodies,
+// ranking title matches above body matches and returning resolved Paths and snippets.
+func (s *Service) SearchPages(ctx context.Context, rawQuery string, limit int) ([]SearchHit, error) {
+	matchExpr := buildFTSMatchQuery(rawQuery)
+	if matchExpr == "" {
+		return []SearchHit{}, nil
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	rawHits, err := s.repo.SearchWikiPages(ctx, matchExpr, limit)
+	if err != nil {
+		return nil, err
+	}
+	if len(rawHits) == 0 {
+		return []SearchHit{}, nil
+	}
+
+	all, err := s.repo.ListAllWikiPages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idx := buildPageIndex(all)
+
+	out := make([]SearchHit, 0, len(rawHits))
+	for _, h := range rawHits {
+		path := idx.pathOf(h.PageID)
+		if path == "" {
+			continue
+		}
+		out = append(out, SearchHit{
+			ID:      h.PageID,
+			Title:   h.Title,
+			Path:    path,
+			Snippet: h.Snippet,
+		})
+	}
+	return out, nil
+}
+
+// buildFTSMatchQuery converts arbitrary user input into a safe FTS5 prefix MATCH expression.
+// Extracting alphanumeric tokens and wrapping each as "<token>"* prevents syntax errors from
+// unbalanced quotes, bare boolean operators (AND/OR/NOT/NEAR), or column-filter colons.
+func buildFTSMatchQuery(raw string) string {
+	var tokens []string
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() > 0 {
+			tokens = append(tokens, `"`+cur.String()+`"*`)
+			cur.Reset()
+		}
+	}
+	for _, r := range raw {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			cur.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return strings.Join(tokens, " ")
 }
 
 // MentionRegistry returns the service's configured mentionable registry.

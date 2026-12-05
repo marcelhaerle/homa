@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -1505,5 +1506,174 @@ func TestWikiEntityBacklinksAndDelete(t *testing.T) {
 	}
 	if !foundProxy {
 		t.Fatalf("expected proxy_route mention to remain in page mentions after delete, got %+v", runbook.Mentions)
+	}
+}
+
+func TestWikiFullTextSearchAndGlobalSearch(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	if rec := getRequest(t, handler, "/api/v1/wiki/pages/search?q=truenas", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /api/v1/wiki/pages/search without auth: expected 401, got %d", rec.Code)
+	}
+
+	// Create a hierarchy of Pages to test title/body matching, prefix matching, ranking,
+	// Path resolution, snippets, and update/delete index sync.
+	storageRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title": "Storage",
+		"body":  "Overview of lab storage arrays and ZFS replication.",
+	}, cookie)
+	if storageRec.Code != http.StatusCreated {
+		t.Fatalf("create storage page: %d %s", storageRec.Code, storageRec.Body.String())
+	}
+	var storagePage wikiPageResponse
+	_ = json.Unmarshal(storageRec.Body.Bytes(), &storagePage)
+
+	titleMatchRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title":          "TrueNAS Scale Guide",
+		"body":           "Pool layout, scrub schedule, and SMART alerting.",
+		"parent_page_id": storagePage.ID,
+	}, cookie)
+	if titleMatchRec.Code != http.StatusCreated {
+		t.Fatalf("create title match page: %d %s", titleMatchRec.Code, titleMatchRec.Body.String())
+	}
+	var titleMatchPage wikiPageResponse
+	_ = json.Unmarshal(titleMatchRec.Body.Bytes(), &titleMatchPage)
+
+	bodyMatchRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title": "Weekly Backup Checklist",
+		"body":  "Verify snapshots replicate nightly to TrueNAS over WireGuard with zfs send.",
+	}, cookie)
+	if bodyMatchRec.Code != http.StatusCreated {
+		t.Fatalf("create body match page: %d %s", bodyMatchRec.Code, bodyMatchRec.Body.String())
+	}
+	var bodyMatchPage wikiPageResponse
+	_ = json.Unmarshal(bodyMatchRec.Body.Bytes(), &bodyMatchPage)
+
+	type wikiSearchHit struct {
+		ID      string `json:"id"`
+		Title   string `json:"title"`
+		Path    string `json:"path"`
+		Snippet string `json:"snippet"`
+	}
+	type wikiSearchResp struct {
+		Query   string          `json:"query"`
+		Results []wikiSearchHit `json:"results"`
+	}
+
+	searchWiki := func(q string) wikiSearchResp {
+		t.Helper()
+		rec := getRequest(t, handler, "/api/v1/wiki/pages/search?q="+url.QueryEscape(q), "", cookie)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/wiki/pages/search?q=%q: expected 200, got %d: %s", q, rec.Code, rec.Body.String())
+		}
+		var out wikiSearchResp
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode wiki search response: %v", err)
+		}
+		return out
+	}
+
+	// Prefix matching ("trueN" finds "TrueNAS") + ranking (title match beats body match) + Path + highlighted snippet.
+	prefixRes := searchWiki("trueN")
+	if len(prefixRes.Results) != 2 {
+		t.Fatalf("expected 2 results for prefix 'trueN', got %+v", prefixRes.Results)
+	}
+	if prefixRes.Results[0].ID != titleMatchPage.ID {
+		t.Fatalf("expected title match (%s) ranked first ahead of body match (%s), got %+v", titleMatchPage.ID, bodyMatchPage.ID, prefixRes.Results)
+	}
+	if prefixRes.Results[0].Title != "TrueNAS Scale Guide" || prefixRes.Results[0].Path != "storage/truenas-scale-guide" {
+		t.Fatalf("unexpected first hit metadata: %+v", prefixRes.Results[0])
+	}
+	if !strings.Contains(prefixRes.Results[0].Snippet, "<mark>TrueNAS</mark>") {
+		t.Fatalf("expected highlighted <mark>TrueNAS</mark> in first snippet, got %q", prefixRes.Results[0].Snippet)
+	}
+	if prefixRes.Results[1].ID != bodyMatchPage.ID || prefixRes.Results[1].Path != "weekly-backup-checklist" {
+		t.Fatalf("unexpected second hit: %+v", prefixRes.Results[1])
+	}
+	if !strings.Contains(prefixRes.Results[1].Snippet, "<mark>TrueNAS</mark>") {
+		t.Fatalf("expected highlighted <mark>TrueNAS</mark> in body snippet, got %q", prefixRes.Results[1].Snippet)
+	}
+
+	// Body-only match returns highlighted body snippet.
+	bodyRes := searchWiki("WireGuard")
+	if len(bodyRes.Results) != 1 || bodyRes.Results[0].ID != bodyMatchPage.ID {
+		t.Fatalf("expected only backup checklist for 'WireGuard', got %+v", bodyRes.Results)
+	}
+	if !strings.Contains(bodyRes.Results[0].Snippet, "<mark>WireGuard</mark>") {
+		t.Fatalf("expected highlighted <mark>WireGuard</mark> in snippet, got %q", bodyRes.Results[0].Snippet)
+	}
+
+	// Malformed inputs (unbalanced quotes, bare FTS operators, punctuation, column syntax, empty) do not 500.
+	for _, bad := range []string{
+		"",
+		"   ",
+		`"unbalanced quote`,
+		`"TrueNAS`,
+		"AND",
+		"OR NOT NEAR",
+		"title:TrueNAS",
+		"*** --- () {} ^",
+		`TrueNAS" OR (`,
+	} {
+		rec := getRequest(t, handler, "/api/v1/wiki/pages/search?q="+url.QueryEscape(bad), "", cookie)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("malformed query %q: expected 200, got %d: %s", bad, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Global search includes Pages group (id, title, path) and counts them in total.
+	globalRec := getRequest(t, handler, "/api/v1/search?q="+url.QueryEscape("trueN"), "", cookie)
+	if globalRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/search?q=trueN: expected 200, got %d: %s", globalRec.Code, globalRec.Body.String())
+	}
+	var globalOut struct {
+		Query string `json:"query"`
+		Total int    `json:"total"`
+		Pages []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+			Path  string `json:"path"`
+		} `json:"pages"`
+	}
+	if err := json.Unmarshal(globalRec.Body.Bytes(), &globalOut); err != nil {
+		t.Fatalf("decode global search response: %v", err)
+	}
+	if len(globalOut.Pages) != 2 {
+		t.Fatalf("expected 2 pages in global search, got %+v", globalOut.Pages)
+	}
+	if globalOut.Pages[0].ID != titleMatchPage.ID || globalOut.Pages[0].Title != "TrueNAS Scale Guide" || globalOut.Pages[0].Path != "storage/truenas-scale-guide" {
+		t.Fatalf("unexpected first global search page hit: %+v", globalOut.Pages[0])
+	}
+	if globalOut.Total < 2 {
+		t.Fatalf("expected global search total >= 2, got %d", globalOut.Total)
+	}
+
+	// Index sync on update: replacing "WireGuard" with "Tailscale" removes old match and adds new match.
+	patchRec := patchJSON(t, handler, "/api/v1/wiki/pages/"+bodyMatchPage.ID, map[string]any{
+		"body": "Verify snapshots replicate nightly to TrueNAS over Tailscale mesh.",
+	}, cookie)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("PATCH body match page: %d %s", patchRec.Code, patchRec.Body.String())
+	}
+	if afterUpdateOld := searchWiki("WireGuard"); len(afterUpdateOld.Results) != 0 {
+		t.Fatalf("expected 0 results for removed term 'WireGuard' after update, got %+v", afterUpdateOld.Results)
+	}
+	if afterUpdateNew := searchWiki("Tailscale"); len(afterUpdateNew.Results) != 1 || afterUpdateNew.Results[0].ID != bodyMatchPage.ID {
+		t.Fatalf("expected updated page to match 'Tailscale', got %+v", afterUpdateNew.Results)
+	}
+
+	// Index sync on delete: deleting a Page removes it from search results.
+	delRec := deleteRequest(t, handler, "/api/v1/wiki/pages/"+bodyMatchPage.ID, "", cookie)
+	if delRec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE body match page: %d %s", delRec.Code, delRec.Body.String())
+	}
+	if afterDelete := searchWiki("Tailscale"); len(afterDelete.Results) != 0 {
+		t.Fatalf("expected 0 results for deleted page, got %+v", afterDelete.Results)
+	}
+	if afterDeleteTrueNAS := searchWiki("trueN"); len(afterDeleteTrueNAS.Results) != 1 || afterDeleteTrueNAS.Results[0].ID != titleMatchPage.ID {
+		t.Fatalf("expected only surviving TrueNAS page after delete, got %+v", afterDeleteTrueNAS.Results)
 	}
 }

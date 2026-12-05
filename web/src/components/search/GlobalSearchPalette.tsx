@@ -10,6 +10,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   AppWindow,
   ArrowLeftRight,
+  BookOpen,
   CornerDownLeft,
   Globe,
   Hash,
@@ -37,7 +38,8 @@ interface PaletteItem {
     | "Proxy Routes"
     | "Subnets"
     | "IP Allocations"
-    | "Tags";
+    | "Tags"
+    | "Pages";
   title: string;
   subtitle?: string;
   monoBadge?: string;
@@ -278,6 +280,14 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
       };
     });
 
+    const pageItems: PaletteItem[] = (data.pages ?? []).map((page) => ({
+      key: `page:${page.id}`,
+      group: "Pages",
+      title: page.title,
+      subtitle: `/${page.path}`,
+      onSelect: () => go(() => navigate({ to: `/wiki/${page.path}` })),
+    }));
+
     const allGroups: { name: PaletteItem["group"]; items: PaletteItem[] }[] = [
       { name: "Nodes" as const, items: nodeItems },
       { name: "Services" as const, items: serviceItems },
@@ -287,6 +297,7 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
       { name: "Subnets" as const, items: subnetItems },
       { name: "IP Allocations" as const, items: ipItems },
       { name: "Tags" as const, items: tagItems },
+      { name: "Pages" as const, items: pageItems },
     ].filter((g) => g.items.length > 0);
 
     return {
@@ -335,6 +346,8 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
         return <Hash size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
       case "Tags":
         return <Tag size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
+      case "Pages":
+        return <BookOpen size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
     }
   };
 
@@ -369,7 +382,7 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
             ref={inputRef}
             type="search"
             aria-label="Search inventory"
-            placeholder="Search nodes, services, ports, URLs, subnets, IPs, MACs, tags..."
+            placeholder="Search nodes, services, subnets, IPs, wiki pages, tags..."
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

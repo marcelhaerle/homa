@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { WikiMarkdownView } from "@/components/wiki/WikiMarkdownView";
 import { WikiPageForm, type WikiPageFormValues } from "@/components/wiki/WikiPageForm";
+import { WikiSearchView } from "@/components/wiki/WikiSearchView";
 import { WikiTreeSidebar } from "@/components/wiki/WikiTreeSidebar";
 import {
   WikiEditConflictError,
@@ -357,6 +358,8 @@ export function WikiPage() {
   const route = parseWikiSplat(rawSplat);
 
   const newPageParams = parseNewWikiPageParams(location.searchStr);
+  const initialSearchQuery =
+    route.kind === "search" ? (new URLSearchParams(location.searchStr ?? "").get("q") ?? "") : "";
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -479,11 +482,16 @@ export function WikiPage() {
         roots={tree}
         isLoading={treeQuery.isLoading}
         activePath={currentPage?.path ?? (activePagePath || undefined)}
+        isSearchActive={route.kind === "search"}
       />
 
       <div className="min-w-0 flex-1">
         {route.kind === "landing" && (
           <WikiLandingView tree={tree} treeLoading={treeQuery.isLoading} />
+        )}
+
+        {route.kind === "search" && (
+          <WikiSearchView key={initialSearchQuery} initialQuery={initialSearchQuery} />
         )}
 
         {route.kind === "new" && (
