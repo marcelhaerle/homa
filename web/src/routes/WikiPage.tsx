@@ -12,13 +12,14 @@ import {
   getWikiPageByPath,
   getWikiTree,
   listRecentWikiPages,
+  listWikiPageBacklinks,
   updateWikiPage,
 } from "@/lib/api/client";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { findWikiNodeByPath, parseWikiSplat } from "@/lib/wiki";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, Clock, FilePlus, Pencil, Plus, Trash2, User } from "lucide-react";
+import { ChevronRight, Clock, FilePlus, Link2, Pencil, Plus, Trash2, User } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 
 function LandingTreeList({ items, depth = 0 }: { items: WikiPageTreeItem[]; depth?: number }) {
@@ -209,6 +210,50 @@ function WikiPageNotFound({
   );
 }
 
+function WikiPageBacklinks({ pageId }: { pageId: string }) {
+  const backlinksQuery = useQuery({
+    queryKey: ["wiki", "page", "backlinks", pageId],
+    queryFn: () => listWikiPageBacklinks(pageId),
+  });
+  const backlinks = backlinksQuery.data ?? [];
+
+  return (
+    <section aria-labelledby="wiki-backlinks-heading" className="max-w-3xl space-y-3 pt-4">
+      <div className="flex items-center gap-2">
+        <Link2 size={14} strokeWidth={1.5} className="text-ink-subtle" aria-hidden="true" />
+        <h2
+          id="wiki-backlinks-heading"
+          className="text-[12px] font-medium uppercase tracking-wider text-ink-subtle"
+        >
+          Backlinks{backlinks.length > 0 ? ` (${backlinks.length})` : ""}
+        </h2>
+      </div>
+
+      {backlinksQuery.isLoading ? (
+        <div className="space-y-2">
+          <div className="h-9 w-full animate-pulse bg-surface" />
+        </div>
+      ) : backlinks.length === 0 ? (
+        <p className="text-[13px] text-ink-subtle">No pages mention this page yet.</p>
+      ) : (
+        <ul className="divide-y divide-hairline bg-surface">
+          {backlinks.map((bl) => (
+            <li key={bl.id}>
+              <Link
+                to={`/wiki/${bl.path}`}
+                className="flex items-center justify-between gap-4 px-3.5 py-2.5 transition-colors duration-100 hover:bg-elevated"
+              >
+                <span className="truncate text-[13px] font-medium text-ink">{bl.title}</span>
+                <span className="shrink-0 font-mono text-[11px] text-ink-subtle">/{bl.path}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function WikiPageView({
   page,
   onRequestDelete,
@@ -291,12 +336,14 @@ function WikiPageView({
       </header>
 
       {page.body.trim() ? (
-        <WikiMarkdownView content={page.body} />
+        <WikiMarkdownView content={page.body} mentions={page.mentions ?? []} />
       ) : (
         <p className="text-[13px] italic text-ink-subtle">
           This page has no content yet. Click Edit to start writing.
         </p>
       )}
+
+      <WikiPageBacklinks pageId={page.id} />
     </article>
   );
 }
@@ -520,6 +567,7 @@ export function WikiPage() {
                 body: currentPage.body,
                 parentPageId: currentPage.parent_page_id ?? "",
               }}
+              initialMentions={currentPage.mentions ?? []}
               tree={tree}
               editingPageId={currentPage.id}
               submitting={updateMutation.isPending}

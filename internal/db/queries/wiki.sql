@@ -121,3 +121,23 @@ ON CONFLICT(old_path) DO UPDATE SET
 -- name: DeleteWikiPathRedirect :exec
 DELETE FROM wiki_path_redirects
 WHERE old_path = ?;
+
+-- name: DeleteWikiMentionsBySourcePage :exec
+DELETE FROM wiki_mentions
+WHERE source_page_id = ?;
+
+-- name: UpsertWikiMention :exec
+INSERT INTO wiki_mentions (
+    source_page_id,
+    target_type,
+    target_id,
+    label
+) VALUES (?, ?, ?, ?)
+ON CONFLICT(source_page_id, target_type, target_id) DO UPDATE SET
+    label = excluded.label;
+
+-- name: ListWikiBacklinkPageIDs :many
+SELECT DISTINCT source_page_id
+FROM wiki_mentions
+WHERE target_type = ? AND target_id = ?
+ORDER BY source_page_id ASC;

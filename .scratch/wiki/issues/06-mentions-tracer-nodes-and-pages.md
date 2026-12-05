@@ -6,14 +6,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] A single backend mentionable registry describes each mentionable type: type key, current-label resolution, detail URL, and an autocomplete search function. It is registered for `node` and `page`.
-- [ ] A mention-autocomplete endpoint searches across the registry and returns typed results (type, ID, label, plus context such as the parent node or Page Path).
-- [ ] In the editor, `[[` and `@` open the autocomplete. Picking a result inserts the stored Mention format. Authors never type IDs.
-- [ ] On every save, the server parses Mentions from the body and rewrites the Page's entries in a Mention index (source Page, target type, target ID, label). Labels of live targets are refreshed to the current name in the stored body.
-- [ ] Renaming or deleting a target never rewrites any Page body.
-- [ ] Fetching a Page returns its resolved Mention targets (type, ID, current name, detail URL, or deleted plus last-known label), so the SPA renders chips without per-chip requests.
-- [ ] The Page view and Preview render live chips (current name, link to the Node detail or Page) and deleted chips (struck through, last-known label, no link).
-- [ ] Each Page shows a Backlinks section listing the Pages that mention it.
-- [ ] REST API exposes Backlinks for a Page and the autocomplete endpoint.
-- [ ] HTTP-boundary Go tests cover Mention parsing into the index, label refresh on save, a renamed Node showing its new name, a deleted Node or Page reported as deleted with its last-known label, Page Backlinks, and autocomplete across Nodes and Pages.
-- [ ] Vitest + MSW tests cover inserting a Mention via autocomplete, rendering live and deleted chips, and the Page Backlinks section.
+- [x] A single backend mentionable registry describes each mentionable type: type key, current-label resolution, detail URL, and an autocomplete search function. It is registered for `node` and `page`.
+- [x] A mention-autocomplete endpoint searches across the registry and returns typed results (type, ID, label, plus context such as the parent node or Page Path).
+- [x] In the editor, `[[` and `@` open the autocomplete. Picking a result inserts the stored Mention format. Authors never type IDs.
+- [x] On every save, the server parses Mentions from the body and rewrites the Page's entries in a Mention index (source Page, target type, target ID, label). Labels of live targets are refreshed to the current name in the stored body.
+- [x] Renaming or deleting a target never rewrites any Page body.
+- [x] Fetching a Page returns its resolved Mention targets (type, ID, current name, detail URL, or deleted plus last-known label), so the SPA renders chips without per-chip requests.
+- [x] The Page view and Preview render live chips (current name, link to the Node detail or Page) and deleted chips (struck through, last-known label, no link).
+- [x] Each Page shows a Backlinks section listing the Pages that mention it.
+- [x] REST API exposes Backlinks for a Page and the autocomplete endpoint.
+- [x] HTTP-boundary Go tests cover Mention parsing into the index, label refresh on save, a renamed Node showing its new name, a deleted Node or Page reported as deleted with its last-known label, Page Backlinks, and autocomplete across Nodes and Pages.
+- [x] Vitest + MSW tests cover inserting a Mention via autocomplete, rendering live and deleted chips, and the Page Backlinks section.

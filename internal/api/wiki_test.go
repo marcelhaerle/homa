@@ -20,18 +20,27 @@ type wikiBreadcrumbResponse struct {
 	Path  string `json:"path"`
 }
 
+type wikiResolvedMentionResponse struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	DetailURL string `json:"detail_url"`
+	Deleted   bool   `json:"deleted"`
+}
+
 type wikiPageResponse struct {
-	ID           string                   `json:"id"`
-	Title        string                   `json:"title"`
-	Slug         string                   `json:"slug"`
-	Path         string                   `json:"path"`
-	Body         string                   `json:"body"`
-	ParentPageID *string                  `json:"parent_page_id"`
-	Breadcrumbs  []wikiBreadcrumbResponse `json:"breadcrumbs"`
-	ChildCount   int                      `json:"child_count"`
-	LastEditedBy *wikiEditorResponse      `json:"last_edited_by"`
-	CreatedAt    string                   `json:"created_at"`
-	UpdatedAt    string                   `json:"updated_at"`
+	ID           string                        `json:"id"`
+	Title        string                        `json:"title"`
+	Slug         string                        `json:"slug"`
+	Path         string                        `json:"path"`
+	Body         string                        `json:"body"`
+	ParentPageID *string                       `json:"parent_page_id"`
+	Breadcrumbs  []wikiBreadcrumbResponse      `json:"breadcrumbs"`
+	ChildCount   int                           `json:"child_count"`
+	Mentions     []wikiResolvedMentionResponse `json:"mentions"`
+	LastEditedBy *wikiEditorResponse           `json:"last_edited_by"`
+	CreatedAt    string                        `json:"created_at"`
+	UpdatedAt    string                        `json:"updated_at"`
 }
 
 func TestWikiPagesCRUDValidationAndLastEditedBy(t *testing.T) {
@@ -743,5 +752,268 @@ func TestWikiEditConflictDetection(t *testing.T) {
 	_ = json.Unmarshal(overwriteMove.Body.Bytes(), &v5)
 	if v5.Path != "backup-strategy" {
 		t.Fatalf("expected root path backup-strategy, got %q", v5.Path)
+	}
+}
+
+func TestWikiMentionsResolutionLabelRefreshDeletedTargetsAndPageBacklinks(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	// Create a Node and a target Wiki Page.
+	nodeRec := postJSON(t, handler, "/api/v1/nodes", map[string]any{
+		"name":      "pve01",
+		"node_type": "bare_metal",
+		"status":    "active",
+	}, cookie)
+	if nodeRec.Code != http.StatusCreated {
+		t.Fatalf("create node: expected 201, got %d: %s", nodeRec.Code, nodeRec.Body.String())
+	}
+	var node struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(nodeRec.Body.Bytes(), &node); err != nil {
+		t.Fatalf("decode node: %v", err)
+	}
+
+	targetPageRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title": "Storage Guide",
+		"slug":  "storage-guide",
+		"body":  "ZFS pools and datasets.",
+	}, cookie)
+	if targetPageRec.Code != http.StatusCreated {
+		t.Fatalf("create target page: expected 201, got %d: %s", targetPageRec.Code, targetPageRec.Body.String())
+	}
+	var targetPage wikiPageResponse
+	_ = json.Unmarshal(targetPageRec.Body.Bytes(), &targetPage)
+
+	// Create a Page mentioning both with stale labels -> server refreshes live labels on save.
+	sourceRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title": "Backup Runbook",
+		"slug":  "backup-runbook",
+		"body":  "Runs on [[node:" + node.ID + "|old-node-label]] following [[page:" + targetPage.ID + "|old-page-label]].",
+	}, cookie)
+	if sourceRec.Code != http.StatusCreated {
+		t.Fatalf("create source page: expected 201, got %d: %s", sourceRec.Code, sourceRec.Body.String())
+	}
+	var sourcePage wikiPageResponse
+	_ = json.Unmarshal(sourceRec.Body.Bytes(), &sourcePage)
+
+	wantRefreshed := "Runs on [[node:" + node.ID + "|pve01]] following [[page:" + targetPage.ID + "|Storage Guide]]."
+	if sourcePage.Body != wantRefreshed {
+		t.Fatalf("expected live mention labels refreshed on save:\n got: %q\nwant: %q", sourcePage.Body, wantRefreshed)
+	}
+	if len(sourcePage.Mentions) != 2 {
+		t.Fatalf("expected 2 resolved mentions, got %+v", sourcePage.Mentions)
+	}
+	if sourcePage.Mentions[0].Type != "node" || sourcePage.Mentions[0].ID != node.ID ||
+		sourcePage.Mentions[0].Label != "pve01" || sourcePage.Mentions[0].DetailURL != "/nodes/"+node.ID ||
+		sourcePage.Mentions[0].Deleted {
+		t.Fatalf("unexpected resolved node mention: %+v", sourcePage.Mentions[0])
+	}
+	if sourcePage.Mentions[1].Type != "page" || sourcePage.Mentions[1].ID != targetPage.ID ||
+		sourcePage.Mentions[1].Label != "Storage Guide" || sourcePage.Mentions[1].DetailURL != "/wiki/storage-guide" ||
+		sourcePage.Mentions[1].Deleted {
+		t.Fatalf("unexpected resolved page mention: %+v", sourcePage.Mentions[1])
+	}
+
+	// Page Backlinks lists Backup Runbook for Storage Guide.
+	blRec := getRequest(t, handler, "/api/v1/wiki/pages/"+targetPage.ID+"/backlinks", "", cookie)
+	if blRec.Code != http.StatusOK {
+		t.Fatalf("GET backlinks: expected 200, got %d: %s", blRec.Code, blRec.Body.String())
+	}
+	var blPayload struct {
+		Pages []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+			Path  string `json:"path"`
+		} `json:"pages"`
+	}
+	if err := json.Unmarshal(blRec.Body.Bytes(), &blPayload); err != nil {
+		t.Fatalf("decode backlinks: %v", err)
+	}
+	if len(blPayload.Pages) != 1 || blPayload.Pages[0].ID != sourcePage.ID || blPayload.Pages[0].Path != "backup-runbook" {
+		t.Fatalf("expected backlink from Backup Runbook, got %+v", blPayload.Pages)
+	}
+
+	// Renaming the Node must NOT rewrite the Page body, but fetching the Page resolves the new current name.
+	renameRec := patchJSON(t, handler, "/api/v1/nodes/"+node.ID, map[string]any{
+		"name": "pve-primary",
+	}, cookie)
+	if renameRec.Code != http.StatusOK {
+		t.Fatalf("rename node: expected 200, got %d: %s", renameRec.Code, renameRec.Body.String())
+	}
+
+	afterRenameRec := getRequest(t, handler, "/api/v1/wiki/pages/by-path?path=backup-runbook", "", cookie)
+	if afterRenameRec.Code != http.StatusOK {
+		t.Fatalf("get page after rename: expected 200, got %d: %s", afterRenameRec.Code, afterRenameRec.Body.String())
+	}
+	var afterRename wikiPageResponse
+	_ = json.Unmarshal(afterRenameRec.Body.Bytes(), &afterRename)
+	if !strings.Contains(afterRename.Body, "[[node:"+node.ID+"|pve01]]") {
+		t.Fatalf("renaming a node must not rewrite page body, got %q", afterRename.Body)
+	}
+	if len(afterRename.Mentions) != 2 || afterRename.Mentions[0].Label != "pve-primary" || afterRename.Mentions[0].Deleted {
+		t.Fatalf("expected resolved mention to show renamed node 'pve-primary', got %+v", afterRename.Mentions)
+	}
+
+	// Re-saving the Page refreshes the stored label to the renamed node's current name.
+	resaveRec := patchJSON(t, handler, "/api/v1/wiki/pages/"+sourcePage.ID, map[string]any{
+		"body": afterRename.Body + "\n\nVerified.",
+	}, cookie)
+	if resaveRec.Code != http.StatusOK {
+		t.Fatalf("resave page: expected 200, got %d: %s", resaveRec.Code, resaveRec.Body.String())
+	}
+	var resaved wikiPageResponse
+	_ = json.Unmarshal(resaveRec.Body.Bytes(), &resaved)
+	if !strings.Contains(resaved.Body, "[[node:"+node.ID+"|pve-primary]]") {
+		t.Fatalf("expected resave to refresh stored node label to pve-primary, got %q", resaved.Body)
+	}
+
+	// Deleting the Node and target Page must NOT rewrite the Page body; both report deleted=true with last-known labels.
+	if delNode := deleteRequest(t, handler, "/api/v1/nodes/"+node.ID, "", cookie); delNode.Code != http.StatusNoContent {
+		t.Fatalf("delete node: expected 204, got %d: %s", delNode.Code, delNode.Body.String())
+	}
+	if delPage := deleteRequest(t, handler, "/api/v1/wiki/pages/"+targetPage.ID, "", cookie); delPage.Code != http.StatusNoContent {
+		t.Fatalf("delete target page: expected 204, got %d: %s", delPage.Code, delPage.Body.String())
+	}
+
+	afterDeleteRec := getRequest(t, handler, "/api/v1/wiki/pages/"+sourcePage.ID, "", cookie)
+	if afterDeleteRec.Code != http.StatusOK {
+		t.Fatalf("get page after target deletes: expected 200, got %d: %s", afterDeleteRec.Code, afterDeleteRec.Body.String())
+	}
+	var afterDelete wikiPageResponse
+	_ = json.Unmarshal(afterDeleteRec.Body.Bytes(), &afterDelete)
+	if !strings.Contains(afterDelete.Body, "[[node:"+node.ID+"|pve-primary]]") ||
+		!strings.Contains(afterDelete.Body, "[[page:"+targetPage.ID+"|Storage Guide]]") {
+		t.Fatalf("deleting targets must not remove mentions from body, got %q", afterDelete.Body)
+	}
+	if len(afterDelete.Mentions) != 2 {
+		t.Fatalf("expected 2 mentions after delete, got %+v", afterDelete.Mentions)
+	}
+	if !afterDelete.Mentions[0].Deleted || afterDelete.Mentions[0].Label != "pve-primary" || afterDelete.Mentions[0].DetailURL != "" {
+		t.Fatalf("expected deleted node mention with last-known label pve-primary, got %+v", afterDelete.Mentions[0])
+	}
+	if !afterDelete.Mentions[1].Deleted || afterDelete.Mentions[1].Label != "Storage Guide" || afterDelete.Mentions[1].DetailURL != "" {
+		t.Fatalf("expected deleted page mention with last-known label Storage Guide, got %+v", afterDelete.Mentions[1])
+	}
+
+	// Editing a Page to remove a Mention removes it from Backlinks.
+	keepPageRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title": "Keep Page",
+		"slug":  "keep-page",
+	}, cookie)
+	var keepPage wikiPageResponse
+	_ = json.Unmarshal(keepPageRec.Body.Bytes(), &keepPage)
+
+	_ = patchJSON(t, handler, "/api/v1/wiki/pages/"+sourcePage.ID, map[string]any{
+		"body": "Links to [[page:" + keepPage.ID + "|Keep Page]].",
+	}, cookie)
+	blBefore := getRequest(t, handler, "/api/v1/wiki/pages/"+keepPage.ID+"/backlinks", "", cookie)
+	_ = json.Unmarshal(blBefore.Body.Bytes(), &blPayload)
+	if len(blPayload.Pages) != 1 {
+		t.Fatalf("expected 1 backlink before removal, got %+v", blPayload.Pages)
+	}
+
+	_ = patchJSON(t, handler, "/api/v1/wiki/pages/"+sourcePage.ID, map[string]any{
+		"body": "No mentions anymore.\n\nExample inline `[[page:" + keepPage.ID + "|stale]]` and fenced:\n```\n[[page:" + keepPage.ID + "|stale]]\n```",
+	}, cookie)
+	blAfter := getRequest(t, handler, "/api/v1/wiki/pages/"+keepPage.ID+"/backlinks", "", cookie)
+	_ = json.Unmarshal(blAfter.Body.Bytes(), &blPayload)
+	if len(blPayload.Pages) != 0 {
+		t.Fatalf("expected 0 backlinks after removing prose mentions (code spans must be ignored), got %+v", blPayload.Pages)
+	}
+	codeOnlyRec := getRequest(t, handler, "/api/v1/wiki/pages/"+sourcePage.ID, "", cookie)
+	var codeOnly wikiPageResponse
+	_ = json.Unmarshal(codeOnlyRec.Body.Bytes(), &codeOnly)
+	if len(codeOnly.Mentions) != 0 {
+		t.Fatalf("expected 0 resolved mentions for code-only tokens, got %+v", codeOnly.Mentions)
+	}
+	if !strings.Contains(codeOnly.Body, "`[[page:"+keepPage.ID+"|stale]]`") {
+		t.Fatalf("expected inline code mention token to stay untouched, got %q", codeOnly.Body)
+	}
+}
+
+func TestWikiMentionAutocompleteAcrossNodesAndPages(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	if rec := getRequest(t, handler, "/api/v1/wiki/mentions/autocomplete?q=media", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated autocomplete: expected 401, got %d", rec.Code)
+	}
+
+	// Create parent + child Node and nested Wiki Page.
+	hostRec := postJSON(t, handler, "/api/v1/nodes", map[string]any{
+		"name":      "pve01",
+		"node_type": "bare_metal",
+		"status":    "active",
+	}, cookie)
+	var host struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(hostRec.Body.Bytes(), &host)
+
+	vmRec := postJSON(t, handler, "/api/v1/nodes", map[string]any{
+		"name":           "vm-media",
+		"node_type":      "vm",
+		"status":         "active",
+		"parent_node_id": host.ID,
+	}, cookie)
+	var vm struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(vmRec.Body.Bytes(), &vm)
+
+	guidesRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title": "Guides",
+		"slug":  "guides",
+	}, cookie)
+	var guides wikiPageResponse
+	_ = json.Unmarshal(guidesRec.Body.Bytes(), &guides)
+
+	mediaPageRec := postJSON(t, handler, "/api/v1/wiki/pages", map[string]any{
+		"title":          "Media Stack",
+		"slug":           "media-stack",
+		"parent_page_id": guides.ID,
+	}, cookie)
+	var mediaPage wikiPageResponse
+	_ = json.Unmarshal(mediaPageRec.Body.Bytes(), &mediaPage)
+
+	acRec := getRequest(t, handler, "/api/v1/wiki/mentions/autocomplete?q=media", "", cookie)
+	if acRec.Code != http.StatusOK {
+		t.Fatalf("GET autocomplete: expected 200, got %d: %s", acRec.Code, acRec.Body.String())
+	}
+	var acPayload struct {
+		Query   string `json:"query"`
+		Results []struct {
+			Type      string `json:"type"`
+			ID        string `json:"id"`
+			Label     string `json:"label"`
+			DetailURL string `json:"detail_url"`
+			Context   string `json:"context"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(acRec.Body.Bytes(), &acPayload); err != nil {
+		t.Fatalf("decode autocomplete: %v", err)
+	}
+	if len(acPayload.Results) != 2 {
+		t.Fatalf("expected 2 results for 'media' (node + page), got %+v", acPayload.Results)
+	}
+
+	var foundNode, foundPage bool
+	for _, r := range acPayload.Results {
+		if r.Type == "node" && r.ID == vm.ID && r.Label == "vm-media" && r.Context == "pve01" && r.DetailURL == "/nodes/"+vm.ID {
+			foundNode = true
+		}
+		if r.Type == "page" && r.ID == mediaPage.ID && r.Label == "Media Stack" && r.Context == "/guides/media-stack" && r.DetailURL == "/wiki/guides/media-stack" {
+			foundPage = true
+		}
+	}
+	if !foundNode || !foundPage {
+		t.Fatalf("expected both node vm-media (context pve01) and page Media Stack (context /guides/media-stack), got %+v", acPayload.Results)
 	}
 }

@@ -123,6 +123,8 @@ export type WikiPageBreadcrumb = components["schemas"]["PageBreadcrumb"];
 export type WikiPageEditor = components["schemas"]["PageEditor"];
 export type WikiPageSummary = components["schemas"]["PageSummary"];
 export type WikiPageTreeItem = components["schemas"]["PageTreeItem"];
+export type WikiResolvedMention = components["schemas"]["ResolvedMention"];
+export type WikiMentionSearchResult = components["schemas"]["MentionSearchResult"];
 export type CreateWikiPagePayload = Omit<components["schemas"]["CreateWikiPageBody"], "$schema">;
 export type UpdateWikiPagePayload = Omit<components["schemas"]["UpdateWikiPageBody"], "$schema">;
 export type MoveWikiPagePayload = Omit<components["schemas"]["MoveWikiPageBody"], "$schema">;
@@ -1244,6 +1246,7 @@ function normalizeWikiPage(page: WikiPage): WikiPage {
   return {
     ...page,
     breadcrumbs: page.breadcrumbs ?? [],
+    mentions: page.mentions ?? [],
   };
 }
 
@@ -1383,4 +1386,27 @@ export async function deleteWikiPage(id: string): Promise<void> {
   if (error) {
     throw new Error(extractErrorMessage(error, "Failed to delete wiki page"));
   }
+}
+
+export async function listWikiPageBacklinks(id: string): Promise<WikiPageSummary[]> {
+  const { data, error } = await apiClient.GET("/api/v1/wiki/pages/{id}/backlinks", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load wiki page backlinks"));
+  }
+  return data.pages ?? [];
+}
+
+export async function autocompleteWikiMentions(
+  query: string,
+  limit = 10,
+): Promise<WikiMentionSearchResult[]> {
+  const { data, error } = await apiClient.GET("/api/v1/wiki/mentions/autocomplete", {
+    params: { query: { q: query, limit } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to search mentionable targets"));
+  }
+  return data.results ?? [];
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -58,17 +59,18 @@ type PageBreadcrumb struct {
 
 // Page is the full representation of a Wiki Page.
 type Page struct {
-	ID           string           `json:"id" doc:"Unique Page identifier"`
-	Title        string           `json:"title" doc:"Page title"`
-	Slug         string           `json:"slug" doc:"URL slug unique among siblings"`
-	Path         string           `json:"path" doc:"Full slash-delimited Path from root to this Page"`
-	Body         string           `json:"body" doc:"Markdown body content"`
-	ParentPageID *string          `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
-	Breadcrumbs  []PageBreadcrumb `json:"breadcrumbs" doc:"Ordered ancestor chain ending with this Page"`
-	ChildCount   int              `json:"child_count" doc:"Number of direct child Pages"`
-	LastEditedBy *PageEditor      `json:"last_edited_by,omitempty" doc:"User who last edited this Page"`
-	CreatedAt    time.Time        `json:"created_at" doc:"UTC creation timestamp"`
-	UpdatedAt    time.Time        `json:"updated_at" doc:"UTC last-updated timestamp"`
+	ID           string            `json:"id" doc:"Unique Page identifier"`
+	Title        string            `json:"title" doc:"Page title"`
+	Slug         string            `json:"slug" doc:"URL slug unique among siblings"`
+	Path         string            `json:"path" doc:"Full slash-delimited Path from root to this Page"`
+	Body         string            `json:"body" doc:"Markdown body content"`
+	ParentPageID *string           `json:"parent_page_id,omitempty" doc:"Optional parent Page ID"`
+	Breadcrumbs  []PageBreadcrumb  `json:"breadcrumbs" doc:"Ordered ancestor chain ending with this Page"`
+	ChildCount   int               `json:"child_count" doc:"Number of direct child Pages"`
+	Mentions     []ResolvedMention `json:"mentions" doc:"Resolved targets for Mentions present in the Page body"`
+	LastEditedBy *PageEditor       `json:"last_edited_by,omitempty" doc:"User who last edited this Page"`
+	CreatedAt    time.Time         `json:"created_at" doc:"UTC creation timestamp"`
+	UpdatedAt    time.Time         `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
 
 // PageSummary is a lightweight Page item used for recently updated lists.
@@ -112,14 +114,94 @@ type UpdatePageInput struct {
 	EditorUserID      string
 }
 
+// Option configures a Wiki Service.
+type Option func(*Service)
+
+// WithMentionables registers additional mentionable types with the Wiki Service's registry.
+func WithMentionables(specs ...MentionableType) Option {
+	return func(s *Service) {
+		for _, spec := range specs {
+			s.mentions.Register(spec)
+		}
+	}
+}
+
 // Service implements Wiki Page business logic.
 type Service struct {
-	repo db.WikiRepository
+	repo     db.WikiRepository
+	mentions *MentionRegistry
 }
 
 // NewService constructs a Wiki Service backed by repo.
-func NewService(repo db.WikiRepository) *Service {
-	return &Service{repo: repo}
+func NewService(repo db.WikiRepository, opts ...Option) *Service {
+	registry := NewMentionRegistry()
+	registry.Register(newPageMentionable(repo))
+	svc := &Service{
+		repo:     repo,
+		mentions: registry,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(svc)
+		}
+	}
+	return svc
+}
+
+// AutocompleteMentions searches across all registered mentionable types.
+func (s *Service) AutocompleteMentions(ctx context.Context, query string, limit int) ([]MentionSearchResult, error) {
+	return s.mentions.Search(ctx, query, limit)
+}
+
+// ListPageBacklinks returns the Wiki Pages that mention the specified Page ID.
+func (s *Service) ListPageBacklinks(ctx context.Context, pageID string) ([]PageSummary, error) {
+	trimmed := strings.TrimSpace(pageID)
+	all, err := s.repo.ListAllWikiPages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idx := buildPageIndex(all)
+	if _, ok := idx.byID[trimmed]; !ok {
+		return nil, ErrNotFound
+	}
+	return s.listBacklinksWithIndex(ctx, idx, MentionTypePage, trimmed)
+}
+
+func (s *Service) listBacklinksWithIndex(
+	ctx context.Context,
+	idx pageIndex,
+	targetType string,
+	targetID string,
+) ([]PageSummary, error) {
+	sourceIDs, err := s.repo.ListWikiBacklinkPageIDs(ctx, targetType, targetID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PageSummary, 0, len(sourceIDs))
+	for _, srcID := range sourceIDs {
+		rec, ok := idx.byID[srcID]
+		if !ok {
+			continue
+		}
+		out = append(out, PageSummary{
+			ID:           rec.ID,
+			Title:        rec.Title,
+			Slug:         rec.Slug,
+			Path:         idx.pathOf(rec.ID),
+			ParentPageID: rec.ParentPageID,
+			LastEditedBy: toPageEditor(rec),
+			UpdatedAt:    rec.UpdatedAt,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		li := strings.ToLower(out[i].Title)
+		lj := strings.ToLower(out[j].Title)
+		if li != lj {
+			return li < lj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
 }
 
 // CreatePage validates inputs, creates a new Page, and returns its hydrated view.
@@ -161,19 +243,25 @@ func (s *Service) CreatePage(ctx context.Context, input CreatePageInput) (Page, 
 		editorID = &trimmed
 	}
 
+	pageID := uuid.NewString()
+	refreshedBody, mentionRecords, err := s.prepareMentionsForSave(ctx, pageID, input.Body)
+	if err != nil {
+		return Page{}, err
+	}
+
 	now := time.Now().UTC()
 	rec := db.WikiPageRecord{
-		ID:           uuid.NewString(),
+		ID:           pageID,
 		Title:        title,
 		Slug:         slug,
-		Body:         input.Body,
+		Body:         refreshedBody,
 		ParentPageID: parentID,
 		LastEditedBy: editorID,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
 
-	created, err := s.repo.CreateWikiPage(ctx, rec, newPath)
+	created, err := s.repo.CreateWikiPage(ctx, rec, newPath, mentionRecords)
 	if err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			return Page{}, fmt.Errorf("%w: slug %q already exists among siblings", ErrConflict, slug)
@@ -231,7 +319,7 @@ func (s *Service) GetPageByPath(ctx context.Context, rawPath string) (Page, erro
 		currentParent = found.ID
 	}
 	if matched != nil {
-		return idx.toPage(matched.ID), nil
+		return s.attachMentions(ctx, idx.toPage(matched.ID))
 	}
 
 	// Fall back to recorded redirects.
@@ -246,7 +334,7 @@ func (s *Service) GetPageByPath(ctx context.Context, rawPath string) (Page, erro
 	if _, ok := idx.byID[targetID]; !ok {
 		return Page{}, ErrNotFound
 	}
-	return idx.toPage(targetID), nil
+	return s.attachMentions(ctx, idx.toPage(targetID))
 }
 
 // GetTree returns the full Wiki Page hierarchy with siblings sorted alphabetically by title.
@@ -307,7 +395,11 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 		return Page{}, ErrNotFound
 	}
 	if input.ExpectedUpdatedAt != nil && !existing.UpdatedAt.Equal(*input.ExpectedUpdatedAt) {
-		return Page{}, &EditConflictError{CurrentPage: idx.toPage(existing.ID)}
+		current, attachErr := s.attachMentions(ctx, idx.toPage(existing.ID))
+		if attachErr != nil {
+			return Page{}, attachErr
+		}
+		return Page{}, &EditConflictError{CurrentPage: current}
 	}
 
 	title := existing.Title
@@ -356,11 +448,16 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 		now = existing.UpdatedAt.Add(time.Nanosecond)
 	}
 
+	refreshedBody, mentionRecords, err := s.prepareMentionsForSave(ctx, existing.ID, body)
+	if err != nil {
+		return Page{}, err
+	}
+
 	updatedRec := db.WikiPageRecord{
 		ID:           existing.ID,
 		Title:        title,
 		Slug:         slug,
-		Body:         body,
+		Body:         refreshedBody,
 		ParentPageID: parentID,
 		LastEditedBy: editorID,
 		CreatedAt:    existing.CreatedAt,
@@ -373,7 +470,7 @@ func (s *Service) UpdatePage(ctx context.Context, id string, input UpdatePageInp
 	}
 	redirects := idx.redirectChangesForSubtree(existing.ID, newPrefix)
 
-	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec, input.ExpectedUpdatedAt, redirects); err != nil {
+	if _, err := s.repo.UpdateWikiPage(ctx, updatedRec, input.ExpectedUpdatedAt, redirects, mentionRecords); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Page{}, ErrNotFound
 		}
@@ -449,7 +546,38 @@ func (s *Service) hydratePage(ctx context.Context, id string) (Page, error) {
 	if _, ok := idx.byID[id]; !ok {
 		return Page{}, ErrNotFound
 	}
-	return idx.toPage(id), nil
+	return s.attachMentions(ctx, idx.toPage(id))
+}
+
+func (s *Service) prepareMentionsForSave(
+	ctx context.Context,
+	sourcePageID string,
+	body string,
+) (string, []db.WikiMentionRecord, error) {
+	refs := ParseMentions(body)
+	if len(refs) == 0 {
+		return body, nil, nil
+	}
+	live, err := s.mentions.Resolve(ctx, refs)
+	if err != nil {
+		return "", nil, err
+	}
+	refreshedBody, records := RefreshMentionLabels(sourcePageID, body, live)
+	return refreshedBody, records, nil
+}
+
+func (s *Service) attachMentions(ctx context.Context, page Page) (Page, error) {
+	refs := ParseMentions(page.Body)
+	if len(refs) == 0 {
+		page.Mentions = []ResolvedMention{}
+		return page, nil
+	}
+	live, err := s.mentions.Resolve(ctx, refs)
+	if err != nil {
+		return Page{}, err
+	}
+	page.Mentions = buildResolvedMentions(refs, live)
+	return page, nil
 }
 
 type pageIndex struct {
@@ -613,6 +741,7 @@ func (idx pageIndex) toPage(id string) Page {
 		ParentPageID: rec.ParentPageID,
 		Breadcrumbs:  crumbs,
 		ChildCount:   len(idx.children[rec.ID]),
+		Mentions:     []ResolvedMention{},
 		LastEditedBy: toPageEditor(rec),
 		CreatedAt:    rec.CreatedAt,
 		UpdatedAt:    rec.UpdatedAt,

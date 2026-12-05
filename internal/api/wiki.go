@@ -80,6 +80,30 @@ type wikiPageOutput struct {
 	Body wiki.Page
 }
 
+// WikiBacklinksResponse wraps the Wiki Pages that mention a target.
+type WikiBacklinksResponse struct {
+	Pages []wiki.PageSummary `json:"pages" doc:"Wiki Pages that mention this target"`
+}
+
+type wikiBacklinksOutput struct {
+	Body WikiBacklinksResponse
+}
+
+type wikiMentionAutocompleteInput struct {
+	Query string `query:"q" doc:"Search query for matching mentionable targets"`
+	Limit int    `query:"limit" default:"10" minimum:"1" maximum:"50" doc:"Maximum number of results to return"`
+}
+
+// WikiMentionAutocompleteResponse wraps ranked mentionable autocomplete results.
+type WikiMentionAutocompleteResponse struct {
+	Query   string                     `json:"query" doc:"Normalized search query"`
+	Results []wiki.MentionSearchResult `json:"results" doc:"Matching mentionable targets across registered types"`
+}
+
+type wikiMentionAutocompleteOutput struct {
+	Body WikiMentionAutocompleteResponse
+}
+
 func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.Service) {
 	if wikiSvc == nil {
 		return
@@ -222,6 +246,45 @@ func registerWikiRoutes(humaAPI huma.API, authSvc *auth.Service, wikiSvc *wiki.S
 			return nil, mapWikiError(err)
 		}
 		return &wikiPageOutput{Body: page}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "autocomplete-wiki-mentions",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/mentions/autocomplete",
+		Summary:     "Autocomplete Wiki Mentions",
+		Description: "Searches across all registered mentionable types (such as Nodes and Wiki Pages) and returns typed autocomplete candidates.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *wikiMentionAutocompleteInput) (*wikiMentionAutocompleteOutput, error) {
+		results, err := wikiSvc.AutocompleteMentions(ctx, input.Query, input.Limit)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiMentionAutocompleteOutput{
+			Body: WikiMentionAutocompleteResponse{
+				Query:   input.Query,
+				Results: results,
+			},
+		}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "list-wiki-page-backlinks",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/wiki/pages/{id}/backlinks",
+		Summary:     "List Wiki Page Backlinks",
+		Description: "Returns all Wiki Pages that mention the specified Wiki Page.",
+		Tags:        []string{"Wiki"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *wikiPageIDInput) (*wikiBacklinksOutput, error) {
+		pages, err := wikiSvc.ListPageBacklinks(ctx, input.ID)
+		if err != nil {
+			return nil, mapWikiError(err)
+		}
+		return &wikiBacklinksOutput{Body: WikiBacklinksResponse{Pages: pages}}, nil
 	})
 
 	huma.Register(humaAPI, huma.Operation{

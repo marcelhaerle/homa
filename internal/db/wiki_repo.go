@@ -46,19 +46,28 @@ type WikiRedirectChanges struct {
 	Clear []string
 }
 
+// WikiMentionRecord represents a single indexed Mention from a Wiki Page to a target.
+type WikiMentionRecord struct {
+	SourcePageID string
+	TargetType   string
+	TargetID     string
+	Label        string
+}
+
 // ErrEditConflict indicates an optimistic-concurrency precondition failed because
 // the target Wiki Page was modified after the caller loaded it.
 var ErrEditConflict = errors.New("wiki page edit conflict")
 
-// WikiRepository abstracts persistence for Wiki Pages and Path redirects.
+// WikiRepository abstracts persistence for Wiki Pages, Path redirects, and Mentions.
 type WikiRepository interface {
-	CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string) (WikiPageRecord, error)
+	CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string, mentions []WikiMentionRecord) (WikiPageRecord, error)
 	GetWikiPageByID(ctx context.Context, id string) (WikiPageRecord, error)
 	ListAllWikiPages(ctx context.Context) ([]WikiPageRecord, error)
 	ListRecentWikiPages(ctx context.Context, limit int) ([]WikiPageRecord, error)
-	UpdateWikiPage(ctx context.Context, page WikiPageRecord, expectedUpdatedAt *time.Time, redirects WikiRedirectChanges) (WikiPageRecord, error)
+	UpdateWikiPage(ctx context.Context, page WikiPageRecord, expectedUpdatedAt *time.Time, redirects WikiRedirectChanges, mentions []WikiMentionRecord) (WikiPageRecord, error)
 	DeleteWikiPageReparentingChildren(ctx context.Context, id string, redirects WikiRedirectChanges) (bool, []WikiSlugCollision, error)
 	GetWikiPathRedirect(ctx context.Context, oldPath string) (string, error)
+	ListWikiBacklinkPageIDs(ctx context.Context, targetType, targetID string) ([]string, error)
 }
 
 // SQLiteWikiRepository implements WikiRepository against SQLite via sqlc.
@@ -76,8 +85,13 @@ func NewSQLiteWikiRepository(conn *sql.DB) *SQLiteWikiRepository {
 }
 
 // CreateWikiPage inserts a new Wiki Page, removes any redirect occupying its Path,
-// and returns the created Page with joined editor info.
-func (r *SQLiteWikiRepository) CreateWikiPage(ctx context.Context, page WikiPageRecord, clearRedirectPath string) (WikiPageRecord, error) {
+// indexes its Mentions, and returns the created Page with joined editor info.
+func (r *SQLiteWikiRepository) CreateWikiPage(
+	ctx context.Context,
+	page WikiPageRecord,
+	clearRedirectPath string,
+	mentions []WikiMentionRecord,
+) (WikiPageRecord, error) {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return WikiPageRecord{}, fmt.Errorf("begin create wiki page tx: %w", err)
@@ -108,6 +122,10 @@ func (r *SQLiteWikiRepository) CreateWikiPage(ctx context.Context, page WikiPage
 		if err := qtx.DeleteWikiPathRedirect(ctx, clearRedirectPath); err != nil {
 			return WikiPageRecord{}, fmt.Errorf("clear wiki path redirect on create: %w", err)
 		}
+	}
+
+	if err := replaceWikiMentions(ctx, qtx, page.ID, mentions); err != nil {
+		return WikiPageRecord{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -197,12 +215,13 @@ func (r *SQLiteWikiRepository) ListRecentWikiPages(ctx context.Context, limit in
 
 // UpdateWikiPage updates an existing Wiki Page, atomically enforces expectedUpdatedAt
 // when provided, records any old-Path redirects and clears redirects for newly occupied Paths,
-// and returns the updated Page with joined editor info.
+// rewrites the Page's Mention index entries, and returns the updated Page with joined editor info.
 func (r *SQLiteWikiRepository) UpdateWikiPage(
 	ctx context.Context,
 	page WikiPageRecord,
 	expectedUpdatedAt *time.Time,
 	redirects WikiRedirectChanges,
+	mentions []WikiMentionRecord,
 ) (WikiPageRecord, error) {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -256,6 +275,10 @@ func (r *SQLiteWikiRepository) UpdateWikiPage(
 	}
 
 	if err := applyWikiRedirectChanges(ctx, qtx, redirects, nowStr); err != nil {
+		return WikiPageRecord{}, err
+	}
+
+	if err := replaceWikiMentions(ctx, qtx, page.ID, mentions); err != nil {
 		return WikiPageRecord{}, err
 	}
 
@@ -376,6 +399,43 @@ func (r *SQLiteWikiRepository) GetWikiPathRedirect(ctx context.Context, oldPath 
 		return "", fmt.Errorf("get wiki path redirect: %w", err)
 	}
 	return pageID, nil
+}
+
+// ListWikiBacklinkPageIDs returns the distinct source Wiki Page IDs that mention targetType/targetID.
+func (r *SQLiteWikiRepository) ListWikiBacklinkPageIDs(ctx context.Context, targetType, targetID string) ([]string, error) {
+	ids, err := r.queries.ListWikiBacklinkPageIDs(ctx, sqlc.ListWikiBacklinkPageIDsParams{
+		TargetType: targetType,
+		TargetID:   targetID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list wiki backlink page ids: %w", err)
+	}
+	return ids, nil
+}
+
+func replaceWikiMentions(
+	ctx context.Context,
+	qtx *sqlc.Queries,
+	sourcePageID string,
+	mentions []WikiMentionRecord,
+) error {
+	if err := qtx.DeleteWikiMentionsBySourcePage(ctx, sourcePageID); err != nil {
+		return fmt.Errorf("clear wiki mentions for page %q: %w", sourcePageID, err)
+	}
+	for _, m := range mentions {
+		if m.TargetType == "" || m.TargetID == "" {
+			continue
+		}
+		if err := qtx.UpsertWikiMention(ctx, sqlc.UpsertWikiMentionParams{
+			SourcePageID: sourcePageID,
+			TargetType:   m.TargetType,
+			TargetID:     m.TargetID,
+			Label:        m.Label,
+		}); err != nil {
+			return fmt.Errorf("upsert wiki mention (%s:%s): %w", m.TargetType, m.TargetID, err)
+		}
+	}
+	return nil
 }
 
 func applyWikiRedirectChanges(

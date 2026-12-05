@@ -1,7 +1,9 @@
 import type { CodeMirrorMarkdownEditorHandle } from "@/components/wiki/CodeMirrorMarkdownEditor";
 import { WikiMarkdownView } from "@/components/wiki/WikiMarkdownView";
+import type { WikiMentionSearchResult, WikiResolvedMention } from "@/lib/api/client";
 import type { MarkdownFormatAction } from "@/lib/markdown-formatting";
 import { cn } from "@/lib/utils";
+import { mentionKey } from "@/lib/wiki-mentions";
 import {
   Bold,
   Code,
@@ -14,7 +16,7 @@ import {
   ListTodo,
   Table,
 } from "lucide-react";
-import { type ComponentType, Suspense, lazy, useId, useRef, useState } from "react";
+import { type ComponentType, Suspense, lazy, useId, useMemo, useRef, useState } from "react";
 
 const LazyCodeMirrorMarkdownEditor = lazy(
   () => import("@/components/wiki/CodeMirrorMarkdownEditor"),
@@ -45,19 +47,47 @@ const TOOLBAR_ITEMS: ToolbarItem[] = [
 interface WikiMarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
+  mentions?: WikiResolvedMention[];
   placeholder?: string;
 }
 
 export function WikiMarkdownEditor({
   value,
   onChange,
+  mentions,
   placeholder = "Write documentation in Markdown...",
 }: WikiMarkdownEditorProps) {
   const [activeTab, setActiveTab] = useState<EditorTab>("write");
+  const [pickedMentions, setPickedMentions] = useState<WikiResolvedMention[]>([]);
   const editorRef = useRef<CodeMirrorMarkdownEditorHandle | null>(null);
   const labelId = useId();
   const writeTabId = useId();
   const previewTabId = useId();
+
+  const mergedMentions = useMemo(() => {
+    const byKey = new Map<string, WikiResolvedMention>();
+    for (const m of mentions ?? []) {
+      byKey.set(mentionKey(m.type, m.id), m);
+    }
+    for (const m of pickedMentions) {
+      byKey.set(mentionKey(m.type, m.id), m);
+    }
+    return Array.from(byKey.values());
+  }, [mentions, pickedMentions]);
+
+  const handleMentionSelect = (result: WikiMentionSearchResult) => {
+    setPickedMentions((prev) => {
+      const next: WikiResolvedMention = {
+        type: result.type,
+        id: result.id,
+        label: result.label,
+        detail_url: result.detail_url,
+        deleted: false,
+      };
+      const filtered = prev.filter((m) => !(m.type === result.type && m.id === result.id));
+      return [...filtered, next];
+    });
+  };
 
   return (
     <div className="space-y-2">
@@ -132,6 +162,7 @@ export function WikiMarkdownEditor({
             ref={editorRef}
             value={value}
             onChange={onChange}
+            onMentionSelect={handleMentionSelect}
             placeholder={placeholder}
             ariaLabelledBy={labelId}
           />
@@ -145,7 +176,7 @@ export function WikiMarkdownEditor({
           className="min-h-[420px] border border-hairline bg-surface p-5"
         >
           {value.trim() ? (
-            <WikiMarkdownView content={value} />
+            <WikiMarkdownView content={value} mentions={mergedMentions} />
           ) : (
             <p className="text-[13px] italic text-ink-subtle">Nothing to preview.</p>
           )}

@@ -1388,6 +1388,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wiki/mentions/autocomplete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Autocomplete Wiki Mentions
+         * @description Searches across all registered mentionable types (such as Nodes and Wiki Pages) and returns typed autocomplete candidates.
+         */
+        get: operations["autocomplete-wiki-mentions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wiki/pages": {
         parameters: {
             query?: never;
@@ -1494,6 +1514,26 @@ export interface paths {
          * @description Updates a Wiki Page's title, slug, Markdown body, and/or parent Page. Returns 409 Conflict with the current Page when expected_updated_at is stale.
          */
         patch: operations["update-wiki-page"];
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{id}/backlinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Wiki Page Backlinks
+         * @description Returns all Wiki Pages that mention the specified Wiki Page.
+         */
+        get: operations["list-wiki-page-backlinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/wiki/pages/{id}/move": {
@@ -3240,6 +3280,18 @@ export interface components {
             /** @description Account password */
             password: string;
         };
+        MentionSearchResult: {
+            /** @description Secondary context to disambiguate results (e.g. parent node or Page Path) */
+            context?: string;
+            /** @description Frontend detail URL for this target */
+            detail_url: string;
+            /** @description Target identifier */
+            id: string;
+            /** @description Current display label */
+            label: string;
+            /** @description Mentionable type key (e.g. node, page) */
+            type: string;
+        };
         MergeInboxBody: {
             /**
              * Format: uri
@@ -3630,6 +3682,8 @@ export interface components {
             id: string;
             /** @description User who last edited this Page */
             last_edited_by?: components["schemas"]["PageEditor"];
+            /** @description Resolved targets for Mentions present in the Page body */
+            mentions: components["schemas"]["ResolvedMention"][] | null;
             /** @description Optional parent Page ID */
             parent_page_id?: string;
             /** @description Full slash-delimited Path from root to this Page */
@@ -3941,6 +3995,18 @@ export interface components {
             readonly $schema?: string;
             /** @description Most recently updated Wiki Pages */
             pages: components["schemas"]["PageSummary"][] | null;
+        };
+        ResolvedMention: {
+            /** @description True when the target no longer exists */
+            deleted: boolean;
+            /** @description Frontend detail URL when target exists */
+            detail_url?: string;
+            /** @description Target identifier */
+            id: string;
+            /** @description Current target label, or last-known label when deleted */
+            label: string;
+            /** @description Mentionable type key (e.g. node, page) */
+            type: string;
         };
         ResourceChange: {
             action: string;
@@ -5411,6 +5477,28 @@ export interface components {
             vault_error?: string;
             /** @description Configured outgoing webhook subscriptions */
             webhooks: components["schemas"]["Webhook"][] | null;
+        };
+        WikiBacklinksResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/WikiBacklinksResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Wiki Pages that mention this target */
+            pages: components["schemas"]["PageSummary"][] | null;
+        };
+        WikiMentionAutocompleteResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/WikiMentionAutocompleteResponse.json
+             */
+            readonly $schema?: string;
+            /** @description Normalized search query */
+            query: string;
+            /** @description Matching mentionable targets across registered types */
+            results: components["schemas"]["MentionSearchResult"][] | null;
         };
         WikiTreeResponse: {
             /**
@@ -8753,6 +8841,40 @@ export interface operations {
             };
         };
     };
+    "autocomplete-wiki-mentions": {
+        parameters: {
+            query?: {
+                /** @description Search query for matching mentionable targets */
+                q?: string;
+                /** @description Maximum number of results to return */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiMentionAutocompleteResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "create-wiki-page": {
         parameters: {
             query?: never;
@@ -8964,6 +9086,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-wiki-page-backlinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Wiki Page ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiBacklinksResponse"];
                 };
             };
             /** @description Error */

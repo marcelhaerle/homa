@@ -1,10 +1,14 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { MermaidBlock } from "@/components/wiki/MermaidBlock";
+import type { WikiResolvedMention } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
+import { mentionKey, remarkWikiMentions } from "@/lib/wiki-mentions";
+import { Link } from "@tanstack/react-router";
 import dockerfile from "highlight.js/lib/languages/dockerfile";
 import nginx from "highlight.js/lib/languages/nginx";
 import { common } from "lowlight";
-import { type ReactNode, isValidElement } from "react";
+import { FileText, Server } from "lucide-react";
+import { type ReactNode, isValidElement, useMemo } from "react";
 import Markdown from "react-markdown";
 import rehypeHighlight, { type Options as RehypeHighlightOptions } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
@@ -24,7 +28,15 @@ const HIGHLIGHT_OPTIONS: RehypeHighlightOptions = {
 
 interface WikiMarkdownViewProps {
   content: string;
+  mentions?: WikiResolvedMention[];
   className?: string;
+}
+
+function MentionIcon({ type }: { type: string }) {
+  if (type === "node") {
+    return <Server size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
+  }
+  return <FileText size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
 }
 
 function extractTextContent(node: ReactNode): string {
@@ -51,11 +63,19 @@ function getMermaidSource(children: ReactNode): string | null {
   return extractTextContent(children.props.children);
 }
 
-export function WikiMarkdownView({ content, className }: WikiMarkdownViewProps) {
+export function WikiMarkdownView({ content, mentions, className }: WikiMarkdownViewProps) {
+  const mentionMap = useMemo(() => {
+    const map = new Map<string, WikiResolvedMention>();
+    for (const m of mentions ?? []) {
+      map.set(mentionKey(m.type, m.id), m);
+    }
+    return map;
+  }, [mentions]);
+
   return (
     <div className={cn("max-w-3xl space-y-3 text-[13px] leading-relaxed text-ink", className)}>
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkWikiMentions]}
         rehypePlugins={[[rehypeHighlight, HIGHLIGHT_OPTIONS]]}
         components={{
           h1: ({ children }) => (
@@ -153,6 +173,44 @@ export function WikiMarkdownView({ content, className }: WikiMarkdownViewProps) 
                 {children}
               </pre>
             );
+          },
+          span: ({ node: _node, children, ...rest }) => {
+            const dataProps = rest as Record<string, string | undefined>;
+            if (dataProps["data-wiki-mention"] === "true") {
+              const targetType = dataProps["data-mention-type"] ?? "";
+              const targetId = dataProps["data-mention-id"] ?? "";
+              const fallbackLabel = dataProps["data-mention-label"] ?? targetId;
+              const resolved = mentionMap.get(mentionKey(targetType, targetId));
+
+              if (resolved && !resolved.deleted && resolved.detail_url) {
+                return (
+                  <Link
+                    to={resolved.detail_url}
+                    data-mention-chip="live"
+                    data-mention-type={targetType}
+                    className="inline-flex items-center gap-1 bg-elevated px-1.5 py-0.5 align-baseline text-[12px] font-medium text-accent no-underline transition-colors duration-100 hover:bg-accent/15 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    <MentionIcon type={targetType} />
+                    <span>{resolved.label}</span>
+                  </Link>
+                );
+              }
+
+              const deletedLabel = resolved?.label || fallbackLabel;
+              return (
+                <span
+                  data-mention-chip="deleted"
+                  data-mention-type={targetType}
+                  title="Deleted target"
+                  className="inline-flex items-center gap-1 bg-surface px-1.5 py-0.5 align-baseline text-[12px] text-ink-subtle line-through"
+                >
+                  <MentionIcon type={targetType} />
+                  <span>{deletedLabel}</span>
+                  <span className="sr-only"> (deleted)</span>
+                </span>
+              );
+            }
+            return <span {...rest}>{children}</span>;
           },
           a: ({ href, children }) => (
             <a

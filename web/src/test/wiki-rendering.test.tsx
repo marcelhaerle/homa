@@ -38,6 +38,7 @@ function mockWikiPage(page: { id: string; title: string; slug: string; body: str
     body: page.body,
     breadcrumbs: [{ id: page.id, title: page.title, slug: page.slug, path: page.slug }],
     child_count: 0,
+    mentions: [],
     last_edited_by: mockEditor,
     created_at: "2026-12-01T10:00:00Z",
     updated_at: "2026-12-03T12:00:00Z",

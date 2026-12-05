@@ -1,5 +1,11 @@
 import { App } from "@/App";
-import type { WikiPage, WikiPageSummary, WikiPageTreeItem } from "@/lib/api/client";
+import type {
+  WikiMentionSearchResult,
+  WikiPage,
+  WikiPageSummary,
+  WikiPageTreeItem,
+  WikiResolvedMention,
+} from "@/lib/api/client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -12,6 +18,7 @@ interface MockPage {
   slug: string;
   body: string;
   parent_page_id?: string;
+  mentions?: WikiResolvedMention[];
   last_edited_by?: {
     id: string;
     display_name: string;
@@ -62,6 +69,7 @@ function createWikiMockState(initial: MockPage[], initialRedirects: Record<strin
       parent_page_id: p.parent_page_id,
       breadcrumbs: crumbs,
       child_count: childCount,
+      mentions: p.mentions ?? [],
       last_edited_by: p.last_edited_by ?? mockEditor,
       created_at: p.created_at,
       updated_at: p.updated_at,
@@ -756,5 +764,181 @@ describe("Wiki Pages, Tree, and Paths UI", () => {
     expect(state.patchRequests[0]?.expected_updated_at).toBe("2026-12-01T10:00:00Z");
     expect(state.patchRequests[1]?.expected_updated_at).toBeUndefined();
     expect(state.patchRequests[1]?.body).toContain("My local override");
+  });
+
+  it("inserts Mentions via [[ and @ autocomplete and renders live chips in Preview", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([
+      {
+        id: "page-storage",
+        title: "Storage Guide",
+        slug: "storage-guide",
+        body: "ZFS notes",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+    ]);
+    state.registerHandlers();
+
+    const candidates: WikiMentionSearchResult[] = [
+      {
+        type: "node",
+        id: "node-pve01",
+        label: "pve01",
+        detail_url: "/nodes/node-pve01",
+        context: "bare_metal",
+      },
+      {
+        type: "page",
+        id: "page-storage",
+        label: "Storage Guide",
+        detail_url: "/wiki/storage-guide",
+        context: "/storage-guide",
+      },
+    ];
+
+    server.use(
+      http.get("/api/v1/wiki/mentions/autocomplete", ({ request }) => {
+        const url = new URL(request.url);
+        const q = (url.searchParams.get("q") ?? "").toLowerCase();
+        const filtered = candidates.filter(
+          (c) =>
+            !q || c.label.toLowerCase().includes(q) || (c.context ?? "").toLowerCase().includes(q),
+        );
+        return HttpResponse.json({ query: q, results: filtered });
+      }),
+    );
+
+    render(<App initialPath="/wiki/-/new" />);
+
+    expect(await screen.findByRole("heading", { name: "New Wiki Page" })).toBeInTheDocument();
+    const editorContent = await screen.findByLabelText("Markdown Content");
+
+    // Trigger autocomplete with `[[` and pick Node `pve01`.
+    await user.click(editorContent);
+    await user.paste("Host [[pve");
+
+    const suggestions = await screen.findByRole("region", { name: "Mention suggestions" });
+    const nodeOption = await within(suggestions).findByRole("button", { name: /pve01/ });
+    await user.click(nodeOption);
+
+    await waitFor(() => {
+      expect(editorContent.textContent).toContain("[[node:node-pve01|pve01]]");
+    });
+
+    // Trigger autocomplete with `@` and pick Page `Storage Guide`.
+    await user.paste(" see @stor");
+    const suggestions2 = await screen.findByRole("region", { name: "Mention suggestions" });
+    const pageOption = await within(suggestions2).findByRole("button", { name: /Storage Guide/ });
+    await user.click(pageOption);
+
+    await waitFor(() => {
+      expect(editorContent.textContent).toContain("[[page:page-storage|Storage Guide]]");
+    });
+
+    // Switch to Preview tab and verify both Mentions render as live linked chips.
+    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    const previewPanel = screen.getByRole("tabpanel", { name: "Preview" });
+
+    const nodeChip = within(previewPanel).getByRole("link", { name: "pve01" });
+    expect(nodeChip).toHaveAttribute("href", "/nodes/node-pve01");
+
+    const pageChip = within(previewPanel).getByRole("link", { name: "Storage Guide" });
+    expect(pageChip).toHaveAttribute("href", "/wiki/storage-guide");
+  });
+
+  it("renders live and deleted Mention chips and the Page Backlinks section", async () => {
+    const user = userEvent.setup();
+    const state = createWikiMockState([
+      {
+        id: "page-runbook",
+        title: "Backup Runbook",
+        slug: "backup-runbook",
+        body: "Primary host [[node:node-1|old-name]], see [[page:page-storage|Storage]] and retired [[node:node-gone|legacy-nas]].",
+        mentions: [
+          {
+            type: "node",
+            id: "node-1",
+            label: "pve-primary",
+            detail_url: "/nodes/node-1",
+            deleted: false,
+          },
+          {
+            type: "page",
+            id: "page-storage",
+            label: "Storage Guide",
+            detail_url: "/wiki/storage-guide",
+            deleted: false,
+          },
+          {
+            type: "node",
+            id: "node-gone",
+            label: "legacy-nas",
+            deleted: true,
+          },
+        ],
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-03T12:00:00Z",
+      },
+      {
+        id: "page-storage",
+        title: "Storage Guide",
+        slug: "storage-guide",
+        body: "ZFS pool topology.",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-02T12:00:00Z",
+      },
+    ]);
+    state.registerHandlers();
+
+    server.use(
+      http.get("/api/v1/wiki/pages/:id/backlinks", ({ params }) => {
+        if (params.id === "page-storage") {
+          return HttpResponse.json({
+            pages: [
+              {
+                id: "page-runbook",
+                title: "Backup Runbook",
+                slug: "backup-runbook",
+                path: "backup-runbook",
+                last_edited_by: mockEditor,
+                updated_at: "2026-12-03T12:00:00Z",
+              },
+            ],
+          });
+        }
+        return HttpResponse.json({ pages: [] });
+      }),
+    );
+
+    render(<App initialPath="/wiki/backup-runbook" />);
+
+    expect(await screen.findByRole("heading", { name: "Backup Runbook" })).toBeInTheDocument();
+    const article = screen.getByRole("article");
+
+    // Live chips show current resolved names (even when body has an older label snapshot) and link to detail URLs.
+    const liveNodeChip = within(article).getByRole("link", { name: "pve-primary" });
+    expect(liveNodeChip).toHaveAttribute("href", "/nodes/node-1");
+
+    const livePageChip = within(article).getByRole("link", { name: "Storage Guide" });
+    expect(livePageChip).toHaveAttribute("href", "/wiki/storage-guide");
+
+    // Deleted chip renders struck through with last-known label and no link.
+    const deletedChip = within(article)
+      .getByText("legacy-nas")
+      .closest("[data-mention-chip='deleted']");
+    expect(deletedChip).not.toBeNull();
+    expect(deletedChip).toHaveClass("line-through");
+    expect(within(article).queryByRole("link", { name: /legacy-nas/ })).not.toBeInTheDocument();
+
+    // Follow live Page chip to Storage Guide and verify Backlinks lists Backup Runbook.
+    await user.click(livePageChip);
+
+    expect(await screen.findByRole("heading", { name: "Storage Guide" })).toBeInTheDocument();
+    const backlinksSection = screen.getByRole("region", { name: /Backlinks/i });
+    const backlinkLink = await within(backlinksSection).findByRole("link", {
+      name: /Backup Runbook/,
+    });
+    expect(backlinkLink).toHaveAttribute("href", "/wiki/backup-runbook");
   });
 });

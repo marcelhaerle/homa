@@ -456,6 +456,13 @@ type WebhookDelivery struct {
 	CreatedAt     string         `json:"created_at"`
 }
 
+type WikiMention struct {
+	SourcePageID string `json:"source_page_id"`
+	TargetType   string `json:"target_type"`
+	TargetID     string `json:"target_id"`
+	Label        string `json:"label"`
+}
+
 type WikiPage struct {
 	ID           string         `json:"id"`
 	Title        string         `json:"title"`

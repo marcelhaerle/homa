@@ -60,6 +60,16 @@ func (q *Queries) CreateWikiPage(ctx context.Context, arg CreateWikiPageParams) 
 	return i, err
 }
 
+const deleteWikiMentionsBySourcePage = `-- name: DeleteWikiMentionsBySourcePage :exec
+DELETE FROM wiki_mentions
+WHERE source_page_id = ?
+`
+
+func (q *Queries) DeleteWikiMentionsBySourcePage(ctx context.Context, sourcePageID string) error {
+	_, err := q.db.ExecContext(ctx, deleteWikiMentionsBySourcePage, sourcePageID)
+	return err
+}
+
 const deleteWikiPage = `-- name: DeleteWikiPage :execrows
 DELETE FROM wiki_pages
 WHERE id = ?
@@ -312,6 +322,41 @@ func (q *Queries) ListRootWikiPages(ctx context.Context) ([]WikiPage, error) {
 	return items, nil
 }
 
+const listWikiBacklinkPageIDs = `-- name: ListWikiBacklinkPageIDs :many
+SELECT DISTINCT source_page_id
+FROM wiki_mentions
+WHERE target_type = ? AND target_id = ?
+ORDER BY source_page_id ASC
+`
+
+type ListWikiBacklinkPageIDsParams struct {
+	TargetType string `json:"target_type"`
+	TargetID   string `json:"target_id"`
+}
+
+func (q *Queries) ListWikiBacklinkPageIDs(ctx context.Context, arg ListWikiBacklinkPageIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listWikiBacklinkPageIDs, arg.TargetType, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var source_page_id string
+		if err := rows.Scan(&source_page_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_page_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWikiPagesByParent = `-- name: ListWikiPagesByParent :many
 SELECT id, title, slug, body, parent_page_id, last_edited_by, created_at, updated_at
 FROM wiki_pages
@@ -459,6 +504,34 @@ func (q *Queries) UpdateWikiPageIfUpdatedAt(ctx context.Context, arg UpdateWikiP
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertWikiMention = `-- name: UpsertWikiMention :exec
+INSERT INTO wiki_mentions (
+    source_page_id,
+    target_type,
+    target_id,
+    label
+) VALUES (?, ?, ?, ?)
+ON CONFLICT(source_page_id, target_type, target_id) DO UPDATE SET
+    label = excluded.label
+`
+
+type UpsertWikiMentionParams struct {
+	SourcePageID string `json:"source_page_id"`
+	TargetType   string `json:"target_type"`
+	TargetID     string `json:"target_id"`
+	Label        string `json:"label"`
+}
+
+func (q *Queries) UpsertWikiMention(ctx context.Context, arg UpsertWikiMentionParams) error {
+	_, err := q.db.ExecContext(ctx, upsertWikiMention,
+		arg.SourcePageID,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Label,
+	)
+	return err
 }
 
 const upsertWikiPathRedirect = `-- name: UpsertWikiPathRedirect :exec

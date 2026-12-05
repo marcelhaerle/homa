@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { ParentPagePicker } from "@/components/wiki/ParentPagePicker";
 import { WikiMarkdownEditor } from "@/components/wiki/WikiMarkdownEditor";
-import type { WikiPage, WikiPageTreeItem } from "@/lib/api/client";
+import type { WikiPage, WikiPageTreeItem, WikiResolvedMention } from "@/lib/api/client";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { findWikiNodeById, slugifyWikiTitle } from "@/lib/wiki";
 import { useBlocker } from "@tanstack/react-router";
@@ -26,6 +26,7 @@ export interface WikiPageEditConflict {
 interface WikiPageFormProps {
   mode: "create" | "edit";
   initialValues: WikiPageFormValues;
+  initialMentions?: WikiResolvedMention[];
   tree: WikiPageTreeItem[];
   editingPageId?: string;
   submitting: boolean;
@@ -38,6 +39,7 @@ interface WikiPageFormProps {
 export function WikiPageForm({
   mode,
   initialValues,
+  initialMentions,
   tree,
   editingPageId,
   submitting,
@@ -226,7 +228,7 @@ export function WikiPageForm({
           onChange={setParentPageId}
         />
 
-        <WikiMarkdownEditor value={body} onChange={setBody} />
+        <WikiMarkdownEditor value={body} onChange={setBody} mentions={initialMentions} />
       </form>
 
       <Modal
