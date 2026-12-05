@@ -1,4 +1,5 @@
 import { AuthenticationSection } from "@/components/settings/AuthenticationSection";
+import { MonitoringRetentionSection } from "@/components/settings/MonitoringRetentionSection";
 import { WebhooksSection } from "@/components/settings/WebhooksSection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,7 +15,7 @@ import {
 } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { Activity, Bell, Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 
 const SCOPE_OPTIONS = [
@@ -46,7 +47,7 @@ function resolveTokenStatus(token: APIToken): {
   return { label: "Active", tone: "ok", active: true };
 }
 
-type SettingsTab = "tokens" | "auth" | "webhooks";
+type SettingsTab = "tokens" | "auth" | "webhooks" | "monitoring";
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
@@ -184,12 +185,30 @@ export function SettingsPage() {
           <Bell size={16} strokeWidth={1.5} />
           <span>Outgoing Webhooks</span>
         </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "monitoring"}
+          onClick={() => setActiveTab("monitoring")}
+          className={cn(
+            "-mb-px flex cursor-pointer items-center gap-2 border-b-2 pb-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+            activeTab === "monitoring"
+              ? "border-accent text-ink"
+              : "border-transparent text-ink-muted hover:text-ink",
+          )}
+        >
+          <Activity size={16} strokeWidth={1.5} />
+          <span>Monitoring</span>
+        </button>
       </div>
 
       {activeTab === "auth" ? (
         <AuthenticationSection />
       ) : activeTab === "webhooks" ? (
         <WebhooksSection />
+      ) : activeTab === "monitoring" ? (
+        <MonitoringRetentionSection />
       ) : (
         <div className="space-y-8">
           <section className="flex flex-wrap items-end justify-between gap-4">

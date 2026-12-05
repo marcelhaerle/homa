@@ -404,6 +404,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checks/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check Result retention settings
+         * @description Returns operator retention settings for raw Check Results and hourly rollups (defaults 48h raw, 90d rollups).
+         */
+        get: operations["get-check-retention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Check Result retention settings
+         * @description Updates the raw Check Result retention window (hours), hourly rollup retention window (days), and whether hourly rollups are enabled.
+         */
+        patch: operations["update-check-retention"];
+        trace?: never;
+    };
+    "/api/v1/checks/retention/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Check Result rollup and pruning now
+         * @description Immediately rolls up completed hours of raw Check Results into hourly aggregates (when enabled) and prunes expired raw results and rollups.
+         */
+        post: operations["run-check-retention"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/checks/suggestions": {
         parameters: {
             query?: never;
@@ -464,6 +508,26 @@ export interface paths {
          * @description Returns persisted Health state transitions and no-data gaps (such as Homa downtime or paused periods) for a Check.
          */
         get: operations["get-check-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check uptime and latency metrics
+         * @description Returns 24h, 7d, and 30d uptime percentages (combining raw results and hourly rollups while excluding gap periods) and response-time sparkline points.
+         */
+        get: operations["get-check-metrics"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2008,6 +2072,8 @@ export interface components {
              * @description Optional UTC timestamp until which this Check is snoozed (paused)
              */
             snooze_until?: string;
+            /** @description Recent response-time points for inline sparkline rendering */
+            sparkline?: components["schemas"]["CheckSparklinePoint"][] | null;
             /**
              * Format: int64
              * @description Consecutive successes required to flip Health back to healthy
@@ -2027,6 +2093,8 @@ export interface components {
              * @description Last modification timestamp
              */
             updated_at: string;
+            /** @description Uptime percentages for 24h, 7d, and 30d windows (excluding no-data gaps) */
+            uptime?: components["schemas"]["CheckUptimeSummary"];
         };
         CheckDrift: {
             /** @description Current address or target derived from the linked Entity */
@@ -2064,6 +2132,45 @@ export interface components {
             /** @description Health state transitions, newest first */
             transitions: components["schemas"]["CheckStateTransition"][] | null;
         };
+        CheckLatencyPoint: {
+            /**
+             * Format: double
+             * @description Average response time in milliseconds
+             */
+            avg_response_time_ms: number;
+            /**
+             * Format: int64
+             * @description Maximum response time in milliseconds
+             */
+            max_response_time_ms: number;
+            /**
+             * Format: int64
+             * @description Minimum response time in milliseconds
+             */
+            min_response_time_ms: number;
+            /**
+             * Format: double
+             * @description Pass rate between 0 and 1
+             */
+            pass_rate: number;
+            /**
+             * Format: int64
+             * @description Number of passing runs represented by this point
+             */
+            passed_count: number;
+            /** @description Data source: raw or rollup */
+            source: string;
+            /**
+             * Format: date-time
+             * @description Sample or hourly bucket timestamp
+             */
+            timestamp: string;
+            /**
+             * Format: int64
+             * @description Number of runs represented by this point
+             */
+            total_count: number;
+        };
         CheckListResult: {
             /**
              * Format: uri
@@ -2092,6 +2199,41 @@ export interface components {
             vault_configured: boolean;
             /** @description Actionable guidance when HOMA_MASTER_KEY is missing or invalid */
             vault_error?: string;
+        };
+        CheckMetrics: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckMetrics.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: double
+             * @description Average response time across the requested window
+             */
+            avg_response_time_ms?: number;
+            /** @description Check identifier */
+            check_id: string;
+            /** @description Chronological response-time points for the requested window */
+            latency_points: components["schemas"]["CheckLatencyPoint"][] | null;
+            /**
+             * Format: int64
+             * @description Maximum response time across the requested window
+             */
+            max_response_time_ms?: number;
+            /**
+             * Format: int64
+             * @description Minimum response time across the requested window
+             */
+            min_response_time_ms?: number;
+            /** @description 24-hour uptime summary */
+            uptime_24h: components["schemas"]["CheckUptimeWindow"];
+            /** @description 30-day uptime summary */
+            uptime_30d: components["schemas"]["CheckUptimeWindow"];
+            /** @description 7-day uptime summary */
+            uptime_7d: components["schemas"]["CheckUptimeWindow"];
+            /** @description Requested latency series window (24h, 7d, or 30d) */
+            window: string;
         };
         CheckResult: {
             /** @description Parent Check identifier */
@@ -2145,6 +2287,20 @@ export interface components {
              */
             total: number;
         };
+        CheckSparklinePoint: {
+            /** @description Whether the sample (or majority of the bucket) passed */
+            passed: boolean;
+            /**
+             * Format: double
+             * @description Response time in milliseconds
+             */
+            response_time_ms: number;
+            /**
+             * Format: date-time
+             * @description Sample or bucket timestamp
+             */
+            timestamp: string;
+        };
         CheckStateTransition: {
             /** @description Parent Check identifier */
             check_id: string;
@@ -2179,9 +2335,9 @@ export interface components {
             name: string;
             /** @description Short explanation of why this Check is suggested */
             reason: string;
-            /** @description Suggested probe target */
+            /** @description Suggested Check target */
             target: string;
-            /** @description Suggested Check probe type */
+            /** @description Suggested Check type */
             type: string;
         };
         CheckSuggestionListResult: {
@@ -2198,6 +2354,52 @@ export interface components {
              * @description Total number of suggested Checks
              */
             total: number;
+        };
+        CheckUptimeSummary: {
+            /**
+             * Format: double
+             * @description Uptime percentage over the last 24 hours (excluding gaps)
+             */
+            uptime_24h?: number;
+            /**
+             * Format: double
+             * @description Uptime percentage over the last 30 days (excluding gaps)
+             */
+            uptime_30d?: number;
+            /**
+             * Format: double
+             * @description Uptime percentage over the last 7 days (excluding gaps)
+             */
+            uptime_7d?: number;
+        };
+        CheckUptimeWindow: {
+            /**
+             * Format: int64
+             * @description Failing non-gap Check runs in the window
+             */
+            failed_count: number;
+            /**
+             * Format: int64
+             * @description Total seconds of excluded no-data gaps (Homa downtime and paused periods) overlapping this window
+             */
+            gap_seconds: number;
+            /**
+             * Format: int64
+             * @description Passing non-gap Check runs in the window
+             */
+            passed_count: number;
+            /**
+             * Format: int64
+             * @description Total non-gap Check runs in the window
+             */
+            total_count: number;
+            /**
+             * Format: double
+             * @description Percentage of passing runs excluding gap periods (0-100); omitted when no non-gap data exists
+             */
+            uptime_percent?: number;
+            /** @description Window identifier (24h, 7d, or 30d) */
+            window: string;
         };
         Condition: {
             /** @description Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms; dns: resolved, answer, response_time_ms; icmp: reachable, response_time_ms; tls: cert_days_remaining, response_time_ms) */
@@ -4755,6 +4957,37 @@ export interface components {
             resource_type: string;
             summary: string;
         };
+        RetentionRunResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RetentionRunResult.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            pruned_raw_results: number;
+            /** Format: int64 */
+            pruned_rollups: number;
+            /** Format: date-time */
+            ran_at: string;
+            /** Format: int64 */
+            rolled_up_buckets: number;
+        };
+        RetentionSettings: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RetentionSettings.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            raw_retention_hours: number;
+            /** Format: int64 */
+            rollup_retention_days: number;
+            rollups_enabled: boolean;
+            /** Format: date-time */
+            updated_at?: string;
+        };
         ReverseProxyRoute: {
             /**
              * Format: uri
@@ -5764,6 +5997,26 @@ export interface components {
             timeout_seconds?: number;
             /** @description Updated Check probe type (http, tcp, dns, icmp, or tls) */
             type?: string;
+        };
+        UpdateCheckRetentionBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateCheckRetentionBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Number of hours to keep raw Check Results (default 48)
+             */
+            raw_retention_hours?: number;
+            /**
+             * Format: int64
+             * @description Number of days to keep hourly rollups (default 90)
+             */
+            rollup_retention_days?: number;
+            /** @description Whether raw Check Results are rolled up into hourly aggregates (default true) */
+            rollups_enabled?: boolean;
         };
         UpdateDNSRecordBody: {
             /**
@@ -7176,6 +7429,97 @@ export interface operations {
             };
         };
     };
+    "get-check-retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-check-retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCheckRetentionBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "run-check-retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRunResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-check-suggestions": {
         parameters: {
             query?: {
@@ -7330,6 +7674,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckHistoryResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-check-metrics": {
+        parameters: {
+            query?: {
+                /** @description Latency series window (24h, 7d, or 30d) */
+                window?: "24h" | "7d" | "30d";
+            };
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckMetrics"];
                 };
             };
             /** @description Error */

@@ -127,6 +127,58 @@ SELECT COUNT(*)
 FROM check_results
 WHERE check_id = ?;
 
+-- name: ListCheckResultsBefore :many
+SELECT *
+FROM check_results
+WHERE checked_at < ?
+ORDER BY check_id ASC, checked_at ASC, id ASC;
+
+-- name: ListCheckResultsByCheckIDSince :many
+SELECT *
+FROM check_results
+WHERE check_id = ? AND checked_at >= ?
+ORDER BY checked_at ASC, id ASC;
+
+-- name: DeleteCheckResultsBefore :execrows
+DELETE FROM check_results
+WHERE checked_at < ?;
+
+-- name: GetCheckResultRollup :one
+SELECT *
+FROM check_result_rollups
+WHERE check_id = ? AND bucket_start = ?;
+
+-- name: UpsertCheckResultRollup :exec
+INSERT INTO check_result_rollups (
+    check_id,
+    bucket_start,
+    total_count,
+    passed_count,
+    failed_count,
+    pass_rate,
+    min_response_time_ms,
+    avg_response_time_ms,
+    max_response_time_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(check_id, bucket_start) DO UPDATE SET
+    total_count = excluded.total_count,
+    passed_count = excluded.passed_count,
+    failed_count = excluded.failed_count,
+    pass_rate = excluded.pass_rate,
+    min_response_time_ms = excluded.min_response_time_ms,
+    avg_response_time_ms = excluded.avg_response_time_ms,
+    max_response_time_ms = excluded.max_response_time_ms;
+
+-- name: ListCheckResultRollupsByCheckIDSince :many
+SELECT *
+FROM check_result_rollups
+WHERE check_id = ? AND bucket_start >= ?
+ORDER BY bucket_start ASC;
+
+-- name: DeleteCheckResultRollupsBefore :execrows
+DELETE FROM check_result_rollups
+WHERE bucket_start < ?;
+
 -- name: InsertCheckStateTransition :exec
 INSERT INTO check_state_transitions (
     id,
@@ -159,6 +211,12 @@ FROM check_gaps
 WHERE check_id = ?
 ORDER BY ended_at DESC, id DESC
 LIMIT ?;
+
+-- name: ListCheckGapsByCheckIDSince :many
+SELECT *
+FROM check_gaps
+WHERE check_id = ? AND ended_at >= ?
+ORDER BY started_at ASC, id ASC;
 
 -- name: ListCheckSecretsByCheckID :many
 SELECT *

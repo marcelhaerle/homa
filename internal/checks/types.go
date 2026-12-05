@@ -175,40 +175,92 @@ type EntityHealthSummary struct {
 
 // Check is a first-class monitoring Entity with its configuration and derived Health.
 type Check struct {
-	ID                      string          `json:"id" doc:"Unique Check identifier"`
-	Name                    string          `json:"name" doc:"Human-readable Check name"`
-	Type                    CheckType       `json:"type" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
-	Target                  string          `json:"target" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
-	HTTPMethod              string          `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
-	HTTPAuth                *HTTPAuthStatus `json:"http_auth,omitempty" doc:"Masked HTTP credential metadata for http Checks (never exposes plaintext secrets)"`
-	DNSRecordType           string          `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV)"`
-	DNSResolver             string          `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
-	IntervalSeconds         int             `json:"interval_seconds" doc:"Execution interval in seconds (minimum 10)"`
-	TimeoutSeconds          int             `json:"timeout_seconds" doc:"Per-run timeout in seconds"`
-	Conditions              []Condition     `json:"conditions" doc:"Typed Conditions that must all pass (AND)"`
-	FailureThreshold        int             `json:"failure_threshold" doc:"Consecutive failures required to flip Health to unhealthy"`
-	SuccessThreshold        int             `json:"success_threshold" doc:"Consecutive successes required to flip Health back to healthy"`
-	ReminderIntervalSeconds int             `json:"reminder_interval_seconds" doc:"Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
-	Enabled                 bool            `json:"enabled" doc:"Whether the runner executes this Check"`
-	SnoozeUntil             *time.Time      `json:"snooze_until,omitempty" doc:"Optional UTC timestamp until which this Check is snoozed (paused)"`
-	EntityType              string          `json:"entity_type,omitempty" doc:"Optional linked Entity type (node, service, dns_record, proxy_route, etc.)"`
-	EntityID                string          `json:"entity_id,omitempty" doc:"Optional linked Entity identifier"`
-	EntityLabel             string          `json:"entity_label,omitempty" doc:"Resolved human-readable label of the linked Entity"`
-	EntityDetailURL         string          `json:"entity_detail_url,omitempty" doc:"Frontend route to the linked Entity, when available"`
-	Orphaned                bool            `json:"orphaned" doc:"True when a previously linked Entity was deleted (the Check stays unlinked and continues running)"`
-	Drift                   *CheckDrift     `json:"drift,omitempty" doc:"Present when the linked Entity's current address differs from this Check's target"`
-	Notes                   string          `json:"notes,omitempty" doc:"Markdown documentation Notes"`
-	Health                  HealthState     `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy, paused)"`
-	ConsecutiveFailures     int             `json:"consecutive_failures" doc:"Current consecutive failed runs"`
-	ConsecutiveSuccesses    int             `json:"consecutive_successes" doc:"Current consecutive passing runs"`
-	LastRunAt               *time.Time      `json:"last_run_at,omitempty" doc:"Timestamp of the most recent Check run"`
-	LastStateChangeAt       *time.Time      `json:"last_state_change_at,omitempty" doc:"Timestamp of the most recent Health transition"`
-	LastAlertedAt           *time.Time      `json:"last_alerted_at,omitempty" doc:"Timestamp of the most recent check.unhealthy alert or reminder"`
-	LastResponseTimeMS      *int64          `json:"last_response_time_ms,omitempty" doc:"Response time in milliseconds of the most recent run"`
-	LastPassed              *bool           `json:"last_passed,omitempty" doc:"Whether the most recent run passed"`
-	LastError               string          `json:"last_error,omitempty" doc:"Error message from the most recent run, if any"`
-	CreatedAt               time.Time       `json:"created_at" doc:"Creation timestamp"`
-	UpdatedAt               time.Time       `json:"updated_at" doc:"Last modification timestamp"`
+	ID                      string                `json:"id" doc:"Unique Check identifier"`
+	Name                    string                `json:"name" doc:"Human-readable Check name"`
+	Type                    CheckType             `json:"type" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
+	Target                  string                `json:"target" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
+	HTTPMethod              string                `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
+	HTTPAuth                *HTTPAuthStatus       `json:"http_auth,omitempty" doc:"Masked HTTP credential metadata for http Checks (never exposes plaintext secrets)"`
+	DNSRecordType           string                `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV)"`
+	DNSResolver             string                `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
+	IntervalSeconds         int                   `json:"interval_seconds" doc:"Execution interval in seconds (minimum 10)"`
+	TimeoutSeconds          int                   `json:"timeout_seconds" doc:"Per-run timeout in seconds"`
+	Conditions              []Condition           `json:"conditions" doc:"Typed Conditions that must all pass (AND)"`
+	FailureThreshold        int                   `json:"failure_threshold" doc:"Consecutive failures required to flip Health to unhealthy"`
+	SuccessThreshold        int                   `json:"success_threshold" doc:"Consecutive successes required to flip Health back to healthy"`
+	ReminderIntervalSeconds int                   `json:"reminder_interval_seconds" doc:"Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)"`
+	Enabled                 bool                  `json:"enabled" doc:"Whether the runner executes this Check"`
+	SnoozeUntil             *time.Time            `json:"snooze_until,omitempty" doc:"Optional UTC timestamp until which this Check is snoozed (paused)"`
+	EntityType              string                `json:"entity_type,omitempty" doc:"Optional linked Entity type (node, service, dns_record, proxy_route, etc.)"`
+	EntityID                string                `json:"entity_id,omitempty" doc:"Optional linked Entity identifier"`
+	EntityLabel             string                `json:"entity_label,omitempty" doc:"Resolved human-readable label of the linked Entity"`
+	EntityDetailURL         string                `json:"entity_detail_url,omitempty" doc:"Frontend route to the linked Entity, when available"`
+	Orphaned                bool                  `json:"orphaned" doc:"True when a previously linked Entity was deleted (the Check stays unlinked and continues running)"`
+	Drift                   *CheckDrift           `json:"drift,omitempty" doc:"Present when the linked Entity's current address differs from this Check's target"`
+	Notes                   string                `json:"notes,omitempty" doc:"Markdown documentation Notes"`
+	Health                  HealthState           `json:"health" doc:"Derived Health state (unknown, healthy, unhealthy, paused)"`
+	ConsecutiveFailures     int                   `json:"consecutive_failures" doc:"Current consecutive failed runs"`
+	ConsecutiveSuccesses    int                   `json:"consecutive_successes" doc:"Current consecutive passing runs"`
+	LastRunAt               *time.Time            `json:"last_run_at,omitempty" doc:"Timestamp of the most recent Check run"`
+	LastStateChangeAt       *time.Time            `json:"last_state_change_at,omitempty" doc:"Timestamp of the most recent Health transition"`
+	LastAlertedAt           *time.Time            `json:"last_alerted_at,omitempty" doc:"Timestamp of the most recent check.unhealthy alert or reminder"`
+	LastResponseTimeMS      *int64                `json:"last_response_time_ms,omitempty" doc:"Response time in milliseconds of the most recent run"`
+	LastPassed              *bool                 `json:"last_passed,omitempty" doc:"Whether the most recent run passed"`
+	LastError               string                `json:"last_error,omitempty" doc:"Error message from the most recent run, if any"`
+	Uptime                  *CheckUptimeSummary   `json:"uptime,omitempty" doc:"Uptime percentages for 24h, 7d, and 30d windows (excluding no-data gaps)"`
+	Sparkline               []CheckSparklinePoint `json:"sparkline,omitempty" doc:"Recent response-time points for inline sparkline rendering"`
+	CreatedAt               time.Time             `json:"created_at" doc:"Creation timestamp"`
+	UpdatedAt               time.Time             `json:"updated_at" doc:"Last modification timestamp"`
+}
+
+// CheckUptimeSummary holds uptime percentages (0-100) for 24h, 7d, and 30d windows.
+// A nil percentage means no non-gap results were recorded in that window.
+type CheckUptimeSummary struct {
+	Uptime24h *float64 `json:"uptime_24h,omitempty" doc:"Uptime percentage over the last 24 hours (excluding gaps)"`
+	Uptime7d  *float64 `json:"uptime_7d,omitempty" doc:"Uptime percentage over the last 7 days (excluding gaps)"`
+	Uptime30d *float64 `json:"uptime_30d,omitempty" doc:"Uptime percentage over the last 30 days (excluding gaps)"`
+}
+
+// CheckSparklinePoint is a lightweight response-time sample for inline sparkline charts.
+type CheckSparklinePoint struct {
+	Timestamp      time.Time `json:"timestamp" doc:"Sample or bucket timestamp"`
+	ResponseTimeMS float64   `json:"response_time_ms" doc:"Response time in milliseconds"`
+	Passed         bool      `json:"passed" doc:"Whether the sample (or majority of the bucket) passed"`
+}
+
+// CheckUptimeWindow summarizes uptime and counts for one time window (24h, 7d, or 30d).
+type CheckUptimeWindow struct {
+	Window        string   `json:"window" doc:"Window identifier (24h, 7d, or 30d)"`
+	UptimePercent *float64 `json:"uptime_percent,omitempty" doc:"Percentage of passing runs excluding gap periods (0-100); omitted when no non-gap data exists"`
+	TotalCount    int64    `json:"total_count" doc:"Total non-gap Check runs in the window"`
+	PassedCount   int64    `json:"passed_count" doc:"Passing non-gap Check runs in the window"`
+	FailedCount   int64    `json:"failed_count" doc:"Failing non-gap Check runs in the window"`
+	GapSeconds    int64    `json:"gap_seconds" doc:"Total seconds of excluded no-data gaps (Homa downtime and paused periods) overlapping this window"`
+}
+
+// CheckLatencyPoint is a point in the Check response-time series (from raw results or hourly rollups).
+type CheckLatencyPoint struct {
+	Timestamp         time.Time `json:"timestamp" doc:"Sample or hourly bucket timestamp"`
+	MinResponseTimeMS int64     `json:"min_response_time_ms" doc:"Minimum response time in milliseconds"`
+	AvgResponseTimeMS float64   `json:"avg_response_time_ms" doc:"Average response time in milliseconds"`
+	MaxResponseTimeMS int64     `json:"max_response_time_ms" doc:"Maximum response time in milliseconds"`
+	TotalCount        int64     `json:"total_count" doc:"Number of runs represented by this point"`
+	PassedCount       int64     `json:"passed_count" doc:"Number of passing runs represented by this point"`
+	PassRate          float64   `json:"pass_rate" doc:"Pass rate between 0 and 1"`
+	Source            string    `json:"source" doc:"Data source: raw or rollup"`
+}
+
+// CheckMetrics returns 24h/7d/30d uptime windows and a response-time series for a Check.
+type CheckMetrics struct {
+	CheckID           string              `json:"check_id" doc:"Check identifier"`
+	Window            string              `json:"window" doc:"Requested latency series window (24h, 7d, or 30d)"`
+	Uptime24h         CheckUptimeWindow   `json:"uptime_24h" doc:"24-hour uptime summary"`
+	Uptime7d          CheckUptimeWindow   `json:"uptime_7d" doc:"7-day uptime summary"`
+	Uptime30d         CheckUptimeWindow   `json:"uptime_30d" doc:"30-day uptime summary"`
+	MinResponseTimeMS *int64              `json:"min_response_time_ms,omitempty" doc:"Minimum response time across the requested window"`
+	AvgResponseTimeMS *float64            `json:"avg_response_time_ms,omitempty" doc:"Average response time across the requested window"`
+	MaxResponseTimeMS *int64              `json:"max_response_time_ms,omitempty" doc:"Maximum response time across the requested window"`
+	LatencyPoints     []CheckLatencyPoint `json:"latency_points" doc:"Chronological response-time points for the requested window"`
 }
 
 // CheckResult is the recorded outcome of one execution of a Check.

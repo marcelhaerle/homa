@@ -561,6 +561,37 @@ export const handlers = [
       total: 0,
     });
   }),
+  http.get("/api/v1/checks/retention", () => {
+    return HttpResponse.json({
+      raw_retention_hours: 48,
+      rollup_retention_days: 90,
+      rollups_enabled: true,
+    });
+  }),
+  http.get("/api/v1/checks/:id/metrics", ({ params, request }) => {
+    const url = new URL(request.url);
+    const win = url.searchParams.get("window") ?? "24h";
+    return HttpResponse.json({
+      check_id: String(params.id),
+      window: win,
+      uptime_24h: {
+        window: "24h",
+        total_count: 0,
+        passed_count: 0,
+        failed_count: 0,
+        gap_seconds: 0,
+      },
+      uptime_7d: { window: "7d", total_count: 0, passed_count: 0, failed_count: 0, gap_seconds: 0 },
+      uptime_30d: {
+        window: "30d",
+        total_count: 0,
+        passed_count: 0,
+        failed_count: 0,
+        gap_seconds: 0,
+      },
+      latency_points: [],
+    });
+  }),
   http.get("/api/v1/entities/:entityType/:entityId/health", ({ params }) => {
     return HttpResponse.json({
       entity_type: String(params.entityType),

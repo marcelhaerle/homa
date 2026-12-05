@@ -168,6 +168,18 @@ type CheckResult struct {
 	ConditionResultsJson string        `json:"condition_results_json"`
 }
 
+type CheckResultRollup struct {
+	CheckID           string  `json:"check_id"`
+	BucketStart       string  `json:"bucket_start"`
+	TotalCount        int64   `json:"total_count"`
+	PassedCount       int64   `json:"passed_count"`
+	FailedCount       int64   `json:"failed_count"`
+	PassRate          float64 `json:"pass_rate"`
+	MinResponseTimeMs int64   `json:"min_response_time_ms"`
+	AvgResponseTimeMs float64 `json:"avg_response_time_ms"`
+	MaxResponseTimeMs int64   `json:"max_response_time_ms"`
+}
+
 type CheckSecret struct {
 	CheckID    string `json:"check_id"`
 	SecretKey  string `json:"secret_key"`

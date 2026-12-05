@@ -145,6 +145,33 @@ type getEntityHealthOutput struct {
 	Body checks.EntityHealthSummary
 }
 
+type checkRetentionOutput struct {
+	Body checks.RetentionSettings
+}
+
+type updateCheckRetentionBody struct {
+	RawRetentionHours   *int  `json:"raw_retention_hours,omitempty" doc:"Number of hours to keep raw Check Results (default 48)"`
+	RollupRetentionDays *int  `json:"rollup_retention_days,omitempty" doc:"Number of days to keep hourly rollups (default 90)"`
+	RollupsEnabled      *bool `json:"rollups_enabled,omitempty" doc:"Whether raw Check Results are rolled up into hourly aggregates (default true)"`
+}
+
+type updateCheckRetentionRequest struct {
+	Body updateCheckRetentionBody
+}
+
+type runCheckRetentionOutput struct {
+	Body checks.RetentionRunResult
+}
+
+type getCheckMetricsInput struct {
+	ID     string `path:"id" doc:"Check ID"`
+	Window string `query:"window" default:"24h" enum:"24h,7d,30d" doc:"Latency series window (24h, 7d, or 30d)"`
+}
+
+type getCheckMetricsOutput struct {
+	Body checks.CheckMetrics
+}
+
 func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *checks.Service) {
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "list-checks",
@@ -358,6 +385,23 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 	})
 
 	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-check-metrics",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/checks/{id}/metrics",
+		Summary:     "Get Check uptime and latency metrics",
+		Description: "Returns 24h, 7d, and 30d uptime percentages (combining raw results and hourly rollups while excluding gap periods) and response-time sparkline points.",
+		Tags:        []string{"Checks"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, input *getCheckMetricsInput) (*getCheckMetricsOutput, error) {
+		res, err := checkSvc.GetCheckMetrics(ctx, input.ID, input.Window)
+		if err != nil {
+			return nil, mapCheckError(err)
+		}
+		return &getCheckMetricsOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
 		OperationID: "bulk-pause-entity-checks",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/entities/{entity_type}/{entity_id}/checks/pause",
@@ -411,6 +455,61 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			return nil, mapCheckError(err)
 		}
 		return &getEntityHealthOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "get-check-retention",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/checks/retention",
+		Summary:     "Get Check Result retention settings",
+		Description: "Returns operator retention settings for raw Check Results and hourly rollups (defaults 48h raw, 90d rollups).",
+		Tags:        []string{"Checks"},
+		Security:    protectedSecurity(auth.ScopeRead),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
+	}, func(ctx context.Context, _ *struct{}) (*checkRetentionOutput, error) {
+		res, err := checkSvc.GetRetentionSettings(ctx)
+		if err != nil {
+			return nil, mapCheckError(err)
+		}
+		return &checkRetentionOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "update-check-retention",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/checks/retention",
+		Summary:     "Update Check Result retention settings",
+		Description: "Updates the raw Check Result retention window (hours), hourly rollup retention window (days), and whether hourly rollups are enabled.",
+		Tags:        []string{"Checks"},
+		Security:    protectedSecurity(auth.ScopeWrite),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *updateCheckRetentionRequest) (*checkRetentionOutput, error) {
+		res, err := checkSvc.UpdateRetentionSettings(ctx, checks.UpdateRetentionSettingsInput{
+			RawRetentionHours:   input.Body.RawRetentionHours,
+			RollupRetentionDays: input.Body.RollupRetentionDays,
+			RollupsEnabled:      input.Body.RollupsEnabled,
+		})
+		if err != nil {
+			return nil, mapCheckError(err)
+		}
+		return &checkRetentionOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "run-check-retention",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/checks/retention/run",
+		Summary:     "Run Check Result rollup and pruning now",
+		Description: "Immediately rolls up completed hours of raw Check Results into hourly aggregates (when enabled) and prunes expired raw results and rollups.",
+		Tags:        []string{"Checks"},
+		Security:    protectedSecurity(auth.ScopeWrite),
+		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, _ *struct{}) (*runCheckRetentionOutput, error) {
+		res, err := checkSvc.RunRetentionMaintenance(ctx)
+		if err != nil {
+			return nil, mapCheckError(err)
+		}
+		return &runCheckRetentionOutput{Body: res}, nil
 	})
 }
 

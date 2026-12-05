@@ -98,6 +98,19 @@ type CheckSecretRecord struct {
 	UpdatedAt  time.Time
 }
 
+// CheckResultRollupRecord represents one hourly aggregate of Check Results (ADR 0004).
+type CheckResultRollupRecord struct {
+	CheckID           string
+	BucketStart       time.Time
+	TotalCount        int64
+	PassedCount       int64
+	FailedCount       int64
+	PassRate          float64
+	MinResponseTimeMS int64
+	AvgResponseTimeMS float64
+	MaxResponseTimeMS int64
+}
+
 // CheckRepository abstracts persistence for Check Entities, Health state, state transitions, gaps, and secrets.
 type CheckRepository interface {
 	CreateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
@@ -112,9 +125,12 @@ type CheckRepository interface {
 	ListCheckStateTransitions(ctx context.Context, checkID string, limit int) ([]CheckStateTransitionRecord, error)
 	InsertCheckGap(ctx context.Context, gap CheckGapRecord) error
 	ListCheckGaps(ctx context.Context, checkID string, limit int) ([]CheckGapRecord, error)
+	ListCheckGapsSince(ctx context.Context, checkID string, since time.Time) ([]CheckGapRecord, error)
 	ListCheckSecrets(ctx context.Context, checkID string) ([]CheckSecretRecord, error)
 	ListAllCheckSecrets(ctx context.Context) ([]CheckSecretRecord, error)
 	ReplaceCheckSecrets(ctx context.Context, checkID string, secrets []CheckSecretRecord) error
+	GetMetaValue(ctx context.Context, key string) (string, *time.Time, error)
+	UpsertMetaValue(ctx context.Context, key, value string, updatedAt time.Time) error
 }
 
 // CheckResultRepository abstracts high-volume Check Result storage behind a small,
@@ -122,6 +138,13 @@ type CheckRepository interface {
 type CheckResultRepository interface {
 	InsertCheckResult(ctx context.Context, rec CheckResultRecord) error
 	ListCheckResults(ctx context.Context, checkID string, limit, offset int) ([]CheckResultRecord, int, error)
+	ListCheckResultsBefore(ctx context.Context, before time.Time) ([]CheckResultRecord, error)
+	ListCheckResultsSince(ctx context.Context, checkID string, since time.Time) ([]CheckResultRecord, error)
+	DeleteCheckResultsBefore(ctx context.Context, before time.Time) (int64, error)
+	GetCheckResultRollup(ctx context.Context, checkID string, bucketStart time.Time) (CheckResultRollupRecord, error)
+	UpsertCheckResultRollup(ctx context.Context, rec CheckResultRollupRecord) error
+	ListCheckResultRollupsSince(ctx context.Context, checkID string, since time.Time) ([]CheckResultRollupRecord, error)
+	DeleteCheckResultRollupsBefore(ctx context.Context, before time.Time) (int64, error)
 }
 
 // SQLiteCheckRepository implements CheckRepository using plain portable SQL via sqlc.
@@ -470,6 +493,40 @@ func (r *SQLiteCheckRepository) ListCheckGaps(ctx context.Context, checkID strin
 	return out, nil
 }
 
+// ListCheckGapsSince lists persisted no-data gaps for a Check that end at or after since, ordered chronologically.
+func (r *SQLiteCheckRepository) ListCheckGapsSince(ctx context.Context, checkID string, since time.Time) ([]CheckGapRecord, error) {
+	sinceUTC := since.UTC()
+	rows, err := r.queries.ListCheckGapsByCheckIDSince(ctx, sqlc.ListCheckGapsByCheckIDSinceParams{
+		CheckID: checkID,
+		EndedAt: sinceUTC.Truncate(time.Second).Format("2006-01-02T15:04:05"),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list check gaps since: %w", err)
+	}
+	out := make([]CheckGapRecord, 0, len(rows))
+	for _, row := range rows {
+		startedAt, err := time.Parse(time.RFC3339Nano, row.StartedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse gap started_at: %w", err)
+		}
+		endedAt, err := time.Parse(time.RFC3339Nano, row.EndedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse gap ended_at: %w", err)
+		}
+		if !endedAt.After(sinceUTC) {
+			continue
+		}
+		out = append(out, CheckGapRecord{
+			ID:        row.ID,
+			CheckID:   row.CheckID,
+			StartedAt: startedAt,
+			EndedAt:   endedAt,
+			Reason:    row.Reason,
+		})
+	}
+	return out, nil
+}
+
 // ListCheckSecrets returns all encrypted HTTP credential records for a Check.
 func (r *SQLiteCheckRepository) ListCheckSecrets(ctx context.Context, checkID string) ([]CheckSecretRecord, error) {
 	rows, err := r.queries.ListCheckSecretsByCheckID(ctx, checkID)
@@ -572,11 +629,167 @@ func (r *SQLCheckResultRepository) ListCheckResults(ctx context.Context, checkID
 	if err != nil {
 		return nil, 0, fmt.Errorf("list check results: %w", err)
 	}
+	out, err := mapCheckResultRows(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return out, int(total), nil
+}
+
+// ListCheckResultsBefore returns all raw Check Results with checked_at strictly before before.
+func (r *SQLCheckResultRepository) ListCheckResultsBefore(ctx context.Context, before time.Time) ([]CheckResultRecord, error) {
+	beforeUTC := before.UTC()
+	upperBound := beforeUTC.Add(time.Second).Truncate(time.Second).Format("2006-01-02T15:04:05")
+	rows, err := r.queries.ListCheckResultsBefore(ctx, upperBound)
+	if err != nil {
+		return nil, fmt.Errorf("list check results before: %w", err)
+	}
+	mapped, err := mapCheckResultRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CheckResultRecord, 0, len(mapped))
+	for _, rec := range mapped {
+		if rec.CheckedAt.Before(beforeUTC) {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+// ListCheckResultsSince returns raw Check Results for a Check at or after since, ordered chronologically.
+func (r *SQLCheckResultRepository) ListCheckResultsSince(ctx context.Context, checkID string, since time.Time) ([]CheckResultRecord, error) {
+	sinceUTC := since.UTC()
+	lowerBound := sinceUTC.Truncate(time.Second).Format("2006-01-02T15:04:05")
+	rows, err := r.queries.ListCheckResultsByCheckIDSince(ctx, sqlc.ListCheckResultsByCheckIDSinceParams{
+		CheckID:   checkID,
+		CheckedAt: lowerBound,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list check results since: %w", err)
+	}
+	mapped, err := mapCheckResultRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CheckResultRecord, 0, len(mapped))
+	for _, rec := range mapped {
+		if !rec.CheckedAt.Before(sinceUTC) {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+// DeleteCheckResultsBefore removes raw Check Results strictly older than before.
+func (r *SQLCheckResultRepository) DeleteCheckResultsBefore(ctx context.Context, before time.Time) (int64, error) {
+	cutoff := before.UTC().Truncate(time.Second).Format("2006-01-02T15:04:05")
+	deleted, err := r.queries.DeleteCheckResultsBefore(ctx, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("delete check results before: %w", err)
+	}
+	return deleted, nil
+}
+
+// GetCheckResultRollup fetches a single hourly rollup bucket for a Check.
+func (r *SQLCheckResultRepository) GetCheckResultRollup(ctx context.Context, checkID string, bucketStart time.Time) (CheckResultRollupRecord, error) {
+	row, err := r.queries.GetCheckResultRollup(ctx, sqlc.GetCheckResultRollupParams{
+		CheckID:     checkID,
+		BucketStart: bucketStart.UTC().Truncate(time.Hour).Format(time.RFC3339),
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return CheckResultRollupRecord{}, ErrNotFound
+		}
+		return CheckResultRollupRecord{}, fmt.Errorf("get check result rollup: %w", err)
+	}
+	return mapCheckResultRollupRow(row)
+}
+
+// UpsertCheckResultRollup creates or replaces an hourly Check Result rollup bucket.
+func (r *SQLCheckResultRepository) UpsertCheckResultRollup(ctx context.Context, rec CheckResultRollupRecord) error {
+	if err := r.queries.UpsertCheckResultRollup(ctx, sqlc.UpsertCheckResultRollupParams{
+		CheckID:           rec.CheckID,
+		BucketStart:       rec.BucketStart.UTC().Truncate(time.Hour).Format(time.RFC3339),
+		TotalCount:        rec.TotalCount,
+		PassedCount:       rec.PassedCount,
+		FailedCount:       rec.FailedCount,
+		PassRate:          rec.PassRate,
+		MinResponseTimeMs: rec.MinResponseTimeMS,
+		AvgResponseTimeMs: rec.AvgResponseTimeMS,
+		MaxResponseTimeMs: rec.MaxResponseTimeMS,
+	}); err != nil {
+		return fmt.Errorf("upsert check result rollup: %w", err)
+	}
+	return nil
+}
+
+// ListCheckResultRollupsSince returns hourly rollups for a Check at or after since, ordered chronologically.
+func (r *SQLCheckResultRepository) ListCheckResultRollupsSince(ctx context.Context, checkID string, since time.Time) ([]CheckResultRollupRecord, error) {
+	rows, err := r.queries.ListCheckResultRollupsByCheckIDSince(ctx, sqlc.ListCheckResultRollupsByCheckIDSinceParams{
+		CheckID:     checkID,
+		BucketStart: since.UTC().Truncate(time.Hour).Format(time.RFC3339),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list check result rollups since: %w", err)
+	}
+	out := make([]CheckResultRollupRecord, 0, len(rows))
+	for _, row := range rows {
+		rec, err := mapCheckResultRollupRow(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
+// DeleteCheckResultRollupsBefore removes hourly rollups strictly older than before.
+func (r *SQLCheckResultRepository) DeleteCheckResultRollupsBefore(ctx context.Context, before time.Time) (int64, error) {
+	cutoff := before.UTC().Truncate(time.Hour).Format(time.RFC3339)
+	deleted, err := r.queries.DeleteCheckResultRollupsBefore(ctx, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("delete check result rollups before: %w", err)
+	}
+	return deleted, nil
+}
+
+// GetMetaValue reads a key-value entry from system_meta.
+func (r *SQLiteCheckRepository) GetMetaValue(ctx context.Context, key string) (string, *time.Time, error) {
+	row, err := r.queries.GetSystemMeta(ctx, key)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil, ErrNotFound
+		}
+		return "", nil, fmt.Errorf("get system meta %q: %w", key, err)
+	}
+	var updatedAt *time.Time
+	if row.UpdatedAt != "" {
+		if ts, parseErr := time.Parse(time.RFC3339Nano, row.UpdatedAt); parseErr == nil {
+			updatedAt = &ts
+		}
+	}
+	return row.Value, updatedAt, nil
+}
+
+// UpsertMetaValue writes a key-value entry to system_meta.
+func (r *SQLiteCheckRepository) UpsertMetaValue(ctx context.Context, key, value string, updatedAt time.Time) error {
+	if err := r.queries.UpsertSystemMeta(ctx, sqlc.UpsertSystemMetaParams{
+		Key:       key,
+		Value:     value,
+		UpdatedAt: updatedAt.UTC().Format(time.RFC3339Nano),
+	}); err != nil {
+		return fmt.Errorf("upsert system meta %q: %w", key, err)
+	}
+	return nil
+}
+
+func mapCheckResultRows(rows []sqlc.CheckResult) ([]CheckResultRecord, error) {
 	out := make([]CheckResultRecord, 0, len(rows))
 	for _, row := range rows {
 		checkedAt, err := time.Parse(time.RFC3339Nano, row.CheckedAt)
 		if err != nil {
-			return nil, 0, fmt.Errorf("parse check result checked_at: %w", err)
+			return nil, fmt.Errorf("parse check result checked_at: %w", err)
 		}
 		var statusCode *int
 		if row.StatusCode.Valid {
@@ -594,7 +807,25 @@ func (r *SQLCheckResultRepository) ListCheckResults(ctx context.Context, checkID
 			ConditionResultsJSON: row.ConditionResultsJson,
 		})
 	}
-	return out, int(total), nil
+	return out, nil
+}
+
+func mapCheckResultRollupRow(row sqlc.CheckResultRollup) (CheckResultRollupRecord, error) {
+	bucketStart, err := time.Parse(time.RFC3339, row.BucketStart)
+	if err != nil {
+		return CheckResultRollupRecord{}, fmt.Errorf("parse rollup bucket_start: %w", err)
+	}
+	return CheckResultRollupRecord{
+		CheckID:           row.CheckID,
+		BucketStart:       bucketStart,
+		TotalCount:        row.TotalCount,
+		PassedCount:       row.PassedCount,
+		FailedCount:       row.FailedCount,
+		PassRate:          row.PassRate,
+		MinResponseTimeMS: row.MinResponseTimeMs,
+		AvgResponseTimeMS: row.AvgResponseTimeMs,
+		MaxResponseTimeMS: row.MaxResponseTimeMs,
+	}, nil
 }
 
 func parseNullableTime(ns sql.NullString, label string) (*time.Time, error) {

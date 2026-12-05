@@ -32,3 +32,22 @@ func (q *Queries) Ping(ctx context.Context) (int64, error) {
 	err := row.Scan(&column_1)
 	return column_1, err
 }
+
+const upsertSystemMeta = `-- name: UpsertSystemMeta :exec
+INSERT INTO system_meta (key, value, updated_at)
+VALUES (?, ?, ?)
+ON CONFLICT(key) DO UPDATE SET
+    value = excluded.value,
+    updated_at = excluded.updated_at
+`
+
+type UpsertSystemMetaParams struct {
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (q *Queries) UpsertSystemMeta(ctx context.Context, arg UpsertSystemMetaParams) error {
+	_, err := q.db.ExecContext(ctx, upsertSystemMeta, arg.Key, arg.Value, arg.UpdatedAt)
+	return err
+}

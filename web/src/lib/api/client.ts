@@ -1503,6 +1503,14 @@ export type CheckDrift = components["schemas"]["CheckDrift"];
 export type CheckSuggestion = components["schemas"]["CheckSuggestion"];
 export type CheckSuggestionListResponse = components["schemas"]["CheckSuggestionListResult"];
 export type EntityHealthResponse = components["schemas"]["EntityHealthSummary"];
+export type CheckUptimeSummary = components["schemas"]["CheckUptimeSummary"];
+export type CheckSparklinePoint = components["schemas"]["CheckSparklinePoint"];
+export type CheckUptimeWindow = components["schemas"]["CheckUptimeWindow"];
+export type CheckLatencyPoint = components["schemas"]["CheckLatencyPoint"];
+export type CheckMetrics = components["schemas"]["CheckMetrics"];
+export type CheckRetentionSettings = components["schemas"]["RetentionSettings"];
+export type UpdateCheckRetentionPayload = components["schemas"]["UpdateCheckRetentionBody"];
+export type CheckRetentionRunResult = components["schemas"]["RetentionRunResult"];
 
 export interface ListChecksParams {
   search?: string;
@@ -1695,4 +1703,50 @@ export async function getEntityHealth(
       conditions: s.conditions ?? [],
     })),
   };
+}
+
+export type CheckMetricsWindow = "24h" | "7d" | "30d";
+
+export async function getCheckMetrics(
+  id: string,
+  window: CheckMetricsWindow = "24h",
+): Promise<CheckMetrics> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}/metrics", {
+    params: { path: { id }, query: { window } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check metrics"));
+  }
+  return {
+    ...data,
+    latency_points: data.latency_points ?? [],
+  };
+}
+
+export async function getCheckRetentionSettings(): Promise<CheckRetentionSettings> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/retention");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load retention settings"));
+  }
+  return data;
+}
+
+export async function updateCheckRetentionSettings(
+  payload: UpdateCheckRetentionPayload,
+): Promise<CheckRetentionSettings> {
+  const { data, error } = await apiClient.PATCH("/api/v1/checks/retention", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update retention settings"));
+  }
+  return data;
+}
+
+export async function runCheckRetentionMaintenance(): Promise<CheckRetentionRunResult> {
+  const { data, error } = await apiClient.POST("/api/v1/checks/retention/run");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to run retention maintenance"));
+  }
+  return data;
 }

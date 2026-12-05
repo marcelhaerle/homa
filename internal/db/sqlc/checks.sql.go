@@ -160,6 +160,32 @@ func (q *Queries) DeleteCheck(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteCheckResultRollupsBefore = `-- name: DeleteCheckResultRollupsBefore :execrows
+DELETE FROM check_result_rollups
+WHERE bucket_start < ?
+`
+
+func (q *Queries) DeleteCheckResultRollupsBefore(ctx context.Context, bucketStart string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCheckResultRollupsBefore, bucketStart)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteCheckResultsBefore = `-- name: DeleteCheckResultsBefore :execrows
+DELETE FROM check_results
+WHERE checked_at < ?
+`
+
+func (q *Queries) DeleteCheckResultsBefore(ctx context.Context, checkedAt string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCheckResultsBefore, checkedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteCheckSecretsByCheckID = `-- name: DeleteCheckSecretsByCheckID :exec
 DELETE FROM check_secrets
 WHERE check_id = ?
@@ -211,6 +237,34 @@ func (q *Queries) GetCheckByID(ctx context.Context, id string) (Check, error) {
 		&i.EntityType,
 		&i.EntityID,
 		&i.Orphaned,
+	)
+	return i, err
+}
+
+const getCheckResultRollup = `-- name: GetCheckResultRollup :one
+SELECT check_id, bucket_start, total_count, passed_count, failed_count, pass_rate, min_response_time_ms, avg_response_time_ms, max_response_time_ms
+FROM check_result_rollups
+WHERE check_id = ? AND bucket_start = ?
+`
+
+type GetCheckResultRollupParams struct {
+	CheckID     string `json:"check_id"`
+	BucketStart string `json:"bucket_start"`
+}
+
+func (q *Queries) GetCheckResultRollup(ctx context.Context, arg GetCheckResultRollupParams) (CheckResultRollup, error) {
+	row := q.db.QueryRowContext(ctx, getCheckResultRollup, arg.CheckID, arg.BucketStart)
+	var i CheckResultRollup
+	err := row.Scan(
+		&i.CheckID,
+		&i.BucketStart,
+		&i.TotalCount,
+		&i.PassedCount,
+		&i.FailedCount,
+		&i.PassRate,
+		&i.MinResponseTimeMs,
+		&i.AvgResponseTimeMs,
+		&i.MaxResponseTimeMs,
 	)
 	return i, err
 }
@@ -451,6 +505,131 @@ func (q *Queries) ListCheckGapsByCheckID(ctx context.Context, arg ListCheckGapsB
 	return items, nil
 }
 
+const listCheckGapsByCheckIDSince = `-- name: ListCheckGapsByCheckIDSince :many
+SELECT id, check_id, started_at, ended_at, reason
+FROM check_gaps
+WHERE check_id = ? AND ended_at >= ?
+ORDER BY started_at ASC, id ASC
+`
+
+type ListCheckGapsByCheckIDSinceParams struct {
+	CheckID string `json:"check_id"`
+	EndedAt string `json:"ended_at"`
+}
+
+func (q *Queries) ListCheckGapsByCheckIDSince(ctx context.Context, arg ListCheckGapsByCheckIDSinceParams) ([]CheckGap, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckGapsByCheckIDSince, arg.CheckID, arg.EndedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckGap{}
+	for rows.Next() {
+		var i CheckGap
+		if err := rows.Scan(
+			&i.ID,
+			&i.CheckID,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCheckResultRollupsByCheckIDSince = `-- name: ListCheckResultRollupsByCheckIDSince :many
+SELECT check_id, bucket_start, total_count, passed_count, failed_count, pass_rate, min_response_time_ms, avg_response_time_ms, max_response_time_ms
+FROM check_result_rollups
+WHERE check_id = ? AND bucket_start >= ?
+ORDER BY bucket_start ASC
+`
+
+type ListCheckResultRollupsByCheckIDSinceParams struct {
+	CheckID     string `json:"check_id"`
+	BucketStart string `json:"bucket_start"`
+}
+
+func (q *Queries) ListCheckResultRollupsByCheckIDSince(ctx context.Context, arg ListCheckResultRollupsByCheckIDSinceParams) ([]CheckResultRollup, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckResultRollupsByCheckIDSince, arg.CheckID, arg.BucketStart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckResultRollup{}
+	for rows.Next() {
+		var i CheckResultRollup
+		if err := rows.Scan(
+			&i.CheckID,
+			&i.BucketStart,
+			&i.TotalCount,
+			&i.PassedCount,
+			&i.FailedCount,
+			&i.PassRate,
+			&i.MinResponseTimeMs,
+			&i.AvgResponseTimeMs,
+			&i.MaxResponseTimeMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCheckResultsBefore = `-- name: ListCheckResultsBefore :many
+SELECT id, check_id, checked_at, passed, response_time_ms, status_code, error_message, condition_results_json
+FROM check_results
+WHERE checked_at < ?
+ORDER BY check_id ASC, checked_at ASC, id ASC
+`
+
+func (q *Queries) ListCheckResultsBefore(ctx context.Context, checkedAt string) ([]CheckResult, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckResultsBefore, checkedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckResult{}
+	for rows.Next() {
+		var i CheckResult
+		if err := rows.Scan(
+			&i.ID,
+			&i.CheckID,
+			&i.CheckedAt,
+			&i.Passed,
+			&i.ResponseTimeMs,
+			&i.StatusCode,
+			&i.ErrorMessage,
+			&i.ConditionResultsJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCheckResultsByCheckID = `-- name: ListCheckResultsByCheckID :many
 SELECT id, check_id, checked_at, passed, response_time_ms, status_code, error_message, condition_results_json
 FROM check_results
@@ -467,6 +646,50 @@ type ListCheckResultsByCheckIDParams struct {
 
 func (q *Queries) ListCheckResultsByCheckID(ctx context.Context, arg ListCheckResultsByCheckIDParams) ([]CheckResult, error) {
 	rows, err := q.db.QueryContext(ctx, listCheckResultsByCheckID, arg.CheckID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckResult{}
+	for rows.Next() {
+		var i CheckResult
+		if err := rows.Scan(
+			&i.ID,
+			&i.CheckID,
+			&i.CheckedAt,
+			&i.Passed,
+			&i.ResponseTimeMs,
+			&i.StatusCode,
+			&i.ErrorMessage,
+			&i.ConditionResultsJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCheckResultsByCheckIDSince = `-- name: ListCheckResultsByCheckIDSince :many
+SELECT id, check_id, checked_at, passed, response_time_ms, status_code, error_message, condition_results_json
+FROM check_results
+WHERE check_id = ? AND checked_at >= ?
+ORDER BY checked_at ASC, id ASC
+`
+
+type ListCheckResultsByCheckIDSinceParams struct {
+	CheckID   string `json:"check_id"`
+	CheckedAt string `json:"checked_at"`
+}
+
+func (q *Queries) ListCheckResultsByCheckIDSince(ctx context.Context, arg ListCheckResultsByCheckIDSinceParams) ([]CheckResult, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckResultsByCheckIDSince, arg.CheckID, arg.CheckedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -878,6 +1101,55 @@ func (q *Queries) UpdateCheckState(ctx context.Context, arg UpdateCheckStatePara
 		arg.LastPassed,
 		arg.LastError,
 		arg.ID,
+	)
+	return err
+}
+
+const upsertCheckResultRollup = `-- name: UpsertCheckResultRollup :exec
+INSERT INTO check_result_rollups (
+    check_id,
+    bucket_start,
+    total_count,
+    passed_count,
+    failed_count,
+    pass_rate,
+    min_response_time_ms,
+    avg_response_time_ms,
+    max_response_time_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(check_id, bucket_start) DO UPDATE SET
+    total_count = excluded.total_count,
+    passed_count = excluded.passed_count,
+    failed_count = excluded.failed_count,
+    pass_rate = excluded.pass_rate,
+    min_response_time_ms = excluded.min_response_time_ms,
+    avg_response_time_ms = excluded.avg_response_time_ms,
+    max_response_time_ms = excluded.max_response_time_ms
+`
+
+type UpsertCheckResultRollupParams struct {
+	CheckID           string  `json:"check_id"`
+	BucketStart       string  `json:"bucket_start"`
+	TotalCount        int64   `json:"total_count"`
+	PassedCount       int64   `json:"passed_count"`
+	FailedCount       int64   `json:"failed_count"`
+	PassRate          float64 `json:"pass_rate"`
+	MinResponseTimeMs int64   `json:"min_response_time_ms"`
+	AvgResponseTimeMs float64 `json:"avg_response_time_ms"`
+	MaxResponseTimeMs int64   `json:"max_response_time_ms"`
+}
+
+func (q *Queries) UpsertCheckResultRollup(ctx context.Context, arg UpsertCheckResultRollupParams) error {
+	_, err := q.db.ExecContext(ctx, upsertCheckResultRollup,
+		arg.CheckID,
+		arg.BucketStart,
+		arg.TotalCount,
+		arg.PassedCount,
+		arg.FailedCount,
+		arg.PassRate,
+		arg.MinResponseTimeMs,
+		arg.AvgResponseTimeMs,
+		arg.MaxResponseTimeMs,
 	)
 	return err
 }

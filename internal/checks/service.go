@@ -21,36 +21,39 @@ import (
 )
 
 const (
-	defaultListPageSize = 25
-	maxListPageSize     = 100
-	maxStartupJitter    = 15 * time.Second
+	defaultListPageSize        = 25
+	maxListPageSize            = 100
+	maxStartupJitter           = 15 * time.Second
+	defaultMaintenanceInterval = 15 * time.Minute
 )
 
 // Options configures optional dependencies for the Check service and runner.
 type Options struct {
-	Clock      func() time.Time
-	HTTPClient *http.Client
-	NetProber  NetProber
-	Jitter     func(max time.Duration) time.Duration
-	Vault      *secrets.Vault
-	EventHook  func(webhooks.Event)
-	Inventory  InventoryReader
-	Automation AutomationReader
+	Clock               func() time.Time
+	HTTPClient          *http.Client
+	NetProber           NetProber
+	Jitter              func(max time.Duration) time.Duration
+	Vault               *secrets.Vault
+	EventHook           func(webhooks.Event)
+	Inventory           InventoryReader
+	Automation          AutomationReader
+	MaintenanceInterval time.Duration
 }
 
 // Service manages Check Entities, runs recurring probes, persists Check Results,
 // and maintains each Check's derived Health state machine.
 type Service struct {
-	repo       db.CheckRepository
-	results    db.CheckResultRepository
-	vault      *secrets.Vault
-	inv        InventoryReader
-	auto       AutomationReader
-	clock      func() time.Time
-	httpClient *http.Client
-	prober     NetProber
-	jitter     func(max time.Duration) time.Duration
-	eventHook  func(webhooks.Event)
+	repo                db.CheckRepository
+	results             db.CheckResultRepository
+	vault               *secrets.Vault
+	inv                 InventoryReader
+	auto                AutomationReader
+	clock               func() time.Time
+	httpClient          *http.Client
+	prober              NetProber
+	jitter              func(max time.Duration) time.Duration
+	eventHook           func(webhooks.Event)
+	maintenanceInterval time.Duration
 
 	mu         sync.Mutex
 	running    bool
@@ -84,19 +87,24 @@ func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts 
 			return time.Duration(rand.Int64N(int64(max)))
 		}
 	}
+	maintInterval := opts.MaintenanceInterval
+	if maintInterval <= 0 {
+		maintInterval = defaultMaintenanceInterval
+	}
 	return &Service{
-		repo:       repo,
-		results:    results,
-		vault:      opts.Vault,
-		inv:        opts.Inventory,
-		auto:       opts.Automation,
-		clock:      clock,
-		httpClient: client,
-		prober:     prober,
-		jitter:     jitter,
-		eventHook:  opts.EventHook,
-		loops:      make(map[string]context.CancelFunc),
-		checkLocks: make(map[string]*sync.Mutex),
+		repo:                repo,
+		results:             results,
+		vault:               opts.Vault,
+		inv:                 opts.Inventory,
+		auto:                opts.Automation,
+		clock:               clock,
+		httpClient:          client,
+		prober:              prober,
+		jitter:              jitter,
+		eventHook:           opts.EventHook,
+		maintenanceInterval: maintInterval,
+		loops:               make(map[string]context.CancelFunc),
+		checkLocks:          make(map[string]*sync.Mutex),
 	}
 }
 
@@ -160,7 +168,32 @@ func (s *Service) Start(ctx context.Context) error {
 			s.startLoop(chk)
 		}
 	}
+
+	s.startMaintenanceLoop(runCtx)
 	return nil
+}
+
+func (s *Service) startMaintenanceLoop(ctx context.Context) {
+	if s.results == nil || s.maintenanceInterval <= 0 {
+		return
+	}
+	interval := s.maintenanceInterval
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := s.RunRetentionMaintenance(ctx); err != nil && !errors.Is(err, context.Canceled) {
+					slog.Warn("check result retention maintenance failed", "error", err)
+				}
+			}
+		}
+	}()
 }
 
 // Stop halts all per-Check runner loops and waits for in-flight runs to finish.
@@ -467,6 +500,7 @@ func (s *Service) GetCheck(ctx context.Context, id string) (Check, error) {
 	if snap, snapErr := s.loadInventorySnapshot(ctx); snapErr == nil {
 		enrichCheck(&chk, snap)
 	}
+	s.attachCheckMetricsSummary(ctx, &chk, rec, now)
 	return chk, nil
 }
 
@@ -499,11 +533,13 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 	filterEntityID := strings.TrimSpace(input.EntityID)
 
 	filtered := make([]Check, 0, len(records))
+	recByID := make(map[string]db.CheckRecord, len(records))
 	for _, rec := range records {
 		rec, err = s.reconcileExpiredSnooze(ctx, rec, now)
 		if err != nil {
 			return CheckListResult{}, err
 		}
+		recByID[rec.ID] = rec
 		chk, err := mapCheckRecordAt(rec, now)
 		if err != nil {
 			return CheckListResult{}, err
@@ -562,8 +598,14 @@ func (s *Service) ListChecks(ctx context.Context, input ListChecksInput) (CheckL
 	if end > total {
 		end = total
 	}
+	pageItems := filtered[start:end]
+	for i := range pageItems {
+		if rec, ok := recByID[pageItems[i].ID]; ok {
+			s.attachCheckMetricsSummary(ctx, &pageItems[i], rec, now)
+		}
+	}
 	return CheckListResult{
-		Items:           filtered[start:end],
+		Items:           pageItems,
 		Total:           total,
 		Page:            page,
 		PageSize:        pageSize,

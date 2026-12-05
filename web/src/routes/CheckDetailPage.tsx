@@ -1,4 +1,5 @@
 import { CheckFormDrawer } from "@/components/checks/CheckFormDrawer";
+import { LatencySparkline } from "@/components/checks/LatencySparkline";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/ui/markdown";
 import { Select } from "@/components/ui/select";
@@ -6,9 +7,11 @@ import { StatusIndicator } from "@/components/ui/status-indicator";
 import { EntityDeleteModal } from "@/components/wiki/EntityDeleteModal";
 import { EntityWikiSection } from "@/components/wiki/EntityWikiSection";
 import {
+  type CheckMetricsWindow,
   deleteCheck,
   getCheck,
   getCheckHistory,
+  getCheckMetrics,
   listCheckResults,
   runCheckNow,
   updateCheck,
@@ -18,9 +21,12 @@ import {
   computeSnoozeUntilISO,
   formatCheckType,
   formatConditionSummary,
+  formatGapDuration,
   formatIntervalSeconds,
+  formatUptimePercent,
   isCheckPaused,
   resolveCheckHealth,
+  uptimeToneClass,
 } from "@/lib/checks";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,10 +54,17 @@ export function CheckDetailPage() {
   const [notesDraft, setNotesDraft] = useState("");
   const [notesTab, setNotesTab] = useState<"write" | "preview">("write");
   const [snoozeMinutes, setSnoozeMinutes] = useState<number>(60);
+  const [metricsWindow, setMetricsWindow] = useState<CheckMetricsWindow>("24h");
 
   const checkQuery = useQuery({
     queryKey: ["checks", "detail", checkId],
     queryFn: () => getCheck(checkId),
+    retry: false,
+  });
+
+  const metricsQuery = useQuery({
+    queryKey: ["checks", "metrics", checkId, metricsWindow],
+    queryFn: () => getCheckMetrics(checkId, metricsWindow),
     retry: false,
   });
 
@@ -381,6 +394,126 @@ export function CheckDetailPage() {
             >
               Clear snooze
             </Button>
+          )}
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h2 className="text-[14px] font-semibold text-ink">Uptime &amp; Response Time</h2>
+            <p className="text-[12px] text-ink-muted">
+              Gap periods (Homa downtime and paused periods) are excluded from uptime percentages.
+              Windows beyond raw retention are computed from hourly rollups.
+            </p>
+          </div>
+          <fieldset aria-label="Latency window" className="inline-flex bg-surface">
+            {(["24h", "7d", "30d"] as const).map((win) => (
+              <button
+                key={win}
+                type="button"
+                aria-pressed={metricsWindow === win}
+                onClick={() => setMetricsWindow(win)}
+                className={`cursor-pointer px-3 py-1 font-mono text-[12px] transition-colors ${
+                  metricsWindow === win
+                    ? "bg-accent text-white"
+                    : "text-ink-muted hover:bg-elevated hover:text-ink"
+                }`}
+              >
+                {win}
+              </button>
+            ))}
+          </fieldset>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {(
+            [
+              { label: "24h Uptime", data: metricsQuery.data?.uptime_24h },
+              { label: "7d Uptime", data: metricsQuery.data?.uptime_7d },
+              { label: "30d Uptime", data: metricsQuery.data?.uptime_30d },
+            ] as const
+          ).map(({ label, data }) => (
+            <div key={label} className="space-y-1 bg-surface px-5 py-4">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-ink-faint">
+                {label}
+              </p>
+              <p
+                className={`font-mono text-2xl font-semibold tabular-nums ${uptimeToneClass(
+                  data?.uptime_percent,
+                )}`}
+              >
+                {formatUptimePercent(data?.uptime_percent)}
+              </p>
+              <p className="font-mono text-[11px] tabular-nums text-ink-faint">
+                {data && data.total_count > 0
+                  ? `${data.passed_count} / ${data.total_count} runs passed`
+                  : "No runs in window"}
+                {data && data.gap_seconds > 0
+                  ? ` · excl. ${formatGapDuration(data.gap_seconds)} gap`
+                  : ""}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-3 bg-surface px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] font-medium text-ink">Response Time ({metricsWindow})</p>
+            <div className="flex flex-wrap items-center gap-4 font-mono text-[12px] tabular-nums text-ink-muted">
+              <span>
+                Min:{" "}
+                <strong className="font-medium text-ink">
+                  {metricsQuery.data?.min_response_time_ms !== undefined
+                    ? `${metricsQuery.data.min_response_time_ms}ms`
+                    : "—"}
+                </strong>
+              </span>
+              <span>
+                Avg:{" "}
+                <strong className="font-medium text-ink">
+                  {metricsQuery.data?.avg_response_time_ms !== undefined
+                    ? `${metricsQuery.data.avg_response_time_ms}ms`
+                    : "—"}
+                </strong>
+              </span>
+              <span>
+                Max:{" "}
+                <strong className="font-medium text-ink">
+                  {metricsQuery.data?.max_response_time_ms !== undefined
+                    ? `${metricsQuery.data.max_response_time_ms}ms`
+                    : "—"}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          {metricsQuery.isLoading ? (
+            <div className="h-24 w-full animate-pulse bg-elevated" />
+          ) : (metricsQuery.data?.latency_points ?? []).length === 0 ? (
+            <p className="py-6 text-center text-[12px] text-ink-faint">
+              No latency samples recorded in the {metricsWindow} window yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <LatencySparkline
+                points={(metricsQuery.data?.latency_points ?? []).map((pt) => ({
+                  timestamp: pt.timestamp,
+                  valueMs: pt.avg_response_time_ms,
+                  passed: pt.pass_rate >= 0.5,
+                }))}
+                width={640}
+                height={96}
+                showArea
+                className="h-24 w-full"
+                ariaLabel={`${check.name} ${metricsWindow} response time chart`}
+              />
+              {metricsQuery.data?.latency_points?.some((pt) => pt.source === "rollup") && (
+                <p className="text-[11px] text-ink-faint">
+                  Includes hourly rolled-up aggregates for periods beyond the raw retention window.
+                </p>
+              )}
+            </div>
           )}
         </div>
       </section>

@@ -1,4 +1,5 @@
 import { CheckFormDrawer } from "@/components/checks/CheckFormDrawer";
+import { LatencySparkline } from "@/components/checks/LatencySparkline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -17,8 +18,10 @@ import {
   formatCheckType,
   formatConditionSummary,
   formatIntervalSeconds,
+  formatUptimePercent,
   isCheckPaused,
   resolveCheckHealth,
+  uptimeToneClass,
 } from "@/lib/checks";
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -341,6 +344,8 @@ export function ChecksPage() {
                     <th className="px-3 py-2.5">Type</th>
                     <th className="px-3 py-2.5">Target</th>
                     <th className="px-3 py-2.5">Interval</th>
+                    <th className="px-3 py-2.5">Uptime (24h / 7d / 30d)</th>
+                    <th className="px-3 py-2.5">Latency</th>
                     <th className="px-3 py-2.5">Last Result</th>
                     <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
@@ -403,6 +408,46 @@ export function ChecksPage() {
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[12px] tabular-nums text-ink-muted">
                           {formatIntervalSeconds(check.interval_seconds)}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[12px] tabular-nums">
+                          {check.uptime ? (
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                title="24h uptime"
+                                className={uptimeToneClass(check.uptime.uptime_24h)}
+                              >
+                                {formatUptimePercent(check.uptime.uptime_24h)}
+                              </span>
+                              <span className="text-ink-faint">/</span>
+                              <span
+                                title="7d uptime"
+                                className={uptimeToneClass(check.uptime.uptime_7d)}
+                              >
+                                {formatUptimePercent(check.uptime.uptime_7d)}
+                              </span>
+                              <span className="text-ink-faint">/</span>
+                              <span
+                                title="30d uptime"
+                                className={uptimeToneClass(check.uptime.uptime_30d)}
+                              >
+                                {formatUptimePercent(check.uptime.uptime_30d)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-ink-faint">—</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          <LatencySparkline
+                            points={(check.sparkline ?? []).map((pt) => ({
+                              timestamp: pt.timestamp,
+                              valueMs: pt.response_time_ms,
+                              passed: pt.passed,
+                            }))}
+                            width={96}
+                            height={22}
+                            ariaLabel={`${check.name} response time sparkline`}
+                          />
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-[12px] tabular-nums text-ink-muted">
                           {check.last_run_at ? (

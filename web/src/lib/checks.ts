@@ -240,3 +240,45 @@ export function conditionValuePlaceholder(field: string): string {
       return "ok";
   }
 }
+
+export function formatUptimePercent(value?: number): string {
+  if (value === undefined || value === null || Number.isNaN(value)) {
+    return "—";
+  }
+  if (value === 100 || value === 0) {
+    return `${value.toFixed(0)}%`;
+  }
+  return `${value.toFixed(2).replace(/\.?0+$/, "")}%`;
+}
+
+export function uptimeToneClass(value?: number): string {
+  if (value === undefined || value === null || Number.isNaN(value)) {
+    return "text-ink-faint";
+  }
+  if (value >= 99) {
+    return "text-status-ok";
+  }
+  if (value >= 95) {
+    return "text-status-warn";
+  }
+  return "text-status-err";
+}
+
+export function formatGapDuration(seconds: number): string {
+  if (seconds <= 0) {
+    return "0s";
+  }
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  if (mins > 0) {
+    return `${mins}m`;
+  }
+  return `${seconds}s`;
+}
