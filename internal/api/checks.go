@@ -33,6 +33,7 @@ type createCheckBody struct {
 	Type                    string                `json:"type" required:"true" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
 	Target                  string                `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
 	HTTPMethod              string                `json:"http_method,omitempty" doc:"HTTP request method (for http Checks; defaults to GET)"`
+	VerifyTLS               *bool                 `json:"verify_tls,omitempty" doc:"Whether to verify TLS certificates for https:// targets (for http Checks; defaults to true)"`
 	HTTPAuth                *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials (Authorization header, Basic Auth, custom headers)"`
 	DNSRecordType           string                `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks; defaults to A)"`
 	DNSResolver             string                `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
@@ -58,6 +59,7 @@ type updateCheckBody struct {
 	Type                    *string               `json:"type,omitempty" doc:"Updated Check probe type (http, tcp, dns, icmp, or tls)"`
 	Target                  *string               `json:"target,omitempty" minLength:"1" maxLength:"2048" doc:"Updated probe target"`
 	HTTPMethod              *string               `json:"http_method,omitempty" doc:"Updated HTTP request method"`
+	VerifyTLS               *bool                 `json:"verify_tls,omitempty" doc:"Updated TLS certificate verification flag for https:// targets (for http Checks)"`
 	HTTPAuth                *checks.HTTPAuthInput `json:"http_auth,omitempty" doc:"Optional write-only encrypted HTTP credentials update (omitted or blank fields keep stored values)"`
 	DNSRecordType           *string               `json:"dns_record_type,omitempty" doc:"Updated DNS record type (for dns Checks)"`
 	DNSResolver             *string               `json:"dns_resolver,omitempty" doc:"Updated DNS resolver address (for dns Checks; empty string uses system resolver)"`
@@ -216,6 +218,7 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			Type:          input.Body.Type,
 			Target:        input.Body.Target,
 			HTTPMethod:    input.Body.HTTPMethod,
+			VerifyTLS:     input.Body.VerifyTLS,
 			HTTPAuth:      input.Body.HTTPAuth,
 			DNSRecordType: input.Body.DNSRecordType,
 			DNSResolver:   input.Body.DNSResolver,
@@ -293,6 +296,7 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 			Type:                    input.Body.Type,
 			Target:                  input.Body.Target,
 			HTTPMethod:              input.Body.HTTPMethod,
+			VerifyTLS:               input.Body.VerifyTLS,
 			HTTPAuth:                input.Body.HTTPAuth,
 			DNSRecordType:           input.Body.DNSRecordType,
 			DNSResolver:             input.Body.DNSResolver,

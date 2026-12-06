@@ -6,7 +6,6 @@ import {
   type Check,
   type CheckSuggestion,
   bulkPauseEntityChecks,
-  createCheck,
   getEntityHealth,
   updateCheck,
 } from "@/lib/api/client";
@@ -38,7 +37,7 @@ export function EntityChecksPauseSection({
   const queryClient = useQueryClient();
   const [snoozeMinutes, setSnoozeMinutes] = useState<number>(60);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [creatingKey, setCreatingKey] = useState<string | null>(null);
+  const [initialSuggestion, setInitialSuggestion] = useState<CheckSuggestion | null>(null);
   const [updatingDriftId, setUpdatingDriftId] = useState<string | null>(null);
 
   const healthQuery = useQuery({
@@ -50,29 +49,6 @@ export function EntityChecksPauseSection({
   const bulkMutation = useMutation({
     mutationFn: (payload: { action: "pause" | "snooze" | "resume"; snooze_until?: string }) =>
       bulkPauseEntityChecks(entityType, entityId, payload),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["checks"] });
-    },
-  });
-
-  const createSuggestionMutation = useMutation({
-    mutationFn: (sug: CheckSuggestion) =>
-      createCheck({
-        name: sug.name,
-        type: sug.type,
-        target: sug.target,
-        http_method: sug.http_method || undefined,
-        dns_record_type: sug.dns_record_type || undefined,
-        conditions: sug.conditions,
-        entity_type: sug.entity_type,
-        entity_id: sug.entity_id,
-      }),
-    onMutate: (sug) => {
-      setCreatingKey(`${sug.type}:${sug.target}`);
-    },
-    onSettled: () => {
-      setCreatingKey(null);
-    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["checks"] });
     },
@@ -176,7 +152,14 @@ export function EntityChecksPauseSection({
             </>
           )}
 
-          <Button variant="secondary" size="sm" onClick={() => setDrawerOpen(true)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setInitialSuggestion(null);
+              setDrawerOpen(true);
+            }}
+          >
             <Plus size={13} strokeWidth={1.5} />
             New Check
           </Button>
@@ -287,51 +270,53 @@ export function EntityChecksPauseSection({
             </span>
           </div>
           <div className="divide-y divide-hairline/60">
-            {suggestions.map((sug) => {
-              const key = `${sug.type}:${sug.target}`;
-              const isCreating = creatingKey === key;
-              return (
-                <div
-                  key={`${sug.entity_id}-${sug.type}-${sug.target}`}
-                  className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-1 last:pb-0"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                      <span className="font-medium text-ink">{sug.name}</span>
-                      <span className="font-mono text-[11px] text-ink-muted">
-                        {formatCheckType(sug.type)}
-                      </span>
-                      <span className="font-mono text-[12px] text-ink-muted">{sug.target}</span>
-                    </div>
-                    <p className="text-[12px] text-ink-subtle">
-                      {sug.reason}
-                      {sug.conditions && sug.conditions.length > 0
-                        ? ` · ${sug.conditions.map(formatConditionSummary).join(" AND ")}`
-                        : ""}
-                    </p>
+            {suggestions.map((sug) => (
+              <div
+                key={`${sug.entity_id}-${sug.type}-${sug.target}`}
+                className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-1 last:pb-0"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                    <span className="font-medium text-ink">{sug.name}</span>
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      {formatCheckType(sug.type)}
+                    </span>
+                    <span className="font-mono text-[12px] text-ink-muted">{sug.target}</span>
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={isCreating}
-                    onClick={() => createSuggestionMutation.mutate(sug)}
-                  >
-                    <Plus size={13} strokeWidth={1.5} />
-                    {isCreating ? "Creating..." : "Create Check"}
-                  </Button>
+                  <p className="text-[12px] text-ink-subtle">
+                    {sug.reason}
+                    {sug.conditions && sug.conditions.length > 0
+                      ? ` · ${sug.conditions.map(formatConditionSummary).join(" AND ")}`
+                      : ""}
+                  </p>
                 </div>
-              );
-            })}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setInitialSuggestion(sug);
+                    setDrawerOpen(true);
+                  }}
+                >
+                  <Plus size={13} strokeWidth={1.5} />
+                  Create Check
+                </Button>
+              </div>
+            ))}
           </div>
         </div>
       )}
 
       <CheckFormDrawer
         open={drawerOpen}
+        initialSuggestion={initialSuggestion}
         defaultEntityType={entityType}
         defaultEntityId={entityId}
         defaultEntityLabel={entityLabel}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false);
+          setInitialSuggestion(null);
+        }}
       />
     </section>
   );

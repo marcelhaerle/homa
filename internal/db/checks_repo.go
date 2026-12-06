@@ -17,6 +17,7 @@ type CheckRecord struct {
 	Type                    string
 	Target                  string
 	HTTPMethod              string
+	VerifyTLS               bool
 	DNSRecordType           string
 	DNSResolver             string
 	IntervalSeconds         int
@@ -181,6 +182,7 @@ func (r *SQLiteCheckRepository) CreateCheck(ctx context.Context, rec CheckRecord
 		Type:                    rec.Type,
 		Target:                  rec.Target,
 		HttpMethod:              rec.HTTPMethod,
+		VerifyTls:               boolToInt64(rec.VerifyTLS),
 		DnsRecordType:           rec.DNSRecordType,
 		DnsResolver:             rec.DNSResolver,
 		IntervalSeconds:         int64(rec.IntervalSeconds),
@@ -264,6 +266,7 @@ func (r *SQLiteCheckRepository) UpdateCheck(ctx context.Context, rec CheckRecord
 		Type:                    rec.Type,
 		Target:                  rec.Target,
 		HttpMethod:              rec.HTTPMethod,
+		VerifyTls:               boolToInt64(rec.VerifyTLS),
 		DnsRecordType:           rec.DNSRecordType,
 		DnsResolver:             rec.DNSResolver,
 		IntervalSeconds:         int64(rec.IntervalSeconds),
@@ -885,6 +888,7 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 		Type:                    row.Type,
 		Target:                  row.Target,
 		HTTPMethod:              row.HttpMethod,
+		VerifyTLS:               row.VerifyTls != 0,
 		DNSRecordType:           row.DnsRecordType,
 		DNSResolver:             row.DnsResolver,
 		IntervalSeconds:         int(row.IntervalSeconds),

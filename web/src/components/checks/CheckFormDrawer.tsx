@@ -8,6 +8,7 @@ import {
   type Check,
   type CheckCondition,
   type CheckHTTPAuthInput,
+  type CheckSuggestion,
   type CreateCheckPayload,
   type UpdateCheckPayload,
   createCheck,
@@ -22,6 +23,7 @@ import {
   defaultConditionForField,
   defaultConditionsForType,
   isBooleanConditionField,
+  isHTTPSTarget,
   parseCheckType,
   targetPlaceholderForType,
 } from "@/lib/checks";
@@ -32,6 +34,7 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 interface CheckFormDrawerProps {
   open: boolean;
   editingCheck?: Check | null;
+  initialSuggestion?: CheckSuggestion | null;
   defaultEntityType?: string;
   defaultEntityId?: string;
   defaultEntityLabel?: string;
@@ -54,6 +57,7 @@ const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
 export function CheckFormDrawer({
   open,
   editingCheck,
+  initialSuggestion,
   defaultEntityType,
   defaultEntityId,
   defaultEntityLabel,
@@ -86,6 +90,7 @@ export function CheckFormDrawer({
   const [name, setName] = useState("");
   const [type, setType] = useState<CheckType>("http");
   const [httpMethod, setHttpMethod] = useState("GET");
+  const [verifyTls, setVerifyTls] = useState(true);
   const [dnsRecordType, setDnsRecordType] = useState("A");
   const [dnsResolver, setDnsResolver] = useState("");
   const [target, setTarget] = useState("");
@@ -126,6 +131,7 @@ export function CheckFormDrawer({
       setName(editingCheck.name);
       setType(t);
       setHttpMethod(editingCheck.http_method || "GET");
+      setVerifyTls(editingCheck.verify_tls ?? true);
       setDnsRecordType(editingCheck.dns_record_type || "A");
       setDnsResolver(editingCheck.dns_resolver || "");
       setTarget(editingCheck.target);
@@ -153,12 +159,14 @@ export function CheckFormDrawer({
       );
       setNotes(editingCheck.notes ?? "");
     } else {
-      setName("");
-      setType("http");
-      setHttpMethod("GET");
-      setDnsRecordType("A");
+      const t = initialSuggestion ? parseCheckType(initialSuggestion.type) : "http";
+      setName(initialSuggestion?.name ?? "");
+      setType(t);
+      setHttpMethod(initialSuggestion?.http_method || "GET");
+      setVerifyTls(true);
+      setDnsRecordType(initialSuggestion?.dns_record_type || "A");
       setDnsResolver("");
-      setTarget("");
+      setTarget(initialSuggestion?.target ?? "");
       setCustomHeaders([]);
       setIntervalSeconds("60");
       setTimeoutSeconds("10");
@@ -166,12 +174,16 @@ export function CheckFormDrawer({
       setSuccessThreshold("2");
       setReminderIntervalSeconds("0");
       setEnabled(true);
-      setEntityType(defaultEntityType ?? "");
-      setEntityId(defaultEntityId ?? "");
-      setConditions(defaultConditionsForType("http"));
+      setEntityType(initialSuggestion?.entity_type ?? defaultEntityType ?? "");
+      setEntityId(initialSuggestion?.entity_id ?? defaultEntityId ?? "");
+      setConditions(
+        initialSuggestion?.conditions && initialSuggestion.conditions.length > 0
+          ? initialSuggestion.conditions.map((c) => ({ ...c }))
+          : defaultConditionsForType(t),
+      );
       setNotes("");
     }
-  }, [open, editingCheck, defaultEntityType, defaultEntityId]);
+  }, [open, editingCheck, initialSuggestion, defaultEntityType, defaultEntityId]);
 
   const buildHTTPAuthPayload = (): CheckHTTPAuthInput | undefined => {
     if (type !== "http") {
@@ -234,6 +246,7 @@ export function CheckFormDrawer({
           type,
           target: target.trim(),
           http_method: type === "http" ? httpMethod : "",
+          ...(type === "http" ? { verify_tls: isHTTPSTarget(target) ? verifyTls : true } : {}),
           ...(httpAuth ? { http_auth: httpAuth } : {}),
           dns_record_type: type === "dns" ? dnsRecordType : "",
           dns_resolver: type === "dns" ? dnsResolver.trim() : "",
@@ -256,6 +269,7 @@ export function CheckFormDrawer({
         type,
         target: target.trim(),
         http_method: type === "http" ? httpMethod : undefined,
+        ...(type === "http" ? { verify_tls: isHTTPSTarget(target) ? verifyTls : true } : {}),
         ...(httpAuth ? { http_auth: httpAuth } : {}),
         dns_record_type: type === "dns" ? dnsRecordType : undefined,
         dns_resolver: type === "dns" && dnsResolver.trim() ? dnsResolver.trim() : undefined,
@@ -484,6 +498,22 @@ export function CheckFormDrawer({
               required
             />
           </div>
+
+          {type === "http" && isHTTPSTarget(target) && (
+            <div className="flex items-center justify-between bg-surface px-4 py-3">
+              <div>
+                <p className="text-[13px] font-medium text-ink">Verify TLS Certificate</p>
+                <p className="text-[12px] text-ink-muted">
+                  Turn off to allow self-signed certificates for this HTTPS target.
+                </p>
+              </div>
+              <Switch
+                checked={verifyTls}
+                onCheckedChange={setVerifyTls}
+                aria-label="Verify TLS certificate"
+              />
+            </div>
+          )}
 
           {type === "dns" && (
             <div className="space-y-1.5">

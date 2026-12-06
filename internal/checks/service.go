@@ -384,6 +384,10 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 	if err != nil {
 		return Check{}, err
 	}
+	verifyTLS := true
+	if checkType == CheckTypeHTTP && input.VerifyTLS != nil {
+		verifyTLS = *input.VerifyTLS
+	}
 	dnsRecordType, dnsResolver, err := validateDNSFields(checkType, input.DNSRecordType, input.DNSResolver)
 	if err != nil {
 		return Check{}, err
@@ -470,6 +474,7 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 		Type:                    string(checkType),
 		Target:                  target,
 		HTTPMethod:              httpMethod,
+		VerifyTLS:               verifyTLS,
 		DNSRecordType:           dnsRecordType,
 		DNSResolver:             dnsResolver,
 		IntervalSeconds:         interval,
@@ -723,6 +728,12 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 	if err != nil {
 		return Check{}, err
 	}
+	verifyTLS := existing.VerifyTLS
+	if checkType != CheckTypeHTTP {
+		verifyTLS = true
+	} else if input.VerifyTLS != nil {
+		verifyTLS = *input.VerifyTLS
+	}
 
 	dnsRecordType := existing.DNSRecordType
 	dnsResolver := existing.DNSResolver
@@ -852,6 +863,7 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 		Type:                    string(checkType),
 		Target:                  target,
 		HTTPMethod:              httpMethod,
+		VerifyTLS:               verifyTLS,
 		DNSRecordType:           dnsRecordType,
 		DNSResolver:             dnsResolver,
 		IntervalSeconds:         interval,
@@ -1556,6 +1568,7 @@ func mapCheckRecordAt(rec db.CheckRecord, now time.Time) (Check, error) {
 		Type:                    CheckType(rec.Type),
 		Target:                  rec.Target,
 		HTTPMethod:              rec.HTTPMethod,
+		VerifyTLS:               rec.VerifyTLS,
 		DNSRecordType:           rec.DNSRecordType,
 		DNSResolver:             rec.DNSResolver,
 		IntervalSeconds:         rec.IntervalSeconds,

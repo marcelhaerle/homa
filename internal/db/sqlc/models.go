@@ -147,6 +147,7 @@ type Check struct {
 	EntityType              string         `json:"entity_type"`
 	EntityID                string         `json:"entity_id"`
 	Orphaned                int64          `json:"orphaned"`
+	VerifyTls               int64          `json:"verify_tls"`
 }
 
 type CheckGap struct {

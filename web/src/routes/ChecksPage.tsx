@@ -7,7 +7,6 @@ import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
   type Check,
   type CheckSuggestion,
-  createCheck,
   listCheckSuggestions,
   listChecks,
   runCheckNow,
@@ -40,9 +39,9 @@ export function ChecksPage() {
   >("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingCheck, setEditingCheck] = useState<Check | null>(null);
+  const [initialSuggestion, setInitialSuggestion] = useState<CheckSuggestion | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [creatingSugKey, setCreatingSugKey] = useState<string | null>(null);
 
   const checksQuery = useQuery({
     queryKey: ["checks", "list", { search, type: typeFilter, health: healthFilter }],
@@ -61,29 +60,6 @@ export function ChecksPage() {
     queryKey: ["checks", "suggestions"],
     queryFn: () => listCheckSuggestions(),
     retry: false,
-  });
-
-  const createSuggestionMutation = useMutation({
-    mutationFn: (sug: CheckSuggestion) =>
-      createCheck({
-        name: sug.name,
-        type: sug.type,
-        target: sug.target,
-        http_method: sug.http_method || undefined,
-        dns_record_type: sug.dns_record_type || undefined,
-        conditions: sug.conditions,
-        entity_type: sug.entity_type,
-        entity_id: sug.entity_id,
-      }),
-    onMutate: (sug) => {
-      setCreatingSugKey(`${sug.entity_id}:${sug.type}:${sug.target}`);
-    },
-    onSettled: () => {
-      setCreatingSugKey(null);
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["checks"] });
-    },
   });
 
   const runNowMutation = useMutation({
@@ -122,10 +98,18 @@ export function ChecksPage() {
 
   const handleOpenCreate = () => {
     setEditingCheck(null);
+    setInitialSuggestion(null);
+    setDrawerOpen(true);
+  };
+
+  const handleOpenCreateFromSuggestion = (sug: CheckSuggestion) => {
+    setEditingCheck(null);
+    setInitialSuggestion(sug);
     setDrawerOpen(true);
   };
 
   const handleOpenEdit = (check: Check) => {
+    setInitialSuggestion(null);
     setEditingCheck(check);
     setDrawerOpen(true);
   };
@@ -215,7 +199,6 @@ export function ChecksPage() {
                 <tbody className="divide-y divide-hairline/60">
                   {suggestions.map((sug) => {
                     const key = `${sug.entity_id}:${sug.type}:${sug.target}`;
-                    const isCreating = creatingSugKey === key;
                     return (
                       <tr key={key} className="hover:bg-surface/70">
                         <td className="px-3 py-2.5">
@@ -238,11 +221,10 @@ export function ChecksPage() {
                           <Button
                             variant="secondary"
                             size="sm"
-                            disabled={isCreating}
-                            onClick={() => createSuggestionMutation.mutate(sug)}
+                            onClick={() => handleOpenCreateFromSuggestion(sug)}
                           >
                             <Plus size={13} strokeWidth={1.5} />
-                            {isCreating ? "Creating..." : "Create"}
+                            Create
                           </Button>
                         </td>
                       </tr>
@@ -519,9 +501,13 @@ export function ChecksPage() {
       <CheckFormDrawer
         open={drawerOpen}
         editingCheck={editingCheck}
+        initialSuggestion={initialSuggestion}
         vaultConfigured={checksQuery.data?.vault_configured ?? true}
         vaultError={checksQuery.data?.vault_error}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false);
+          setInitialSuggestion(null);
+        }}
       />
     </div>
   );

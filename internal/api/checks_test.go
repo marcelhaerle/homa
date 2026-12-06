@@ -1514,3 +1514,142 @@ func TestChecksTLSAPI(t *testing.T) {
 		t.Fatalf("expected 422 for TLS target without port, got %d: %s", badTargetRec.Code, badTargetRec.Body.String())
 	}
 }
+
+func TestHTTPCheckVerifyTLSAPI(t *testing.T) {
+	env := newChecksTestEnv(t)
+
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer tlsSrv.Close()
+
+	plainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("plain"))
+	}))
+	defer plainSrv.Close()
+
+	// 1. Default verify_tls is true: self-signed HTTPS target fails certificate verification.
+	createRec := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Self-Signed HTTPS",
+		"type":   "http",
+		"target": tlsSrv.URL,
+	}, env.cookie, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create HTTPS check failed (%d): %s", createRec.Code, createRec.Body.String())
+	}
+	var created checks.Check
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if !created.VerifyTLS {
+		t.Fatalf("expected default verify_tls=true, got false")
+	}
+
+	getRec := env.doJSON(t, http.MethodGet, "/api/v1/checks/"+created.ID, nil, env.cookie, "")
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get check failed (%d): %s", getRec.Code, getRec.Body.String())
+	}
+	var fetched checks.Check
+	_ = json.Unmarshal(getRec.Body.Bytes(), &fetched)
+	if !fetched.VerifyTLS {
+		t.Fatalf("expected fetched verify_tls=true, got false")
+	}
+
+	runVerifyOn := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runVerifyOn.Code != http.StatusOK {
+		t.Fatalf("run with verify_tls=true failed (%d): %s", runVerifyOn.Code, runVerifyOn.Body.String())
+	}
+	var verifyOnOut checks.RunCheckOutput
+	_ = json.Unmarshal(runVerifyOn.Body.Bytes(), &verifyOnOut)
+	if verifyOnOut.Result.Passed {
+		t.Fatalf("expected self-signed HTTPS probe to fail when verify_tls=true")
+	}
+	if !verifyOnOut.Check.VerifyTLS {
+		t.Fatalf("expected verify_tls to remain true after failure, got false")
+	}
+
+	// 2. Patch verify_tls=false: self-signed HTTPS target now passes.
+	patchOff := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"verify_tls": false,
+	}, env.cookie, "")
+	if patchOff.Code != http.StatusOK {
+		t.Fatalf("patch verify_tls=false failed (%d): %s", patchOff.Code, patchOff.Body.String())
+	}
+	var patchedOff checks.Check
+	_ = json.Unmarshal(patchOff.Body.Bytes(), &patchedOff)
+	if patchedOff.VerifyTLS {
+		t.Fatalf("expected patched verify_tls=false, got true")
+	}
+
+	runVerifyOff := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+created.ID+"/run", nil, env.cookie, "")
+	if runVerifyOff.Code != http.StatusOK {
+		t.Fatalf("run with verify_tls=false failed (%d): %s", runVerifyOff.Code, runVerifyOff.Body.String())
+	}
+	var verifyOffOut checks.RunCheckOutput
+	_ = json.Unmarshal(runVerifyOff.Body.Bytes(), &verifyOffOut)
+	if !verifyOffOut.Result.Passed {
+		t.Fatalf("expected self-signed HTTPS probe to pass when verify_tls=false, got error %q", verifyOffOut.Result.ErrorMessage)
+	}
+
+	// 3. Omitting verify_tls on update preserves false.
+	patchName := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+created.ID, map[string]any{
+		"name": "Self-Signed HTTPS Renamed",
+	}, env.cookie, "")
+	if patchName.Code != http.StatusOK {
+		t.Fatalf("patch name failed (%d): %s", patchName.Code, patchName.Body.String())
+	}
+	var renamed checks.Check
+	_ = json.Unmarshal(patchName.Body.Bytes(), &renamed)
+	if renamed.VerifyTLS {
+		t.Fatalf("expected omitted verify_tls on update to preserve false, got true")
+	}
+
+	// 4. Plain http:// target is unaffected when verify_tls=false.
+	plainCreate := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":       "Plain HTTP",
+		"type":       "http",
+		"target":     plainSrv.URL,
+		"verify_tls": false,
+	}, env.cookie, "")
+	if plainCreate.Code != http.StatusCreated {
+		t.Fatalf("create plain HTTP check failed (%d): %s", plainCreate.Code, plainCreate.Body.String())
+	}
+	var plainChk checks.Check
+	_ = json.Unmarshal(plainCreate.Body.Bytes(), &plainChk)
+	plainRun := env.doJSON(t, http.MethodPost, "/api/v1/checks/"+plainChk.ID+"/run", nil, env.cookie, "")
+	if plainRun.Code != http.StatusOK {
+		t.Fatalf("run plain HTTP check failed (%d): %s", plainRun.Code, plainRun.Body.String())
+	}
+	var plainOut checks.RunCheckOutput
+	_ = json.Unmarshal(plainRun.Body.Bytes(), &plainOut)
+	if !plainOut.Result.Passed {
+		t.Fatalf("expected plain HTTP check to pass, got error %q", plainOut.Result.ErrorMessage)
+	}
+
+	// 5. Non-http Check ignores verify_tls=false on create and update.
+	tcpCreate := env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":       "TCP Ignore VerifyTLS",
+		"type":       "tcp",
+		"target":     "127.0.0.1:443",
+		"verify_tls": false,
+	}, env.cookie, "")
+	if tcpCreate.Code != http.StatusCreated {
+		t.Fatalf("create TCP check failed (%d): %s", tcpCreate.Code, tcpCreate.Body.String())
+	}
+	var tcpChk checks.Check
+	_ = json.Unmarshal(tcpCreate.Body.Bytes(), &tcpChk)
+	if !tcpChk.VerifyTLS {
+		t.Fatalf("expected non-http check to ignore verify_tls=false on create")
+	}
+	tcpPatch := env.doJSON(t, http.MethodPatch, "/api/v1/checks/"+tcpChk.ID, map[string]any{
+		"verify_tls": false,
+	}, env.cookie, "")
+	if tcpPatch.Code != http.StatusOK {
+		t.Fatalf("patch TCP check failed (%d): %s", tcpPatch.Code, tcpPatch.Body.String())
+	}
+	var tcpPatched checks.Check
+	_ = json.Unmarshal(tcpPatch.Body.Bytes(), &tcpPatched)
+	if !tcpPatched.VerifyTLS {
+		t.Fatalf("expected non-http check to ignore verify_tls=false on update")
+	}
+}

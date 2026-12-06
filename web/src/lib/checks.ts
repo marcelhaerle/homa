@@ -22,6 +22,10 @@ export function isCheckPaused(check: Pick<Check, "health" | "enabled" | "snooze_
   return check.health === "paused" || !check.enabled || Boolean(check.snooze_until);
 }
 
+export function isHTTPSTarget(target: string): boolean {
+  return target.trim().toLowerCase().startsWith("https://");
+}
+
 export const SNOOZE_PRESETS = [
   { label: "15 minutes", minutes: 15 },
   { label: "1 hour", minutes: 60 },

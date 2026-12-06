@@ -79,8 +79,17 @@ func executeHTTPProbe(ctx context.Context, client *http.Client, check Check, cre
 		req.Header.Set("Authorization", creds.AuthHeader)
 	}
 
+	httpClient := client
+	if !check.VerifyTLS && isHTTPSTarget(check.Target) {
+		var closeTransport func()
+		httpClient, closeTransport = insecureHTTPSClient(client)
+		if closeTransport != nil {
+			defer closeTransport()
+		}
+	}
+
 	start := time.Now()
-	resp, err := client.Do(req)
+	resp, err := httpClient.Do(req)
 	elapsedMS := time.Since(start).Milliseconds()
 	if err != nil {
 		return probeOutcome{
@@ -111,6 +120,45 @@ func executeHTTPProbe(ctx context.Context, client *http.Client, check Check, cre
 		Body:           string(bodyBytes),
 		ResponseTimeMS: elapsedMS,
 	}
+}
+
+func isHTTPSTarget(target string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(target)), "https://")
+}
+
+func insecureHTTPSClient(base *http.Client) (*http.Client, func()) {
+	var transport *http.Transport
+	if base != nil && base.Transport != nil {
+		if ht, ok := base.Transport.(*http.Transport); ok {
+			transport = ht.Clone()
+		} else {
+			return base, nil
+		}
+	} else {
+		transport = http.DefaultTransport.(*http.Transport).Clone()
+	}
+
+	var tlsCfg *tls.Config
+	if transport.TLSClientConfig != nil {
+		tlsCfg = transport.TLSClientConfig.Clone()
+	} else {
+		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	if tlsCfg.MinVersion < tls.VersionTLS12 {
+		tlsCfg.MinVersion = tls.VersionTLS12
+	}
+	tlsCfg.InsecureSkipVerify = true // #nosec G402 -- explicit per-Check opt-in for homelab self-signed certs //nolint:gosec
+	transport.TLSClientConfig = tlsCfg
+
+	clonedClient := &http.Client{
+		Transport: transport,
+	}
+	if base != nil {
+		clonedClient.CheckRedirect = base.CheckRedirect
+		clonedClient.Jar = base.Jar
+		clonedClient.Timeout = base.Timeout
+	}
+	return clonedClient, transport.CloseIdleConnections
 }
 
 func executeTCPProbe(ctx context.Context, check Check) probeOutcome {

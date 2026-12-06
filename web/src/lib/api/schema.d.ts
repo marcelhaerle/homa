@@ -2095,6 +2095,8 @@ export interface components {
             updated_at: string;
             /** @description Uptime percentages for 24h, 7d, and 30d windows (excluding no-data gaps) */
             uptime?: components["schemas"]["CheckUptimeSummary"];
+            /** @description Whether to verify TLS certificates for https:// targets (http Checks only; defaults to true) */
+            verify_tls: boolean;
         };
         CheckDrift: {
             /** @description Current address or target derived from the linked Entity */
@@ -2585,6 +2587,8 @@ export interface components {
             timeout_seconds?: number;
             /** @description Check probe type (http, tcp, dns, icmp, or tls) */
             type: string;
+            /** @description Whether to verify TLS certificates for https:// targets (for http Checks; defaults to true) */
+            verify_tls?: boolean;
         };
         CreateDNSRecordBody: {
             /**
@@ -6057,6 +6061,8 @@ export interface components {
             timeout_seconds?: number;
             /** @description Updated Check probe type (http, tcp, dns, icmp, or tls) */
             type?: string;
+            /** @description Updated TLS certificate verification flag for https:// targets (for http Checks) */
+            verify_tls?: boolean;
         };
         UpdateCheckRetentionBody: {
             /**

@@ -212,6 +212,7 @@ type Check struct {
 	Type                    CheckType             `json:"type" doc:"Check probe type (http, tcp, dns, icmp, or tls)"`
 	Target                  string                `json:"target" doc:"Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp)"`
 	HTTPMethod              string                `json:"http_method,omitempty" doc:"HTTP request method (for http Checks)"`
+	VerifyTLS               bool                  `json:"verify_tls" doc:"Whether to verify TLS certificates for https:// targets (http Checks only; defaults to true)"`
 	HTTPAuth                *HTTPAuthStatus       `json:"http_auth,omitempty" doc:"Masked HTTP credential metadata for http Checks (never exposes plaintext secrets)"`
 	DNSRecordType           string                `json:"dns_record_type,omitempty" doc:"DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV)"`
 	DNSResolver             string                `json:"dns_resolver,omitempty" doc:"Optional DNS resolver address (host or host:port) for dns Checks"`
@@ -388,6 +389,7 @@ type CreateCheckInput struct {
 	Type                    string
 	Target                  string
 	HTTPMethod              string
+	VerifyTLS               *bool
 	HTTPAuth                *HTTPAuthInput
 	DNSRecordType           string
 	DNSResolver             string
@@ -410,6 +412,7 @@ type UpdateCheckInput struct {
 	Type                    *string
 	Target                  *string
 	HTTPMethod              *string
+	VerifyTLS               *bool
 	HTTPAuth                *HTTPAuthInput
 	DNSRecordType           *string
 	DNSResolver             *string

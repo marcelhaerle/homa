@@ -12,6 +12,7 @@ const httpCheckFixture: Check = {
   type: "http",
   target: "https://edge.homelab.local/healthz",
   http_method: "GET",
+  verify_tls: true,
   interval_seconds: 30,
   timeout_seconds: 10,
   conditions: [
@@ -40,6 +41,7 @@ const tcpCheckFixture: Check = {
   name: "Postgres Primary",
   type: "tcp",
   target: "10.0.10.12:5432",
+  verify_tls: true,
   interval_seconds: 60,
   timeout_seconds: 5,
   conditions: [{ field: "connected", operator: "eq", value: "true" }],
@@ -83,6 +85,7 @@ describe("Checks list and detail pages", () => {
           type: String(body.type),
           target: String(body.target),
           http_method: body.http_method ? String(body.http_method) : undefined,
+          verify_tls: typeof body.verify_tls === "boolean" ? body.verify_tls : true,
           interval_seconds: Number(body.interval_seconds ?? 60),
           timeout_seconds: Number(body.timeout_seconds ?? 10),
           conditions: (body.conditions as Check["conditions"]) ?? [
@@ -429,6 +432,7 @@ describe("Checks list and detail pages", () => {
           target: String(body.target),
           dns_record_type: body.dns_record_type ? String(body.dns_record_type) : undefined,
           dns_resolver: body.dns_resolver ? String(body.dns_resolver) : undefined,
+          verify_tls: typeof body.verify_tls === "boolean" ? body.verify_tls : true,
           interval_seconds: Number(body.interval_seconds ?? 60),
           timeout_seconds: Number(body.timeout_seconds ?? 10),
           conditions: (body.conditions as Check["conditions"]) ?? [],
@@ -740,5 +744,162 @@ describe("Checks list and detail pages", () => {
     await user.click(pauseAllBtn);
     await waitFor(() => expect(bulkPayloads).toHaveLength(3));
     expect(bulkPayloads[2]).toEqual({ action: "pause" });
+  });
+
+  it("shows TLS verification toggle only for http Checks with https:// targets and persists toggle state", async () => {
+    const user = userEvent.setup();
+    const createdPayloads: Record<string, unknown>[] = [];
+    let checks: Check[] = [];
+
+    server.use(
+      http.get("/api/v1/checks", () =>
+        HttpResponse.json({
+          items: checks,
+          total: checks.length,
+          page: 1,
+          page_size: 100,
+          vault_configured: true,
+        }),
+      ),
+      http.post("/api/v1/checks", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createdPayloads.push(body);
+        const created: Check = {
+          ...httpCheckFixture,
+          id: "chk-self-signed-1",
+          name: String(body.name),
+          type: String(body.type),
+          target: String(body.target),
+          verify_tls: typeof body.verify_tls === "boolean" ? body.verify_tls : true,
+        };
+        checks = [...checks, created];
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    );
+
+    render(<App initialPath="/checks" />);
+    await screen.findByText("No Checks configured");
+
+    await user.click(screen.getAllByRole("button", { name: /new check/i })[0]);
+    const dialog = await screen.findByRole("dialog", { name: /new check/i });
+
+    // Empty target: toggle hidden.
+    expect(
+      within(dialog).queryByRole("switch", { name: /verify tls certificate/i }),
+    ).not.toBeInTheDocument();
+
+    // Plain http:// target: toggle hidden.
+    const targetInput = within(dialog).getByLabelText(/^target$/i);
+    await user.type(targetInput, "http://plain.homelab.local/health");
+    expect(
+      within(dialog).queryByRole("switch", { name: /verify tls certificate/i }),
+    ).not.toBeInTheDocument();
+
+    // Switch to https:// target: toggle appears and defaults to checked.
+    await user.clear(targetInput);
+    await user.type(targetInput, "https://selfsigned.homelab.local/health");
+    const tlsSwitch = within(dialog).getByRole("switch", { name: /verify tls certificate/i });
+    expect(tlsSwitch).toHaveAttribute("aria-checked", "true");
+
+    // Non-http type hides the toggle even if target starts with https://.
+    await user.selectOptions(within(dialog).getByLabelText(/check type/i), "tls");
+    expect(
+      within(dialog).queryByRole("switch", { name: /verify tls certificate/i }),
+    ).not.toBeInTheDocument();
+
+    // Switch back to http -> toggle reappears.
+    await user.selectOptions(within(dialog).getByLabelText(/check type/i), "http");
+    const tlsSwitchAgain = within(dialog).getByRole("switch", { name: /verify tls certificate/i });
+    await user.click(tlsSwitchAgain);
+    expect(tlsSwitchAgain).toHaveAttribute("aria-checked", "false");
+
+    await user.type(within(dialog).getByLabelText(/^name$/i), "Self-Signed App");
+    await user.click(within(dialog).getByRole("button", { name: /create check/i }));
+
+    await waitFor(() => expect(createdPayloads).toHaveLength(1));
+    expect(createdPayloads[0]).toMatchObject({
+      name: "Self-Signed App",
+      type: "http",
+      target: "https://selfsigned.homelab.local/health",
+      verify_tls: false,
+    });
+  });
+
+  it("displays TLS verification state on Check detail page and edits it in the Edit drawer", async () => {
+    const user = userEvent.setup();
+    let detail: Check = {
+      ...httpCheckFixture,
+      id: "chk-tls-detail",
+      name: "Proxmox HTTPS",
+      target: "https://10.0.10.10:8006",
+      verify_tls: false,
+    };
+    const patchedPayloads: Record<string, unknown>[] = [];
+
+    server.use(
+      http.get("/api/v1/checks/chk-tls-detail", () => HttpResponse.json(detail)),
+      http.get("/api/v1/checks/chk-tls-detail/results", () =>
+        HttpResponse.json({ items: [], total: 0, limit: 50, offset: 0 }),
+      ),
+      http.get("/api/v1/checks/chk-tls-detail/history", () =>
+        HttpResponse.json({ transitions: [], gaps: [] }),
+      ),
+      http.get("/api/v1/checks/chk-tls-detail/metrics", () =>
+        HttpResponse.json({
+          check_id: "chk-tls-detail",
+          window: "24h",
+          uptime_24h: {
+            window: "24h",
+            total_count: 0,
+            passed_count: 0,
+            failed_count: 0,
+            gap_seconds: 0,
+          },
+          uptime_7d: {
+            window: "7d",
+            total_count: 0,
+            passed_count: 0,
+            failed_count: 0,
+            gap_seconds: 0,
+          },
+          uptime_30d: {
+            window: "30d",
+            total_count: 0,
+            passed_count: 0,
+            failed_count: 0,
+            gap_seconds: 0,
+          },
+          latency_points: [],
+        }),
+      ),
+      http.patch("/api/v1/checks/chk-tls-detail", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        patchedPayloads.push(body);
+        detail = {
+          ...detail,
+          verify_tls: typeof body.verify_tls === "boolean" ? body.verify_tls : detail.verify_tls,
+        };
+        return HttpResponse.json(detail);
+      }),
+    );
+
+    render(<App initialPath="/checks/chk-tls-detail" />);
+
+    expect(await screen.findByText("TLS Verification")).toBeInTheDocument();
+    expect(screen.getByText("TLS verification off")).toBeInTheDocument();
+
+    // Open edit drawer -> toggle reflects false, flip to true and save.
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
+    const dialog = await screen.findByRole("dialog", { name: /edit check/i });
+    const tlsSwitch = within(dialog).getByRole("switch", { name: /verify tls certificate/i });
+    expect(tlsSwitch).toHaveAttribute("aria-checked", "false");
+
+    await user.click(tlsSwitch);
+    expect(tlsSwitch).toHaveAttribute("aria-checked", "true");
+    await user.click(within(dialog).getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => expect(patchedPayloads).toHaveLength(1));
+    expect(patchedPayloads[0].verify_tls).toBe(true);
+    await waitFor(() => expect(screen.queryByText("TLS verification off")).not.toBeInTheDocument());
   });
 });

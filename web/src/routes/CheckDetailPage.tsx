@@ -25,6 +25,7 @@ import {
   formatIntervalSeconds,
   formatUptimePercent,
   isCheckPaused,
+  isHTTPSTarget,
   resolveCheckHealth,
   uptimeToneClass,
 } from "@/lib/checks";
@@ -155,6 +156,7 @@ export function CheckDetailPage() {
   const check = checkQuery.data;
   const health = resolveCheckHealth(check.health);
   const paused = isCheckPaused(check);
+  const isHTTPSCheck = check.type === "http" && isHTTPSTarget(check.target);
   const results = resultsQuery.data?.items ?? [];
   const transitions = historyQuery.data?.transitions ?? [];
   const gaps = historyQuery.data?.gaps ?? [];
@@ -191,6 +193,11 @@ export function CheckDetailPage() {
               {check.orphaned && (
                 <span className="bg-surface px-2 py-0.5 text-[11px] font-medium text-status-warn">
                   Orphaned
+                </span>
+              )}
+              {isHTTPSCheck && !check.verify_tls && (
+                <span className="bg-surface px-2 py-0.5 text-[11px] font-medium text-status-warn">
+                  TLS verification off
                 </span>
               )}
             </div>
@@ -547,6 +554,16 @@ export function CheckDetailPage() {
                 : "0"}
           </p>
         </div>
+        {isHTTPSCheck && (
+          <div className="space-y-1">
+            <p className="text-[11px] uppercase tracking-wider text-ink-faint">TLS Verification</p>
+            <p
+              className={`text-[14px] font-medium ${check.verify_tls ? "text-ink" : "text-status-warn"}`}
+            >
+              {check.verify_tls ? "Enabled" : "Disabled"}
+            </p>
+          </div>
+        )}
       </section>
 
       <section className="space-y-3">

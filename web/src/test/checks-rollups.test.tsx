@@ -12,6 +12,7 @@ const checkWithMetricsFixture: Check = {
   type: "http",
   target: "https://proxy.homelab.local/health",
   http_method: "GET",
+  verify_tls: true,
   interval_seconds: 60,
   timeout_seconds: 10,
   conditions: [{ field: "status", operator: "eq", value: "200" }],

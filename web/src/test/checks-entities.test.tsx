@@ -11,6 +11,7 @@ const baseCheck: Check = {
   name: "pve-01 ICMP",
   type: "icmp",
   target: "10.0.10.10",
+  verify_tls: true,
   interval_seconds: 60,
   timeout_seconds: 10,
   conditions: [{ field: "reachable", operator: "eq", value: "true" }],
@@ -134,9 +135,11 @@ describe("Linked Entities, Entity Health, Suggestions, and Drift UI", () => {
       expect(within(checksSection).queryByText(/drift: entity is now/i)).not.toBeInTheDocument(),
     );
 
-    // One-click suggestion create creates the Check and removes the suggestion.
+    // Suggestion create opens the form drawer pre-filled and creates the Check on submit.
     expect(within(checksSection).getByText(/suggested checks \(1\)/i)).toBeInTheDocument();
     await user.click(within(checksSection).getByRole("button", { name: /create check/i }));
+    const dialog = await screen.findByRole("dialog", { name: /new check/i });
+    await user.click(within(dialog).getByRole("button", { name: /create check/i }));
     await waitFor(() => expect(createdPayloads).toHaveLength(1));
     expect(createdPayloads[0]).toMatchObject({
       entity_type: "node",
@@ -222,6 +225,12 @@ describe("Linked Entities, Entity Health, Suggestions, and Drift UI", () => {
 
     const createButtons = screen.getAllByRole("button", { name: /^create$/i });
     await user.click(createButtons[0]);
+
+    // Creating from an HTTPS Suggestion opens the form drawer with verify_tls pre-filled as enabled.
+    const dialog = await screen.findByRole("dialog", { name: /new check/i });
+    const tlsSwitch = within(dialog).getByRole("switch", { name: /verify tls certificate/i });
+    expect(tlsSwitch).toHaveAttribute("aria-checked", "true");
+    await user.click(within(dialog).getByRole("button", { name: /create check/i }));
 
     await waitFor(() =>
       expect(screen.queryByText("media.home.arpa HTTPS")).not.toBeInTheDocument(),
