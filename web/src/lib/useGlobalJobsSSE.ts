@@ -54,9 +54,17 @@ export function useGlobalJobsSSE(enabled = true) {
       }
     };
 
+    const handleCheckHealth = () => {
+      void queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["checks"] });
+      void queryClient.invalidateQueries({ queryKey: ["nodes"] });
+      void queryClient.invalidateQueries({ queryKey: ["services"] });
+    };
+
     source.addEventListener("active", handleActive);
     source.addEventListener("status", handleStatus);
     source.addEventListener("progress", handleProgress);
+    source.addEventListener("check_health", handleCheckHealth);
     source.onopen = () => setConnected(true);
     source.onerror = () => setConnected(false);
 

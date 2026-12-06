@@ -3145,6 +3145,35 @@ export interface components {
             /** @description Provider identifier (technitium_dns, caddy) */
             provider_type: string;
         };
+        DashboardChecksSummary: {
+            /**
+             * Format: int64
+             * @description Checks currently Healthy
+             */
+            healthy: number;
+            /**
+             * Format: int64
+             * @description Checks currently Paused (disabled or snoozed)
+             */
+            paused: number;
+            /**
+             * Format: int64
+             * @description Total configured Checks
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Checks currently Unhealthy
+             */
+            unhealthy: number;
+            /** @description Currently Unhealthy Checks ordered by name */
+            unhealthy_checks: components["schemas"]["DashboardUnhealthyCheck"][] | null;
+            /**
+             * Format: int64
+             * @description Checks with no runs yet (Unknown)
+             */
+            unknown: number;
+        };
         DashboardDiscoverySummary: {
             /**
              * Format: int64
@@ -3208,6 +3237,8 @@ export interface components {
             active_jobs: components["schemas"]["ActiveJobsSummary"];
             /** @description Automation Target sync and drift summary */
             automation: components["schemas"]["DashboardAutomationSummary"];
+            /** @description Monitoring Check Health counts and currently Unhealthy Checks */
+            checks: components["schemas"]["DashboardChecksSummary"];
             /** @description Discovery Inbox pending counts and latest scan status */
             discovery: components["schemas"]["DashboardDiscoverySummary"];
             /**
@@ -3223,6 +3254,29 @@ export interface components {
             services: components["schemas"]["EntityHealthCounts"];
             /** @description Per-subnet IPAM utilization metrics ordered by highest utilization */
             subnets: components["schemas"]["SubnetUtilizationSummary"][] | null;
+        };
+        DashboardUnhealthyCheck: {
+            /** @description Linked Entity ID, if any */
+            entity_id?: string;
+            /** @description Resolved linked Entity label, if any */
+            entity_label?: string;
+            /** @description Linked Entity type, if any */
+            entity_type?: string;
+            /** @description Check identifier */
+            id: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of most recent run
+             */
+            last_checked_at?: string;
+            /** @description Most recent Check run or Condition error */
+            last_error?: string;
+            /** @description Human-readable Check name */
+            name: string;
+            /** @description Check target */
+            target: string;
+            /** @description Check type */
+            type: string;
         };
         DatabaseStatus: {
             /** @description Active database driver */
@@ -3567,6 +3621,8 @@ export interface components {
             created_at: string;
             /** @description DNS records linked to this service or its IP allocation (populated on detail responses) */
             dns_records?: components["schemas"]["LinkedDNSRecord"][] | null;
+            /** @description Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown) */
+            health?: string;
             /** @description Unique service identifier */
             id: string;
             /** @description Canonical IP address of linked IP Allocation, if any */
@@ -4318,6 +4374,8 @@ export interface components {
              * @description UTC creation timestamp
              */
             created_at: string;
+            /** @description Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown) */
+            health?: string;
             /** @description Unique node identifier */
             id: string;
             /**
@@ -4368,6 +4426,8 @@ export interface components {
              * @description UTC creation timestamp
              */
             created_at: string;
+            /** @description Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown) */
+            health?: string;
             /** @description Unique node identifier */
             id: string;
             /** @description IP addresses assigned to this node across all subnets */

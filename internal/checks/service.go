@@ -61,6 +61,7 @@ type Service struct {
 	cancel     context.CancelFunc
 	loops      map[string]context.CancelFunc
 	checkLocks map[string]*sync.Mutex
+	healthSubs map[chan HealthChangeEvent]struct{}
 	wg         sync.WaitGroup
 }
 
@@ -105,6 +106,45 @@ func NewService(repo db.CheckRepository, results db.CheckResultRepository, opts 
 		maintenanceInterval: maintInterval,
 		loops:               make(map[string]context.CancelFunc),
 		checkLocks:          make(map[string]*sync.Mutex),
+		healthSubs:          make(map[chan HealthChangeEvent]struct{}),
+	}
+}
+
+// SubscribeHealthChanges subscribes to live Check Health change events (e.g. for dashboard SSE).
+// Callers must invoke the returned unsubscribe function when disconnecting.
+func (s *Service) SubscribeHealthChanges() (<-chan HealthChangeEvent, func()) {
+	ch := make(chan HealthChangeEvent, 64)
+	s.mu.Lock()
+	if s.healthSubs == nil {
+		s.healthSubs = make(map[chan HealthChangeEvent]struct{})
+	}
+	s.healthSubs[ch] = struct{}{}
+	s.mu.Unlock()
+
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			s.mu.Lock()
+			delete(s.healthSubs, ch)
+			s.mu.Unlock()
+		})
+	}
+	return ch, unsubscribe
+}
+
+func (s *Service) publishHealthChange(ev HealthChangeEvent) {
+	s.mu.Lock()
+	subs := make([]chan HealthChangeEvent, 0, len(s.healthSubs))
+	for ch := range s.healthSubs {
+		subs = append(subs, ch)
+	}
+	s.mu.Unlock()
+
+	for _, ch := range subs {
+		select {
+		case ch <- ev:
+		default:
+		}
 	}
 }
 
@@ -469,6 +509,13 @@ func (s *Service) CreateCheck(ctx context.Context, input CreateCheckInput) (Chec
 	if chk.Enabled {
 		s.startLoop(chk)
 	}
+	s.publishHealthChange(HealthChangeEvent{
+		CheckID:    chk.ID,
+		Health:     chk.Health,
+		EntityType: chk.EntityType,
+		EntityID:   chk.EntityID,
+		ChangedAt:  now,
+	})
 	return chk, nil
 }
 
@@ -847,6 +894,15 @@ func (s *Service) UpdateCheck(ctx context.Context, id string, input UpdateCheckI
 	} else {
 		s.stopLoop(chk.ID)
 	}
+	if chk.Health != existing.Health || chk.EntityType != existing.EntityType || chk.EntityID != existing.EntityID {
+		s.publishHealthChange(HealthChangeEvent{
+			CheckID:    chk.ID,
+			Health:     chk.Health,
+			EntityType: chk.EntityType,
+			EntityID:   chk.EntityID,
+			ChangedAt:  now,
+		})
+	}
 	return chk, nil
 }
 
@@ -944,6 +1000,16 @@ func (s *Service) BulkEntityChecksPause(ctx context.Context, input BulkEntityChe
 		updated = append(updated, chk)
 	}
 
+	for _, chk := range updated {
+		s.publishHealthChange(HealthChangeEvent{
+			CheckID:    chk.ID,
+			Health:     chk.Health,
+			EntityType: entityType,
+			EntityID:   entityID,
+			ChangedAt:  now,
+		})
+	}
+
 	return BulkEntityChecksPauseResult{
 		EntityType: entityType,
 		EntityID:   entityID,
@@ -967,6 +1033,11 @@ func (s *Service) DeleteCheck(ctx context.Context, id string) error {
 	s.mu.Lock()
 	delete(s.checkLocks, trimmed)
 	s.mu.Unlock()
+	s.publishHealthChange(HealthChangeEvent{
+		CheckID:   trimmed,
+		Health:    HealthUnknown,
+		ChangedAt: s.clock().UTC(),
+	})
 	return nil
 }
 
@@ -1132,6 +1203,16 @@ func (s *Service) executeCheck(ctx context.Context, id string, skipIfInFlight bo
 		StatusCode:       resultRec.StatusCode,
 		ErrorMessage:     resultRec.ErrorMessage,
 		ConditionResults: condResults,
+	}
+
+	if transition != nil {
+		s.publishHealthChange(HealthChangeEvent{
+			CheckID:    updatedCheck.ID,
+			Health:     updatedCheck.Health,
+			EntityType: updatedCheck.EntityType,
+			EntityID:   updatedCheck.EntityID,
+			ChangedAt:  checkedAt,
+		})
 	}
 
 	if emitUnhealthy {
@@ -1397,7 +1478,18 @@ func (s *Service) reconcileExpiredSnoozeLocked(ctx context.Context, rec db.Check
 				return rec, err
 			}
 		}
-		return s.repo.UpdateCheckPauseState(ctx, rec.ID, true, nil, nil, expiredAt)
+		updated, err := s.repo.UpdateCheckPauseState(ctx, rec.ID, true, nil, nil, expiredAt)
+		if err != nil {
+			return db.CheckRecord{}, err
+		}
+		s.publishHealthChange(HealthChangeEvent{
+			CheckID:    updated.ID,
+			Health:     effectiveHealth(updated, now),
+			EntityType: updated.EntityType,
+			EntityID:   updated.EntityID,
+			ChangedAt:  now,
+		})
+		return updated, nil
 	}
 	// Disabled and snooze expired: clear stale snooze_until while preserving paused_since.
 	return s.repo.UpdateCheckPauseState(ctx, rec.ID, false, nil, rec.PausedSince, now)

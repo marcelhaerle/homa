@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"homa/internal/auth"
+	"homa/internal/checks"
 	"homa/internal/inventory"
 )
 
@@ -107,7 +108,7 @@ type listNodesOutput struct {
 	Body inventory.NodeListResult
 }
 
-func registerInventoryRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *inventory.Service) {
+func registerInventoryRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *inventory.Service, checksSvc *checks.Service) {
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "list-tags",
 		Method:      http.MethodGet,
@@ -207,6 +208,9 @@ func registerInventoryRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *in
 		if err != nil {
 			return nil, mapInventoryError(err)
 		}
+		if err := enrichEntityHealth(ctx, checksSvc, "node", res.Items, func(n *inventory.Node) string { return n.ID }, func(n *inventory.Node, h string) { n.Health = h }); err != nil {
+			return nil, huma.Error500InternalServerError("failed to resolve node health", err)
+		}
 		return &listNodesOutput{Body: res}, nil
 	})
 
@@ -266,6 +270,11 @@ func registerInventoryRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *in
 		if err != nil {
 			return nil, mapInventoryError(err)
 		}
+		single := []inventory.Node{detail.Node}
+		if err := enrichEntityHealth(ctx, checksSvc, "node", single, func(n *inventory.Node) string { return n.ID }, func(n *inventory.Node, h string) { n.Health = h }); err != nil {
+			return nil, huma.Error500InternalServerError("failed to resolve node health", err)
+		}
+		detail.Node = single[0]
 		return &nodeDetailOutput{Body: detail}, nil
 	})
 
@@ -309,6 +318,41 @@ func registerInventoryRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *in
 		}
 		return nil, nil
 	})
+}
+
+func enrichEntityHealth[T any](
+	ctx context.Context,
+	checksSvc *checks.Service,
+	entityType string,
+	items []T,
+	getID func(*T) string,
+	setHealth func(*T, string),
+) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if checksSvc == nil {
+		for i := range items {
+			setHealth(&items[i], string(checks.HealthUnknown))
+		}
+		return nil
+	}
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = getID(&items[i])
+	}
+	healthMap, err := checksSvc.EntityHealthMap(ctx, entityType, ids)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		if h, ok := healthMap[getID(&items[i])]; ok {
+			setHealth(&items[i], string(h))
+		} else {
+			setHealth(&items[i], string(checks.HealthUnknown))
+		}
+	}
+	return nil
 }
 
 func mapInventoryError(err error) error {

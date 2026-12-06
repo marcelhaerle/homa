@@ -620,4 +620,51 @@ describe("Homa Services Directory & Global Search UI", () => {
     expect(await screen.findByRole("link", { name: "Jellyfin" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Proxmox VE UI" })).not.toBeInTheDocument();
   });
+
+  it("renders a Health column showing each Service's derived Entity Health", async () => {
+    const servicesWithHealth: InventoryService[] = [
+      { ...sampleServices[0], health: "healthy" },
+      { ...sampleServices[1], health: "unhealthy" },
+      { ...sampleServices[2], health: "paused" },
+      {
+        ...sampleServices[0],
+        id: "svc-unmonitored",
+        name: "Unmonitored Worker",
+        health: "unknown",
+      },
+    ];
+
+    server.use(
+      http.get("/api/v1/tags", () => HttpResponse.json({ tags: [coreTag, mediaTag] })),
+      http.get("/api/v1/nodes/tree", () => HttpResponse.json({ roots: sampleNodesTree })),
+      http.get("/api/v1/services", () =>
+        HttpResponse.json({
+          items: servicesWithHealth,
+          total: servicesWithHealth.length,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+          app_types: ["proxmox", "jellyfin", "technitium"],
+        }),
+      ),
+    );
+
+    render(<App initialPath="/services" />);
+
+    expect(await screen.findByRole("columnheader", { name: /^health$/i })).toBeInTheDocument();
+    const proxmoxRow = screen.getByRole("link", { name: "Proxmox VE UI" }).closest("tr");
+    const jellyfinRow = screen.getByRole("link", { name: "Jellyfin" }).closest("tr");
+    const dnsRow = screen.getByRole("link", { name: "Technitium DNS" }).closest("tr");
+    const unknownRow = screen.getByRole("link", { name: "Unmonitored Worker" }).closest("tr");
+
+    expect(proxmoxRow).not.toBeNull();
+    expect(jellyfinRow).not.toBeNull();
+    expect(dnsRow).not.toBeNull();
+    expect(unknownRow).not.toBeNull();
+
+    expect(within(proxmoxRow as HTMLElement).getByText("Healthy")).toBeInTheDocument();
+    expect(within(dnsRow as HTMLElement).getByText("Unhealthy")).toBeInTheDocument();
+    expect(within(jellyfinRow as HTMLElement).getByText("Paused")).toBeInTheDocument();
+    expect(within(unknownRow as HTMLElement).getByText("Unknown")).toBeInTheDocument();
+  });
 });

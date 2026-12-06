@@ -72,6 +72,7 @@ type HostedService struct {
 	Notes          string             `json:"notes" doc:"Markdown documentation notes"`
 	Online         *bool              `json:"online,omitempty" doc:"Last scan-observed port reachability state (omitted if never scanned)"`
 	LastSeenAt     *time.Time         `json:"last_seen_at,omitempty" doc:"UTC timestamp when this service port was last observed live by a scan"`
+	Health         string             `json:"health,omitempty" doc:"Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown)"`
 	DNSRecords     []LinkedDNSRecord  `json:"dns_records,omitempty" doc:"DNS records linked to this service or its IP allocation (populated on detail responses)"`
 	ProxyRoutes    []LinkedProxyRoute `json:"proxy_routes,omitempty" doc:"Reverse proxy routes targeting this service (populated on detail responses)"`
 	CreatedAt      time.Time          `json:"created_at" doc:"UTC creation timestamp"`

@@ -9,6 +9,7 @@ import (
 
 	"homa/internal/auth"
 	"homa/internal/automation"
+	"homa/internal/checks"
 	"homa/internal/discovery"
 	"homa/internal/inventory"
 	"homa/internal/jobs"
@@ -63,6 +64,7 @@ type DashboardSummary struct {
 	GeneratedAt time.Time                            `json:"generated_at" doc:"UTC timestamp when this summary was computed"`
 	Nodes       inventory.EntityHealthCounts         `json:"nodes" doc:"Total vs. online/offline Node telemetry counts"`
 	Services    inventory.EntityHealthCounts         `json:"services" doc:"Total vs. online/offline Service telemetry counts"`
+	Checks      checks.DashboardChecksSummary        `json:"checks" doc:"Monitoring Check Health counts and currently Unhealthy Checks"`
 	Subnets     []inventory.SubnetUtilizationSummary `json:"subnets" doc:"Per-subnet IPAM utilization metrics ordered by highest utilization"`
 	Discovery   DashboardDiscoverySummary            `json:"discovery" doc:"Discovery Inbox pending counts and latest scan status"`
 	Automation  DashboardAutomationSummary           `json:"automation" doc:"Automation Target sync and drift summary"`
@@ -75,7 +77,7 @@ type dashboardSummaryOutput struct {
 }
 
 func registerDashboardRoutes(humaAPI huma.API, deps Dependencies) {
-	if deps.Inventory == nil && deps.Discovery == nil && deps.Automation == nil && deps.Jobs == nil {
+	if deps.Inventory == nil && deps.Discovery == nil && deps.Automation == nil && deps.Jobs == nil && deps.Checks == nil {
 		return
 	}
 
@@ -91,7 +93,10 @@ func registerDashboardRoutes(humaAPI huma.API, deps Dependencies) {
 	}, func(ctx context.Context, _ *struct{}) (*dashboardSummaryOutput, error) {
 		summary := DashboardSummary{
 			GeneratedAt: time.Now().UTC(),
-			Subnets:     []inventory.SubnetUtilizationSummary{},
+			Checks: checks.DashboardChecksSummary{
+				UnhealthyChecks: []checks.DashboardUnhealthyCheck{},
+			},
+			Subnets: []inventory.SubnetUtilizationSummary{},
 			Automation: DashboardAutomationSummary{
 				Targets: []DashboardAutomationTarget{},
 			},
@@ -109,6 +114,14 @@ func registerDashboardRoutes(humaAPI huma.API, deps Dependencies) {
 			summary.Nodes = invSummary.Nodes
 			summary.Services = invSummary.Services
 			summary.Subnets = invSummary.Subnets
+		}
+
+		if deps.Checks != nil {
+			checkSummary, err := deps.Checks.DashboardSummary(ctx)
+			if err != nil {
+				return nil, huma.Error500InternalServerError("failed to aggregate check health dashboard summary", err)
+			}
+			summary.Checks = checkSummary
 		}
 
 		if deps.Discovery != nil {

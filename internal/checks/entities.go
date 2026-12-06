@@ -246,6 +246,137 @@ func (s *Service) GetEntityHealth(ctx context.Context, rawEntityType, rawEntityI
 	return summary, nil
 }
 
+// DashboardSummary aggregates Check Health counts and currently Unhealthy Checks for the Home Dashboard.
+func (s *Service) DashboardSummary(ctx context.Context) (DashboardChecksSummary, error) {
+	records, err := s.repo.ListAllChecks(ctx)
+	if err != nil {
+		return DashboardChecksSummary{}, err
+	}
+
+	now := s.clock().UTC()
+	summary := DashboardChecksSummary{
+		Total:           len(records),
+		UnhealthyChecks: []DashboardUnhealthyCheck{},
+	}
+
+	needSnapshot := false
+	unhealthyRecs := make([]Check, 0)
+	for _, rec := range records {
+		rec, err = s.reconcileExpiredSnooze(ctx, rec, now)
+		if err != nil {
+			return DashboardChecksSummary{}, err
+		}
+		chk, mapErr := mapCheckRecordAt(rec, now)
+		if mapErr != nil {
+			continue
+		}
+		switch chk.Health {
+		case HealthHealthy:
+			summary.Healthy++
+		case HealthUnhealthy:
+			summary.Unhealthy++
+			if chk.EntityType != "" && chk.EntityID != "" {
+				needSnapshot = true
+			}
+			unhealthyRecs = append(unhealthyRecs, chk)
+		case HealthPaused:
+			summary.Paused++
+		default:
+			summary.Unknown++
+		}
+	}
+
+	var snap *inventorySnapshot
+	if needSnapshot {
+		if loaded, snapErr := s.loadInventorySnapshot(ctx); snapErr == nil {
+			snap = loaded
+		}
+	}
+
+	for _, chk := range unhealthyRecs {
+		if snap != nil {
+			enrichCheck(&chk, snap)
+		}
+		summary.UnhealthyChecks = append(summary.UnhealthyChecks, DashboardUnhealthyCheck{
+			ID:            chk.ID,
+			Name:          chk.Name,
+			Type:          chk.Type,
+			Target:        chk.Target,
+			EntityType:    chk.EntityType,
+			EntityID:      chk.EntityID,
+			EntityLabel:   chk.EntityLabel,
+			LastCheckedAt: chk.LastRunAt,
+			LastError:     chk.LastError,
+		})
+	}
+
+	sort.Slice(summary.UnhealthyChecks, func(i, j int) bool {
+		li := strings.ToLower(summary.UnhealthyChecks[i].Name)
+		lj := strings.ToLower(summary.UnhealthyChecks[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		return summary.UnhealthyChecks[i].ID < summary.UnhealthyChecks[j].ID
+	})
+
+	return summary, nil
+}
+
+// EntityHealthMap computes derived Entity Health for each requested Entity ID of the given type.
+// Entities with no linked Checks map to HealthUnknown. Health never cascades between Entities.
+func (s *Service) EntityHealthMap(ctx context.Context, rawEntityType string, entityIDs []string) (map[string]HealthState, error) {
+	result := make(map[string]HealthState, len(entityIDs))
+	if len(entityIDs) == 0 {
+		return result, nil
+	}
+	entityType := strings.ToLower(strings.TrimSpace(rawEntityType))
+	wanted := make(map[string]struct{}, len(entityIDs))
+	for _, id := range entityIDs {
+		trimmed := strings.TrimSpace(id)
+		if trimmed != "" {
+			wanted[trimmed] = struct{}{}
+			result[trimmed] = HealthUnknown
+		}
+	}
+	if len(wanted) == 0 || entityType == "" {
+		return result, nil
+	}
+
+	records, err := s.repo.ListAllChecks(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	now := s.clock().UTC()
+	byEntity := make(map[string][]Check)
+	for _, rec := range records {
+		if strings.ToLower(strings.TrimSpace(rec.EntityType)) != entityType {
+			continue
+		}
+		eid := strings.TrimSpace(rec.EntityID)
+		if eid == "" {
+			continue
+		}
+		if _, ok := wanted[eid]; !ok {
+			continue
+		}
+		rec, err = s.reconcileExpiredSnooze(ctx, rec, now)
+		if err != nil {
+			return nil, err
+		}
+		chk, mapErr := mapCheckRecordAt(rec, now)
+		if mapErr != nil {
+			continue
+		}
+		byEntity[eid] = append(byEntity[eid], chk)
+	}
+
+	for eid, linked := range byEntity {
+		result[eid] = deriveEntityHealth(linked)
+	}
+	return result, nil
+}
+
 // ListSuggestions computes on-demand suggested Checks across the inventory (or filtered to one Entity),
 // omitting any suggestion whose target is already covered by an existing Check.
 func (s *Service) ListSuggestions(ctx context.Context, rawEntityType, rawEntityID string) (CheckSuggestionListResult, error) {

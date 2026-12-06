@@ -484,6 +484,14 @@ export const handlers = [
       generated_at: "2026-11-29T10:00:00Z",
       nodes: { total: 0, online: 0, offline: 0, unknown: 0 },
       services: { total: 0, online: 0, offline: 0, unknown: 0 },
+      checks: {
+        total: 0,
+        healthy: 0,
+        unhealthy: 0,
+        paused: 0,
+        unknown: 0,
+        unhealthy_checks: [],
+      },
       subnets: [],
       discovery: { pending_count: 0, ignored_count: 0, promoted_count: 0, merged_count: 0 },
       automation: {

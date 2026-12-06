@@ -173,6 +173,38 @@ type EntityHealthSummary struct {
 	Suggestions     []CheckSuggestion `json:"suggestions" doc:"Suggested Checks for this Entity not yet covered by any Check"`
 }
 
+// DashboardUnhealthyCheck summarizes a currently Unhealthy Check for the Home Dashboard.
+type DashboardUnhealthyCheck struct {
+	ID            string     `json:"id" doc:"Check identifier"`
+	Name          string     `json:"name" doc:"Human-readable Check name"`
+	Type          CheckType  `json:"type" doc:"Check type"`
+	Target        string     `json:"target" doc:"Check target"`
+	EntityType    string     `json:"entity_type,omitempty" doc:"Linked Entity type, if any"`
+	EntityID      string     `json:"entity_id,omitempty" doc:"Linked Entity ID, if any"`
+	EntityLabel   string     `json:"entity_label,omitempty" doc:"Resolved linked Entity label, if any"`
+	LastCheckedAt *time.Time `json:"last_checked_at,omitempty" doc:"UTC timestamp of most recent run"`
+	LastError     string     `json:"last_error,omitempty" doc:"Most recent Check run or Condition error"`
+}
+
+// DashboardChecksSummary aggregates Check Health counts and currently Unhealthy Checks for the Home Dashboard.
+type DashboardChecksSummary struct {
+	Total           int                       `json:"total" doc:"Total configured Checks"`
+	Healthy         int                       `json:"healthy" doc:"Checks currently Healthy"`
+	Unhealthy       int                       `json:"unhealthy" doc:"Checks currently Unhealthy"`
+	Paused          int                       `json:"paused" doc:"Checks currently Paused (disabled or snoozed)"`
+	Unknown         int                       `json:"unknown" doc:"Checks with no runs yet (Unknown)"`
+	UnhealthyChecks []DashboardUnhealthyCheck `json:"unhealthy_checks" doc:"Currently Unhealthy Checks ordered by name"`
+}
+
+// HealthChangeEvent is broadcast to live SSE subscribers whenever a Check's Health changes.
+type HealthChangeEvent struct {
+	CheckID    string      `json:"check_id"`
+	Health     HealthState `json:"health"`
+	EntityType string      `json:"entity_type,omitempty"`
+	EntityID   string      `json:"entity_id,omitempty"`
+	ChangedAt  time.Time   `json:"changed_at"`
+}
+
 // Check is a first-class monitoring Entity with its configuration and derived Health.
 type Check struct {
 	ID                      string                `json:"id" doc:"Unique Check identifier"`

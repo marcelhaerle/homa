@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { type JobRun, fetchSystemHealth, getDashboardSummary } from "@/lib/api/client";
 import { formatShortTimestamp, syncStatusLabel, syncStatusTone } from "@/lib/automation";
+import { formatCheckType } from "@/lib/checks";
 import {
   formatJobDuration,
   formatJobStatus,
@@ -66,6 +67,8 @@ export function OverviewPage() {
   const subnets = summary?.subnets ?? [];
   const targets = summary?.automation.targets ?? [];
   const recentJobs = summary?.recent_jobs ?? [];
+  const checksSummary = summary?.checks;
+  const unhealthyChecks = checksSummary?.unhealthy_checks ?? [];
 
   const automationHeadline = resolveAutomationHeadline(summary?.automation);
 
@@ -269,6 +272,116 @@ export function OverviewPage() {
               </div>
             </Link>
           </section>
+
+          {/* Monitoring Health Tile */}
+          {checksSummary && (
+            <section aria-label="Monitoring Health" className="space-y-4">
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="text-[12px] font-medium uppercase tracking-wider text-ink-subtle">
+                  Monitoring Health
+                </h3>
+                <Link
+                  to="/checks"
+                  className="text-[12px] text-ink-muted transition-colors duration-150 hover:text-ink"
+                >
+                  View all checks
+                </Link>
+              </div>
+
+              <div className="bg-surface px-5 py-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-2xl font-semibold tabular-nums text-ink">
+                      {checksSummary.total}
+                    </span>
+                    <span className="text-[12px] text-ink-muted">checks</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] tabular-nums">
+                    <StatusIndicator tone="ok" label={`${checksSummary.healthy} Healthy`} />
+                    <StatusIndicator
+                      tone={checksSummary.unhealthy > 0 ? "err" : "neutral"}
+                      label={`${checksSummary.unhealthy} Unhealthy`}
+                    />
+                    <StatusIndicator
+                      tone={checksSummary.paused > 0 ? "warn" : "neutral"}
+                      label={`${checksSummary.paused} Paused`}
+                    />
+                    {checksSummary.unknown > 0 && (
+                      <StatusIndicator tone="neutral" label={`${checksSummary.unknown} Unknown`} />
+                    )}
+                  </div>
+                </div>
+
+                {checksSummary.total === 0 ? (
+                  <div className="bg-canvas px-4 py-3 space-y-1.5">
+                    <p className="text-[13px] font-medium text-ink">No Checks configured yet</p>
+                    <p className="text-[12px] text-ink-muted">
+                      Add HTTP, TCP, DNS, ICMP, or TLS Checks to monitor your homelab inventory.
+                    </p>
+                    <div className="pt-0.5">
+                      <Link
+                        to="/checks"
+                        className="inline-flex items-center gap-1.5 text-[12px] font-medium text-accent hover:underline"
+                      >
+                        <span>Configure Checks</span>
+                        <ArrowRight size={16} strokeWidth={1.5} />
+                      </Link>
+                    </div>
+                  </div>
+                ) : unhealthyChecks.length === 0 ? (
+                  <p className="text-[12px] text-ink-muted">No Unhealthy Checks right now.</p>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+                      Currently Unhealthy
+                    </p>
+                    <div className="space-y-1.5">
+                      {unhealthyChecks.map((chk) => (
+                        <Link
+                          key={chk.id}
+                          to="/checks/$checkId"
+                          params={{ checkId: chk.id }}
+                          className="group flex flex-wrap items-center justify-between gap-3 bg-canvas px-3.5 py-2.5 transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <StatusIndicator
+                                tone="err"
+                                label={chk.name}
+                                className="font-medium text-ink"
+                              />
+                              <span className="bg-surface px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                                {formatCheckType(chk.type)}
+                              </span>
+                              {chk.entity_label && (
+                                <span className="text-[12px] text-ink-muted">
+                                  {chk.entity_label}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px]">
+                              <span className="truncate font-mono text-ink-subtle">
+                                {chk.target}
+                              </span>
+                              {chk.last_error && (
+                                <span className="truncate text-status-err">{chk.last_error}</span>
+                              )}
+                            </div>
+                          </div>
+                          <ArrowRight
+                            size={16}
+                            strokeWidth={1.5}
+                            className="shrink-0 text-ink-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink"
+                          />
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Main Operational Panels: Subnet IPAM Utilization + Automation Target Cards */}
           <section className="grid grid-cols-1 gap-8 xl:grid-cols-12">

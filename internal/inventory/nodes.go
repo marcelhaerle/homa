@@ -75,6 +75,7 @@ type Node struct {
 	Notes        string     `json:"notes" doc:"Markdown documentation notes"`
 	Online       *bool      `json:"online,omitempty" doc:"Last scan-observed online reachability state (omitted if never scanned)"`
 	LastSeenAt   *time.Time `json:"last_seen_at,omitempty" doc:"UTC timestamp when this node was last observed live by a scan"`
+	Health       string     `json:"health,omitempty" doc:"Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown)"`
 	CreatedAt    time.Time  `json:"created_at" doc:"UTC creation timestamp"`
 	UpdatedAt    time.Time  `json:"updated_at" doc:"UTC last-updated timestamp"`
 }

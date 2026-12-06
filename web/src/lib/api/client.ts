@@ -1162,6 +1162,8 @@ export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
 export type WebhookDeliveryListResult = components["schemas"]["WebhookDeliveryListResult"];
 
 export type DashboardSummary = components["schemas"]["DashboardSummary"];
+export type DashboardChecksSummary = components["schemas"]["DashboardChecksSummary"];
+export type DashboardUnhealthyCheck = components["schemas"]["DashboardUnhealthyCheck"];
 export type EntityHealthCounts = components["schemas"]["EntityHealthCounts"];
 export type SubnetUtilizationSummary = components["schemas"]["SubnetUtilizationSummary"];
 export type DashboardDiscoverySummary = components["schemas"]["DashboardDiscoverySummary"];
@@ -1247,6 +1249,14 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   }
   return {
     ...data,
+    checks: {
+      total: data.checks?.total ?? 0,
+      healthy: data.checks?.healthy ?? 0,
+      unhealthy: data.checks?.unhealthy ?? 0,
+      paused: data.checks?.paused ?? 0,
+      unknown: data.checks?.unknown ?? 0,
+      unhealthy_checks: data.checks?.unhealthy_checks ?? [],
+    },
     subnets: data.subnets ?? [],
     recent_jobs: data.recent_jobs ?? [],
     automation: {

@@ -424,4 +424,50 @@ describe("Homa hierarchical Nodes, Tags, and Markdown Notes UI", () => {
     });
     expect(await screen.findByRole("heading", { name: "Maintenance Window" })).toBeInTheDocument();
   });
+
+  it("renders a Health column showing each Node's derived Entity Health", async () => {
+    const nodesWithHealth: InventoryNode[] = [
+      { ...sampleNodes[0], health: "healthy" },
+      { ...sampleNodes[1], health: "unhealthy" },
+      { ...sampleNodes[2], health: "paused" },
+      {
+        ...sampleNodes[0],
+        id: "node-unmonitored",
+        name: "unmonitored-box",
+        health: "unknown",
+      },
+    ];
+
+    server.use(
+      http.get("/api/v1/tags", () => HttpResponse.json({ tags: [prodTag, edgeTag] })),
+      http.get("/api/v1/nodes/tree", () => HttpResponse.json({ roots: sampleTree })),
+      http.get("/api/v1/nodes", () =>
+        HttpResponse.json({
+          items: nodesWithHealth,
+          total: nodesWithHealth.length,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        }),
+      ),
+    );
+
+    render(<App initialPath="/nodes" />);
+
+    expect(await screen.findByRole("columnheader", { name: /^health$/i })).toBeInTheDocument();
+    const pveRow = screen.getAllByRole("link", { name: "pve-01" })[0]?.closest("tr") ?? null;
+    const workerRow = screen.getByRole("link", { name: "k3s-worker-1" }).closest("tr");
+    const swRow = screen.getByRole("link", { name: "core-switch" }).closest("tr");
+    const unknownRow = screen.getByRole("link", { name: "unmonitored-box" }).closest("tr");
+
+    expect(pveRow).not.toBeNull();
+    expect(workerRow).not.toBeNull();
+    expect(swRow).not.toBeNull();
+    expect(unknownRow).not.toBeNull();
+
+    expect(within(pveRow as HTMLElement).getByText("Healthy")).toBeInTheDocument();
+    expect(within(workerRow as HTMLElement).getByText("Unhealthy")).toBeInTheDocument();
+    expect(within(swRow as HTMLElement).getByText("Paused")).toBeInTheDocument();
+    expect(within(unknownRow as HTMLElement).getByText("Unknown")).toBeInTheDocument();
+  });
 });

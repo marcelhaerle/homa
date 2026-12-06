@@ -250,6 +250,25 @@ describe("Operational Home Dashboard UI & Live SSE Updates", () => {
       generated_at: "2026-11-29T10:00:00Z",
       nodes: { total: 6, online: 5, offline: 1, unknown: 0 },
       services: { total: 12, online: 11, offline: 1, unknown: 0 },
+      checks: {
+        total: 4,
+        healthy: 2,
+        unhealthy: 1,
+        paused: 1,
+        unknown: 0,
+        unhealthy_checks: [
+          {
+            id: "chk-unhealthy-1",
+            name: "Edge Ingress HTTPS",
+            type: "http",
+            target: "https://edge.homelab.local/healthz",
+            entity_type: "service",
+            entity_id: "svc-edge",
+            entity_label: "Edge Ingress",
+            last_error: "status 503 does not match 2xx",
+          },
+        ],
+      },
       subnets: [
         {
           id: "sub-lan",
@@ -407,5 +426,104 @@ describe("Operational Home Dashboard UI & Live SSE Updates", () => {
     expect(await screen.findByText("All in sync")).toBeInTheDocument();
     expect(await screen.findByText("5 pending")).toBeInTheDocument();
     expect(screen.queryByText("Drift Detected")).not.toBeInTheDocument();
+  });
+
+  it("renders the Monitoring Health tile with counts, Unhealthy Check links, and live SSE updates on check_health", async () => {
+    // @ts-expect-error mock browser EventSource
+    globalThis.EventSource = MockEventSource;
+
+    let currentSummary: DashboardSummary = {
+      generated_at: "2026-11-29T10:00:00Z",
+      nodes: { total: 2, online: 2, offline: 0, unknown: 0 },
+      services: { total: 3, online: 3, offline: 0, unknown: 0 },
+      checks: {
+        total: 5,
+        healthy: 2,
+        unhealthy: 2,
+        paused: 1,
+        unknown: 0,
+        unhealthy_checks: [
+          {
+            id: "chk-api",
+            name: "Core API Health",
+            type: "http",
+            target: "https://api.homelab.local/health",
+            entity_type: "service",
+            entity_id: "svc-api",
+            entity_label: "Core API",
+            last_error: "HTTP 503",
+          },
+          {
+            id: "chk-pve",
+            name: "PVE-01 Ping",
+            type: "icmp",
+            target: "10.0.10.10",
+            entity_type: "node",
+            entity_id: "node-pve",
+            entity_label: "pve-01",
+            last_error: "host unreachable",
+          },
+        ],
+      },
+      subnets: [],
+      discovery: { pending_count: 0, ignored_count: 0, promoted_count: 0, merged_count: 0 },
+      automation: {
+        total_targets: 0,
+        in_sync_count: 0,
+        drift_count: 0,
+        error_count: 0,
+        never_synced_count: 0,
+        targets: [],
+      },
+      recent_jobs: [],
+      active_jobs: { running: 0, queued: 0, active_runs: [] },
+    };
+
+    server.use(http.get("/api/v1/dashboard/summary", () => HttpResponse.json(currentSummary)));
+
+    render(<App initialPath="/" />);
+
+    const healthTile = await screen.findByRole("region", { name: /monitoring health/i });
+    expect(within(healthTile).getByText("2 Healthy")).toBeInTheDocument();
+    expect(within(healthTile).getByText("2 Unhealthy")).toBeInTheDocument();
+    expect(within(healthTile).getByText("1 Paused")).toBeInTheDocument();
+
+    const apiLink = within(healthTile).getByRole("link", { name: /core api health/i });
+    expect(apiLink).toHaveAttribute("href", "/checks/chk-api");
+    const pveLink = within(healthTile).getByRole("link", { name: /pve-01 ping/i });
+    expect(pveLink).toHaveAttribute("href", "/checks/chk-pve");
+
+    await waitFor(() => {
+      expect(MockEventSource.instances.some((es) => es.url === "/api/v1/jobs/events")).toBe(true);
+    });
+    const stream = MockEventSource.instances.find((es) => es.url === "/api/v1/jobs/events");
+    expect(stream).toBeDefined();
+
+    // Simulate both unhealthy checks recovering via check_health SSE event.
+    currentSummary = {
+      ...currentSummary,
+      checks: {
+        total: 5,
+        healthy: 4,
+        unhealthy: 0,
+        paused: 1,
+        unknown: 0,
+        unhealthy_checks: [],
+      },
+    };
+
+    act(() => {
+      stream?.emit("check_health", {
+        check_id: "chk-api",
+        health: "healthy",
+        changed_at: "2026-11-29T10:02:00Z",
+      });
+    });
+
+    expect(await within(healthTile).findByText("4 Healthy")).toBeInTheDocument();
+    expect(within(healthTile).getByText("0 Unhealthy")).toBeInTheDocument();
+    expect(
+      within(healthTile).queryByRole("link", { name: /core api health/i }),
+    ).not.toBeInTheDocument();
   });
 });
