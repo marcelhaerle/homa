@@ -15,6 +15,7 @@ import (
 
 	"homa/internal/auth"
 	"homa/internal/automation"
+	"homa/internal/checks"
 	"homa/internal/discovery"
 	"homa/internal/inventory"
 	"homa/internal/jobs"
@@ -33,6 +34,7 @@ type Dependencies struct {
 	Jobs       *jobs.Runner
 	Webhooks   *webhooks.Service
 	Wiki       *wiki.Service
+	Checks     *checks.Service
 	StaticFS   fs.FS
 }
 
@@ -88,17 +90,18 @@ func NewServer(deps Dependencies) *Server {
 	})
 
 	registerAuthRoutes(router, humaAPI, deps.Auth)
-	registerInventoryRoutes(humaAPI, deps.Auth, deps.Inventory)
+	registerInventoryRoutes(humaAPI, deps.Auth, deps.Inventory, deps.Checks)
 	registerIPAMRoutes(humaAPI, deps.Auth, deps.Inventory)
-	registerServiceRoutes(humaAPI, deps.Auth, deps.Inventory)
+	registerServiceRoutes(humaAPI, deps.Auth, deps.Inventory, deps.Checks)
 	registerDNSRoutes(humaAPI, deps.Auth, deps.Inventory)
 	registerProxyRouteRoutes(humaAPI, deps.Auth, deps.Inventory)
-	registerSearchRoutes(humaAPI, deps.Auth, deps.Inventory, deps.Wiki)
+	registerSearchRoutes(humaAPI, deps.Auth, deps.Inventory, deps.Wiki, deps.Checks)
 	registerAutomationRoutes(humaAPI, deps.Auth, deps.Automation)
 	registerDiscoveryRoutes(humaAPI, deps.Auth, deps.Discovery)
-	registerJobRoutes(router, humaAPI, deps.Auth, deps.Jobs)
+	registerJobRoutes(router, humaAPI, deps.Auth, deps.Jobs, deps.Checks)
 	registerWebhookRoutes(humaAPI, deps.Auth, deps.Webhooks)
 	registerWikiRoutes(humaAPI, deps.Auth, deps.Wiki)
+	registerCheckRoutes(humaAPI, deps.Auth, deps.Checks)
 	registerDashboardRoutes(humaAPI, deps)
 
 	// Explicitly return JSON 404 for unknown /api routes instead of falling through to SPA HTML.

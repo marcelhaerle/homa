@@ -4,6 +4,7 @@ import {
   FileText,
   Globe,
   Hash,
+  HeartPulse,
   ListTree,
   Network,
   Server,
@@ -36,6 +37,8 @@ export function MentionIcon({ type, size = 12, className = "shrink-0" }: Mention
       );
     case "automation_target":
       return <Workflow size={size} strokeWidth={1.5} className={className} aria-hidden="true" />;
+    case "check":
+      return <HeartPulse size={size} strokeWidth={1.5} className={className} aria-hidden="true" />;
     default:
       return <FileText size={size} strokeWidth={1.5} className={className} aria-hidden="true" />;
   }

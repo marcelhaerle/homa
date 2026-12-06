@@ -13,6 +13,7 @@ import {
   listServices,
   listTags,
 } from "@/lib/api/client";
+import { resolveCheckHealth } from "@/lib/checks";
 import { flattenNodeTree } from "@/lib/inventory";
 import {
   SERVICE_PROTOCOL_OPTIONS,
@@ -282,6 +283,14 @@ export function ServicesPage() {
         header: () => renderSortHeader("Status", "status"),
         cell: ({ row }) => {
           const resolved = resolveServiceStatus(row.original.status);
+          return <StatusIndicator tone={resolved.tone} label={resolved.label} />;
+        },
+      },
+      {
+        id: "health",
+        header: "Health",
+        cell: ({ row }) => {
+          const resolved = resolveCheckHealth(row.original.health ?? "unknown");
           return <StatusIndicator tone={resolved.tone} label={resolved.label} />;
         },
       },

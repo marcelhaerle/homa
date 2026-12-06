@@ -13,7 +13,7 @@ import (
 func TestMentionRegistryCoversAllInventoryEntityTypes(t *testing.T) {
 	t.Parallel()
 
-	svc := wiki.NewService(nil, wiki.WithMentionables(wiki.AllEntityMentionables(nil, nil)...))
+	svc := wiki.NewService(nil, wiki.WithMentionables(wiki.AllEntityMentionables(nil, nil, nil)...))
 	registry := svc.MentionRegistry()
 
 	for _, entityType := range inventory.AllEntityTypes() {

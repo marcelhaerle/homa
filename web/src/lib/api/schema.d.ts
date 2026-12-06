@@ -380,6 +380,202 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Checks
+         * @description Returns a filtered, sorted, paginated list of monitoring Checks with their current Health and last result summary.
+         */
+        get: operations["list-checks"];
+        put?: never;
+        /**
+         * Create Check
+         * @description Creates a new HTTP(S), TCP, DNS, ICMP, or TLS-certificate monitoring Check Entity with typed Conditions and schedules it on the built-in runner.
+         */
+        post: operations["create-check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check Result retention settings
+         * @description Returns operator retention settings for raw Check Results and hourly rollups (defaults 48h raw, 90d rollups).
+         */
+        get: operations["get-check-retention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Check Result retention settings
+         * @description Updates the raw Check Result retention window (hours), hourly rollup retention window (days), and whether hourly rollups are enabled.
+         */
+        patch: operations["update-check-retention"];
+        trace?: never;
+    };
+    "/api/v1/checks/retention/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Check Result rollup and pruning now
+         * @description Immediately rolls up completed hours of raw Check Results into hourly aggregates (when enabled) and prunes expired raw results and rollups.
+         */
+        post: operations["run-check-retention"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List suggested Checks
+         * @description Computes on-demand suggested Checks across the inventory (or for one Entity), omitting suggestions already covered by an existing Check.
+         */
+        get: operations["list-check-suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check detail
+         * @description Returns full configuration, Conditions, derived Health, consecutive counters, last result summary, and Notes for a Check.
+         */
+        get: operations["get-check"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Check
+         * @description Stops the Check's runner loop and deletes the Check and its recorded results and history.
+         */
+        delete: operations["delete-check"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Check
+         * @description Updates a Check's configuration, Conditions, thresholds, enabled flag, or Markdown Notes.
+         */
+        patch: operations["update-check"];
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check state history
+         * @description Returns persisted Health state transitions and no-data gaps (such as Homa downtime or paused periods) for a Check.
+         */
+        get: operations["get-check-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Check uptime and latency metrics
+         * @description Returns 24h, 7d, and 30d uptime percentages (combining raw results and hourly rollups while excluding gap periods) and response-time sparkline points.
+         */
+        get: operations["get-check-metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Check Results
+         * @description Returns recent Check Results for a Check, newest first.
+         */
+        get: operations["list-check-results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Check now
+         * @description Executes the Check immediately without overlapping any in-flight run, records the Check Result, and updates Health.
+         */
+        post: operations["run-check-now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard/summary": {
         parameters: {
             query?: never;
@@ -796,6 +992,46 @@ export interface paths {
         patch: operations["update-dns-zone"];
         trace?: never;
     };
+    "/api/v1/entities/{entity_type}/{entity_id}/checks/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk pause, snooze, or resume Entity Checks
+         * @description Pauses, snoozes until a future time, or resumes all Checks linked to an Entity in a single action.
+         */
+        post: operations["bulk-pause-entity-checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{entity_type}/{entity_id}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Entity Health and linked Checks
+         * @description Returns derived Health (worst of enabled linked Checks, non-cascading), linked Checks with drift hints, and on-demand suggested Checks for an Entity.
+         */
+        get: operations["get-entity-health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ip-allocations": {
         parameters: {
             query?: never;
@@ -1093,7 +1329,7 @@ export interface paths {
         };
         /**
          * Global cross-entity search
-         * @description Searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL, app type), Tags, and Wiki Pages, returning relevance-ranked grouped results.
+         * @description Searches across Nodes, Subnets, IP Allocations (IP and MAC), Services (name, port, URL, app type), Checks, Tags, and Wiki Pages, returning relevance-ranked grouped results.
          */
         get: operations["global-search"];
         put?: never;
@@ -1699,6 +1935,492 @@ export interface components {
             /** @description Administrator password (minimum 8 characters) */
             password: string;
         };
+        BulkEntityChecksPauseBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/BulkEntityChecksPauseBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description Bulk action to apply to all Checks of this Entity (pause, snooze, or resume)
+             * @enum {string}
+             */
+            action: "pause" | "snooze" | "resume";
+            /**
+             * Format: date-time
+             * @description Required when action is snooze; UTC timestamp until which Checks are snoozed
+             */
+            snooze_until?: string;
+        };
+        BulkEntityChecksPauseResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/BulkEntityChecksPauseResult.json
+             */
+            readonly $schema?: string;
+            /** @description Bulk action applied (pause, snooze, or resume) */
+            action: string;
+            /**
+             * Format: int64
+             * @description Number of Checks updated
+             */
+            affected: number;
+            /** @description Target Entity identifier */
+            entity_id: string;
+            /** @description Target Entity type */
+            entity_type: string;
+            /** @description Updated Checks belonging to this Entity */
+            items: components["schemas"]["Check"][] | null;
+        };
+        Check: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Check.json
+             */
+            readonly $schema?: string;
+            /** @description Typed Conditions that must all pass (AND) */
+            conditions: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description Current consecutive failed runs
+             */
+            consecutive_failures: number;
+            /**
+             * Format: int64
+             * @description Current consecutive passing runs
+             */
+            consecutive_successes: number;
+            /**
+             * Format: date-time
+             * @description Creation timestamp
+             */
+            created_at: string;
+            /** @description DNS record type to query (for dns Checks: A, AAAA, CNAME, TXT, MX, NS, PTR, SRV) */
+            dns_record_type?: string;
+            /** @description Optional DNS resolver address (host or host:port) for dns Checks */
+            dns_resolver?: string;
+            /** @description Present when the linked Entity's current address differs from this Check's target */
+            drift?: components["schemas"]["CheckDrift"];
+            /** @description Whether the runner executes this Check */
+            enabled: boolean;
+            /** @description Frontend route to the linked Entity, when available */
+            entity_detail_url?: string;
+            /** @description Optional linked Entity identifier */
+            entity_id?: string;
+            /** @description Resolved human-readable label of the linked Entity */
+            entity_label?: string;
+            /** @description Optional linked Entity type (node, service, dns_record, proxy_route, etc.) */
+            entity_type?: string;
+            /**
+             * Format: int64
+             * @description Consecutive failures required to flip Health to unhealthy
+             */
+            failure_threshold: number;
+            /** @description Derived Health state (unknown, healthy, unhealthy, paused) */
+            health: string;
+            /** @description Masked HTTP credential metadata for http Checks (never exposes plaintext secrets) */
+            http_auth?: components["schemas"]["HTTPAuthStatus"];
+            /** @description HTTP request method (for http Checks) */
+            http_method?: string;
+            /** @description Unique Check identifier */
+            id: string;
+            /**
+             * Format: int64
+             * @description Execution interval in seconds (minimum 10)
+             */
+            interval_seconds: number;
+            /**
+             * Format: date-time
+             * @description Timestamp of the most recent check.unhealthy alert or reminder
+             */
+            last_alerted_at?: string;
+            /** @description Error message from the most recent run, if any */
+            last_error?: string;
+            /** @description Whether the most recent run passed */
+            last_passed?: boolean;
+            /**
+             * Format: int64
+             * @description Response time in milliseconds of the most recent run
+             */
+            last_response_time_ms?: number;
+            /**
+             * Format: date-time
+             * @description Timestamp of the most recent Check run
+             */
+            last_run_at?: string;
+            /**
+             * Format: date-time
+             * @description Timestamp of the most recent Health transition
+             */
+            last_state_change_at?: string;
+            /** @description Human-readable Check name */
+            name: string;
+            /** @description Markdown documentation Notes */
+            notes?: string;
+            /** @description True when a previously linked Entity was deleted (the Check stays unlinked and continues running) */
+            orphaned: boolean;
+            /**
+             * Format: int64
+             * @description Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
+             */
+            reminder_interval_seconds: number;
+            /**
+             * Format: date-time
+             * @description Optional UTC timestamp until which this Check is snoozed (paused)
+             */
+            snooze_until?: string;
+            /** @description Recent response-time points for inline sparkline rendering */
+            sparkline?: components["schemas"]["CheckSparklinePoint"][] | null;
+            /**
+             * Format: int64
+             * @description Consecutive successes required to flip Health back to healthy
+             */
+            success_threshold: number;
+            /** @description Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp) */
+            target: string;
+            /**
+             * Format: int64
+             * @description Per-run timeout in seconds
+             */
+            timeout_seconds: number;
+            /** @description Check probe type (http, tcp, dns, icmp, or tls) */
+            type: string;
+            /**
+             * Format: date-time
+             * @description Last modification timestamp
+             */
+            updated_at: string;
+            /** @description Uptime percentages for 24h, 7d, and 30d windows (excluding no-data gaps) */
+            uptime?: components["schemas"]["CheckUptimeSummary"];
+        };
+        CheckDrift: {
+            /** @description Current address or target derived from the linked Entity */
+            expected_target: string;
+            /** @description Human-readable explanation of why the target differs from the linked Entity */
+            reason: string;
+        };
+        CheckGap: {
+            /** @description Parent Check identifier */
+            check_id: string;
+            /**
+             * Format: date-time
+             * @description End of the no-data gap
+             */
+            ended_at: string;
+            /** @description Unique gap identifier */
+            id: string;
+            /** @description Reason for the no-data gap (e.g. homa_downtime) */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Start of the no-data gap
+             */
+            started_at: string;
+        };
+        CheckHistoryResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckHistoryResult.json
+             */
+            readonly $schema?: string;
+            /** @description No-data gaps (such as Homa downtime), newest first */
+            gaps: components["schemas"]["CheckGap"][] | null;
+            /** @description Health state transitions, newest first */
+            transitions: components["schemas"]["CheckStateTransition"][] | null;
+        };
+        CheckLatencyPoint: {
+            /**
+             * Format: double
+             * @description Average response time in milliseconds
+             */
+            avg_response_time_ms: number;
+            /**
+             * Format: int64
+             * @description Maximum response time in milliseconds
+             */
+            max_response_time_ms: number;
+            /**
+             * Format: int64
+             * @description Minimum response time in milliseconds
+             */
+            min_response_time_ms: number;
+            /**
+             * Format: double
+             * @description Pass rate between 0 and 1
+             */
+            pass_rate: number;
+            /**
+             * Format: int64
+             * @description Number of passing runs represented by this point
+             */
+            passed_count: number;
+            /** @description Data source: raw or rollup */
+            source: string;
+            /**
+             * Format: date-time
+             * @description Sample or hourly bucket timestamp
+             */
+            timestamp: string;
+            /**
+             * Format: int64
+             * @description Number of runs represented by this point
+             */
+            total_count: number;
+        };
+        CheckListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Checks matching the query */
+            items: components["schemas"]["Check"][] | null;
+            /**
+             * Format: int64
+             * @description Current 1-indexed page number
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description Items per page
+             */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Total matching Checks
+             */
+            total: number;
+            /** @description Whether HOMA_MASTER_KEY is configured for encrypting Check HTTP credentials */
+            vault_configured: boolean;
+            /** @description Actionable guidance when HOMA_MASTER_KEY is missing or invalid */
+            vault_error?: string;
+        };
+        CheckMetrics: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckMetrics.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: double
+             * @description Average response time across the requested window
+             */
+            avg_response_time_ms?: number;
+            /** @description Check identifier */
+            check_id: string;
+            /** @description Chronological response-time points for the requested window */
+            latency_points: components["schemas"]["CheckLatencyPoint"][] | null;
+            /**
+             * Format: int64
+             * @description Maximum response time across the requested window
+             */
+            max_response_time_ms?: number;
+            /**
+             * Format: int64
+             * @description Minimum response time across the requested window
+             */
+            min_response_time_ms?: number;
+            /** @description 24-hour uptime summary */
+            uptime_24h: components["schemas"]["CheckUptimeWindow"];
+            /** @description 30-day uptime summary */
+            uptime_30d: components["schemas"]["CheckUptimeWindow"];
+            /** @description 7-day uptime summary */
+            uptime_7d: components["schemas"]["CheckUptimeWindow"];
+            /** @description Requested latency series window (24h, 7d, or 30d) */
+            window: string;
+        };
+        CheckResult: {
+            /** @description Parent Check identifier */
+            check_id: string;
+            /**
+             * Format: date-time
+             * @description Execution timestamp
+             */
+            checked_at: string;
+            /** @description Per-Condition evaluation results */
+            condition_results: components["schemas"]["ConditionResult"][] | null;
+            /** @description Transport or timeout error message, if any */
+            error_message?: string;
+            /** @description Unique Check Result identifier */
+            id: string;
+            /** @description Whether all Conditions passed */
+            passed: boolean;
+            /**
+             * Format: int64
+             * @description Probe response time in milliseconds
+             */
+            response_time_ms: number;
+            /**
+             * Format: int64
+             * @description HTTP status code, if applicable
+             */
+            status_code?: number;
+        };
+        CheckResultListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckResultListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Check Results, newest first */
+            items: components["schemas"]["CheckResult"][] | null;
+            /**
+             * Format: int64
+             * @description Requested page limit
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Requested offset
+             */
+            offset: number;
+            /**
+             * Format: int64
+             * @description Total recorded Check Results
+             */
+            total: number;
+        };
+        CheckSparklinePoint: {
+            /** @description Whether the sample (or majority of the bucket) passed */
+            passed: boolean;
+            /**
+             * Format: double
+             * @description Response time in milliseconds
+             */
+            response_time_ms: number;
+            /**
+             * Format: date-time
+             * @description Sample or bucket timestamp
+             */
+            timestamp: string;
+        };
+        CheckStateTransition: {
+            /** @description Parent Check identifier */
+            check_id: string;
+            /** @description Previous Health state */
+            from_health: string;
+            /** @description Unique state transition identifier */
+            id: string;
+            /**
+             * Format: date-time
+             * @description Timestamp when the transition occurred
+             */
+            occurred_at: string;
+            /** @description Human-readable transition reason */
+            reason?: string;
+            /** @description New Health state */
+            to_health: string;
+        };
+        CheckSuggestion: {
+            /** @description Suggested Conditions */
+            conditions: components["schemas"]["Condition"][] | null;
+            /** @description Suggested DNS record type (for dns Checks) */
+            dns_record_type?: string;
+            /** @description Entity identifier */
+            entity_id: string;
+            /** @description Human-readable Entity name */
+            entity_label: string;
+            /** @description Entity type (node, service, dns_record, proxy_route) */
+            entity_type: string;
+            /** @description Suggested HTTP method (for http Checks) */
+            http_method?: string;
+            /** @description Suggested Check name */
+            name: string;
+            /** @description Short explanation of why this Check is suggested */
+            reason: string;
+            /** @description Suggested Check target */
+            target: string;
+            /** @description Suggested Check type */
+            type: string;
+        };
+        CheckSuggestionListResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CheckSuggestionListResult.json
+             */
+            readonly $schema?: string;
+            /** @description Suggested Checks not yet covered by any existing Check */
+            items: components["schemas"]["CheckSuggestion"][] | null;
+            /**
+             * Format: int64
+             * @description Total number of suggested Checks
+             */
+            total: number;
+        };
+        CheckUptimeSummary: {
+            /**
+             * Format: double
+             * @description Uptime percentage over the last 24 hours (excluding gaps)
+             */
+            uptime_24h?: number;
+            /**
+             * Format: double
+             * @description Uptime percentage over the last 30 days (excluding gaps)
+             */
+            uptime_30d?: number;
+            /**
+             * Format: double
+             * @description Uptime percentage over the last 7 days (excluding gaps)
+             */
+            uptime_7d?: number;
+        };
+        CheckUptimeWindow: {
+            /**
+             * Format: int64
+             * @description Failing non-gap Check runs in the window
+             */
+            failed_count: number;
+            /**
+             * Format: int64
+             * @description Total seconds of excluded no-data gaps (Homa downtime and paused periods) overlapping this window
+             */
+            gap_seconds: number;
+            /**
+             * Format: int64
+             * @description Passing non-gap Check runs in the window
+             */
+            passed_count: number;
+            /**
+             * Format: int64
+             * @description Total non-gap Check runs in the window
+             */
+            total_count: number;
+            /**
+             * Format: double
+             * @description Percentage of passing runs excluding gap periods (0-100); omitted when no non-gap data exists
+             */
+            uptime_percent?: number;
+            /** @description Window identifier (24h, 7d, or 30d) */
+            window: string;
+        };
+        Condition: {
+            /** @description Condition field (http: status, response_time_ms, body; tcp: connected, response_time_ms; dns: resolved, answer, response_time_ms; icmp: reachable, response_time_ms; tls: cert_days_remaining, response_time_ms) */
+            field: string;
+            /** @description Comparison operator (eq, ne, lt, lte, gt, gte, contains, not_contains) */
+            operator: string;
+            /** @description Expected value (e.g. 200, 2xx, 500, ok, true, 14) */
+            value: string;
+        };
+        ConditionResult: {
+            /** @description Configured expected value */
+            expected: string;
+            /** @description Evaluated Condition field */
+            field: string;
+            /** @description Observed value from the probe */
+            observed: string;
+            /** @description Comparison operator */
+            operator: string;
+            /** @description Whether this Condition passed */
+            passed: boolean;
+        };
         ConfigFieldSchema: {
             /** @description Default value if omitted */
             default_value?: string;
@@ -1801,6 +2523,68 @@ export interface components {
             secrets?: {
                 [key: string]: string;
             };
+        };
+        CreateCheckBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/CreateCheckBody.json
+             */
+            readonly $schema?: string;
+            /** @description Typed Conditions that must all pass (AND); defaults to a sensible Condition for the Check type */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description DNS record type to query (for dns Checks; defaults to A) */
+            dns_record_type?: string;
+            /** @description Optional DNS resolver address (host or host:port) for dns Checks */
+            dns_resolver?: string;
+            /** @description Whether the runner executes this Check (defaults to true) */
+            enabled?: boolean;
+            /** @description Optional linked Entity ID */
+            entity_id?: string;
+            /** @description Optional linked Entity type */
+            entity_type?: string;
+            /**
+             * Format: int64
+             * @description Consecutive failures required to flip Health to unhealthy (defaults to 3)
+             */
+            failure_threshold?: number;
+            /** @description Optional write-only encrypted HTTP credentials (Authorization header, Basic Auth, custom headers) */
+            http_auth?: components["schemas"]["HTTPAuthInput"];
+            /** @description HTTP request method (for http Checks; defaults to GET) */
+            http_method?: string;
+            /**
+             * Format: int64
+             * @description Execution interval in seconds (minimum 10, defaults to 60)
+             */
+            interval_seconds?: number;
+            /** @description Human-readable Check name */
+            name: string;
+            /** @description Markdown documentation Notes */
+            notes?: string;
+            /**
+             * Format: int64
+             * @description Optional repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
+             */
+            reminder_interval_seconds?: number;
+            /**
+             * Format: date-time
+             * @description Optional UTC timestamp until which this Check is snoozed
+             */
+            snooze_until?: string;
+            /**
+             * Format: int64
+             * @description Consecutive successes required to flip Health back to healthy (defaults to 2)
+             */
+            success_threshold?: number;
+            /** @description Probe target (URL for http, host:port for tcp/tls, DNS name for dns, host/IP for icmp) */
+            target: string;
+            /**
+             * Format: int64
+             * @description Per-run timeout in seconds (defaults to 10)
+             */
+            timeout_seconds?: number;
+            /** @description Check probe type (http, tcp, dns, icmp, or tls) */
+            type: string;
         };
         CreateDNSRecordBody: {
             /**
@@ -2083,7 +2867,7 @@ export interface components {
             auth_header_name?: string;
             /** @description Whether deliveries are enabled (defaults to true) */
             enabled?: boolean;
-            /** @description Subscribed event types (discovery.new_items, automation.drift_detected, automation.apply_succeeded, automation.apply_failed) */
+            /** @description Subscribed event types (discovery.new_items, automation.drift_detected, automation.apply_succeeded, automation.apply_failed, check.unhealthy, check.recovered) */
             events: string[] | null;
             /**
              * Format: int64
@@ -2361,6 +3145,35 @@ export interface components {
             /** @description Provider identifier (technitium_dns, caddy) */
             provider_type: string;
         };
+        DashboardChecksSummary: {
+            /**
+             * Format: int64
+             * @description Checks currently Healthy
+             */
+            healthy: number;
+            /**
+             * Format: int64
+             * @description Checks currently Paused (disabled or snoozed)
+             */
+            paused: number;
+            /**
+             * Format: int64
+             * @description Total configured Checks
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Checks currently Unhealthy
+             */
+            unhealthy: number;
+            /** @description Currently Unhealthy Checks ordered by name */
+            unhealthy_checks: components["schemas"]["DashboardUnhealthyCheck"][] | null;
+            /**
+             * Format: int64
+             * @description Checks with no runs yet (Unknown)
+             */
+            unknown: number;
+        };
         DashboardDiscoverySummary: {
             /**
              * Format: int64
@@ -2424,6 +3237,8 @@ export interface components {
             active_jobs: components["schemas"]["ActiveJobsSummary"];
             /** @description Automation Target sync and drift summary */
             automation: components["schemas"]["DashboardAutomationSummary"];
+            /** @description Monitoring Check Health counts and currently Unhealthy Checks */
+            checks: components["schemas"]["DashboardChecksSummary"];
             /** @description Discovery Inbox pending counts and latest scan status */
             discovery: components["schemas"]["DashboardDiscoverySummary"];
             /**
@@ -2439,6 +3254,29 @@ export interface components {
             services: components["schemas"]["EntityHealthCounts"];
             /** @description Per-subnet IPAM utilization metrics ordered by highest utilization */
             subnets: components["schemas"]["SubnetUtilizationSummary"][] | null;
+        };
+        DashboardUnhealthyCheck: {
+            /** @description Linked Entity ID, if any */
+            entity_id?: string;
+            /** @description Resolved linked Entity label, if any */
+            entity_label?: string;
+            /** @description Linked Entity type, if any */
+            entity_type?: string;
+            /** @description Check identifier */
+            id: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp of most recent run
+             */
+            last_checked_at?: string;
+            /** @description Most recent Check run or Condition error */
+            last_error?: string;
+            /** @description Human-readable Check name */
+            name: string;
+            /** @description Check target */
+            target: string;
+            /** @description Check type */
+            type: string;
         };
         DatabaseStatus: {
             /** @description Active database driver */
@@ -2521,6 +3359,54 @@ export interface components {
              * @description Entities with no scan reachability telemetry yet
              */
             unknown: number;
+        };
+        EntityHealthSummary: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/EntityHealthSummary.json
+             */
+            readonly $schema?: string;
+            /** @description Checks linked to this Entity */
+            checks: components["schemas"]["Check"][] | null;
+            /**
+             * Format: int64
+             * @description Number of active (non-paused) Checks linked to this Entity
+             */
+            enabled_checks: number;
+            /** @description Entity identifier */
+            entity_id: string;
+            /** @description Entity type */
+            entity_type: string;
+            /** @description Derived Entity Health (worst of enabled linked Checks; unknown when none or none has run; paused when all are paused) */
+            health: string;
+            /**
+             * Format: int64
+             * @description Number of enabled Healthy Checks
+             */
+            healthy_checks: number;
+            /**
+             * Format: int64
+             * @description Number of paused (disabled or snoozed) Checks
+             */
+            paused_checks: number;
+            /** @description Suggested Checks for this Entity not yet covered by any Check */
+            suggestions: components["schemas"]["CheckSuggestion"][] | null;
+            /**
+             * Format: int64
+             * @description Total Checks linked to this Entity
+             */
+            total_checks: number;
+            /**
+             * Format: int64
+             * @description Number of enabled Unhealthy Checks
+             */
+            unhealthy_checks: number;
+            /**
+             * Format: int64
+             * @description Number of enabled Unknown Checks
+             */
+            unknown_checks: number;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -2609,6 +3495,8 @@ export interface components {
              * @example https://example.com/api/schemas/GlobalSearchResult.json
              */
             readonly $schema?: string;
+            /** @description Matching monitoring Checks (by name, target, type, or notes) */
+            checks?: components["schemas"]["SearchCheckHit"][] | null;
             /** @description Matching DNS records (by FQDN, record name, type, resolved value, service, or notes) */
             dns_records?: components["schemas"]["SearchDNSRecordHit"][] | null;
             /** @description Matching DNS zones (by zone name, target, notes, or tags) */
@@ -2634,6 +3522,48 @@ export interface components {
              * @description Total number of returned hits across all groups
              */
             total: number;
+        };
+        HTTPAuthInput: {
+            /** @description Write-only Authorization header value (omit or leave empty on update to keep existing) */
+            auth_header?: string;
+            /** @description Write-only HTTP Basic Auth credentials (omit on update to keep existing) */
+            basic_auth?: components["schemas"]["HTTPBasicAuthInput"];
+            /** @description Set true to remove the stored Authorization header */
+            clear_auth_header?: boolean;
+            /** @description Set true to remove stored Basic Auth credentials */
+            clear_basic_auth?: boolean;
+            /** @description Custom HTTP headers (omit on update to keep existing; empty value for an existing header name retains its stored secret) */
+            headers?: components["schemas"]["HTTPHeaderInput"][];
+        };
+        HTTPAuthStatus: {
+            /** @description Whether an encrypted Authorization header value is stored */
+            auth_header_configured: boolean;
+            /** @description Masked placeholder shown when an Authorization header is configured */
+            auth_header_masked?: string;
+            /** @description Whether encrypted HTTP Basic Auth credentials are stored */
+            basic_auth_configured: boolean;
+            /** @description Masked placeholder shown when Basic Auth credentials are configured */
+            basic_auth_masked?: string;
+            /** @description Configured custom HTTP headers with masked values */
+            headers?: components["schemas"]["HTTPHeaderMask"][] | null;
+        };
+        HTTPBasicAuthInput: {
+            /** @description HTTP Basic Auth password (write-only, encrypted at rest) */
+            password: string;
+            /** @description HTTP Basic Auth username (write-only, encrypted at rest) */
+            username: string;
+        };
+        HTTPHeaderInput: {
+            /** @description HTTP header name */
+            name: string;
+            /** @description Write-only header value encrypted at rest (leave empty on update to retain existing stored value) */
+            value?: string;
+        };
+        HTTPHeaderMask: {
+            /** @description Custom HTTP header name */
+            name: string;
+            /** @description Masked placeholder for the encrypted header value */
+            value_masked: string;
         };
         HTTPInfo: {
             /** @description HTTP Content-Type response header */
@@ -2691,6 +3621,8 @@ export interface components {
             created_at: string;
             /** @description DNS records linked to this service or its IP allocation (populated on detail responses) */
             dns_records?: components["schemas"]["LinkedDNSRecord"][] | null;
+            /** @description Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown) */
+            health?: string;
             /** @description Unique service identifier */
             id: string;
             /** @description Canonical IP address of linked IP Allocation, if any */
@@ -3442,6 +4374,8 @@ export interface components {
              * @description UTC creation timestamp
              */
             created_at: string;
+            /** @description Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown) */
+            health?: string;
             /** @description Unique node identifier */
             id: string;
             /**
@@ -3492,6 +4426,8 @@ export interface components {
              * @description UTC creation timestamp
              */
             created_at: string;
+            /** @description Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown) */
+            health?: string;
             /** @description Unique node identifier */
             id: string;
             /** @description IP addresses assigned to this node across all subnets */
@@ -4081,6 +5017,37 @@ export interface components {
             resource_type: string;
             summary: string;
         };
+        RetentionRunResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RetentionRunResult.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            pruned_raw_results: number;
+            /** Format: int64 */
+            pruned_rollups: number;
+            /** Format: date-time */
+            ran_at: string;
+            /** Format: int64 */
+            rolled_up_buckets: number;
+        };
+        RetentionSettings: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RetentionSettings.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            raw_retention_hours: number;
+            /** Format: int64 */
+            rollup_retention_days: number;
+            rollups_enabled: boolean;
+            /** Format: date-time */
+            updated_at?: string;
+        };
         ReverseProxyRoute: {
             /**
              * Format: uri
@@ -4165,6 +5132,18 @@ export interface components {
              * @description Total number of pages
              */
             total_pages: number;
+        };
+        RunCheckOutput: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RunCheckOutput.json
+             */
+            readonly $schema?: string;
+            /** @description Updated Check with latest Health and counters */
+            check: components["schemas"]["Check"];
+            /** @description Recorded Check Result from this run */
+            result: components["schemas"]["CheckResult"];
         };
         ScanFinding: {
             /**
@@ -4428,6 +5407,18 @@ export interface components {
             id: string;
             /** @description Inventory subnet name */
             name: string;
+        };
+        SearchCheckHit: {
+            /** @description Derived Health state (unknown, healthy, unhealthy) */
+            health: string;
+            /** @description Unique Check identifier */
+            id: string;
+            /** @description Check name */
+            name: string;
+            /** @description Probe target */
+            target: string;
+            /** @description Check probe type (http or tcp) */
+            type: string;
         };
         SearchDNSRecordHit: {
             /** @description Fully qualified domain name */
@@ -5000,6 +5991,92 @@ export interface components {
             secrets?: {
                 [key: string]: string;
             };
+        };
+        UpdateCheckBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateCheckBody.json
+             */
+            readonly $schema?: string;
+            /** @description Set true to clear the orphaned flag after acknowledging a deleted linked Entity */
+            clear_orphaned?: boolean;
+            /** @description Set true to clear an active snooze immediately */
+            clear_snooze?: boolean;
+            /** @description Complete replacement list of Conditions */
+            conditions?: components["schemas"]["Condition"][];
+            /** @description Updated DNS record type (for dns Checks) */
+            dns_record_type?: string;
+            /** @description Updated DNS resolver address (for dns Checks; empty string uses system resolver) */
+            dns_resolver?: string;
+            /** @description Updated enabled flag */
+            enabled?: boolean;
+            /** @description Updated linked Entity ID */
+            entity_id?: string;
+            /** @description Updated linked Entity type */
+            entity_type?: string;
+            /**
+             * Format: int64
+             * @description Updated consecutive failure threshold
+             */
+            failure_threshold?: number;
+            /** @description Optional write-only encrypted HTTP credentials update (omitted or blank fields keep stored values) */
+            http_auth?: components["schemas"]["HTTPAuthInput"];
+            /** @description Updated HTTP request method */
+            http_method?: string;
+            /**
+             * Format: int64
+             * @description Updated execution interval in seconds (minimum 10)
+             */
+            interval_seconds?: number;
+            /** @description Updated Check name */
+            name?: string;
+            /** @description Updated Markdown documentation Notes */
+            notes?: string;
+            /**
+             * Format: int64
+             * @description Updated repeat interval in seconds for check.unhealthy reminders while Unhealthy (0 = off)
+             */
+            reminder_interval_seconds?: number;
+            /**
+             * Format: date-time
+             * @description Set or extend snooze-until UTC timestamp (must be in the future)
+             */
+            snooze_until?: string;
+            /**
+             * Format: int64
+             * @description Updated consecutive success threshold
+             */
+            success_threshold?: number;
+            /** @description Updated probe target */
+            target?: string;
+            /**
+             * Format: int64
+             * @description Updated per-run timeout in seconds
+             */
+            timeout_seconds?: number;
+            /** @description Updated Check probe type (http, tcp, dns, icmp, or tls) */
+            type?: string;
+        };
+        UpdateCheckRetentionBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateCheckRetentionBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Number of hours to keep raw Check Results (default 48)
+             */
+            raw_retention_hours?: number;
+            /**
+             * Format: int64
+             * @description Number of days to keep hourly rollups (default 90)
+             */
+            rollup_retention_days?: number;
+            /** @description Whether raw Check Results are rolled up into hourly aggregates (default true) */
+            rollups_enabled?: boolean;
         };
         UpdateDNSRecordBody: {
             /**
@@ -6331,6 +7408,449 @@ export interface operations {
             };
         };
     };
+    "list-checks": {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring search by Check name, target, or notes */
+                search?: string;
+                /** @description Filter by Check type */
+                type?: "" | "http" | "tcp" | "dns" | "icmp" | "tls";
+                /** @description Filter by derived Health state */
+                health?: "" | "unknown" | "healthy" | "unhealthy" | "paused";
+                /** @description Filter by linked Entity type */
+                entity_type?: string;
+                /** @description Filter by linked Entity ID */
+                entity_id?: string;
+                /** @description Column to sort by */
+                sort_by?: "name" | "type" | "health" | "interval_seconds" | "last_run_at" | "updated_at";
+                /** @description Sort direction */
+                sort_dir?: "asc" | "desc";
+                /** @description 1-indexed page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCheckBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Check"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-check-retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-check-retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCheckRetentionBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "run-check-retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRunResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-check-suggestions": {
+        parameters: {
+            query?: {
+                /** @description Optional Entity type filter (node, service, dns_record, proxy_route, etc.) */
+                entity_type?: string;
+                /** @description Optional Entity ID filter (requires entity_type) */
+                entity_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckSuggestionListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Check"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCheckBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Check"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-check-history": {
+        parameters: {
+            query?: {
+                /** @description Maximum transitions and gaps to return */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckHistoryResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-check-metrics": {
+        parameters: {
+            query?: {
+                /** @description Latency series window (24h, 7d, or 30d) */
+                window?: "24h" | "7d" | "30d";
+            };
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckMetrics"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-check-results": {
+        parameters: {
+            query?: {
+                /** @description Maximum Check Results to return */
+                limit?: number;
+                /** @description Offset for pagination */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResultListResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "run-check-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Check ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCheckOutput"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-dashboard-summary": {
         parameters: {
             query?: never;
@@ -7282,6 +8802,78 @@ export interface operations {
             };
         };
     };
+    "bulk-pause-entity-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Linked Entity type (node, service, dns_record, proxy_route, etc.) */
+                entity_type: string;
+                /** @description Linked Entity identifier */
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEntityChecksPauseBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEntityChecksPauseResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-entity-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entity type (node, service, dns_record, proxy_route, etc.) */
+                entity_type: string;
+                /** @description Entity identifier */
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityHealthSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-ip-allocations": {
         parameters: {
             query?: {
@@ -8126,7 +9718,7 @@ export interface operations {
     "global-search": {
         parameters: {
             query?: {
-                /** @description Search query matching Nodes, Subnets, IP Allocations (IP/MAC), Services (name/port/URL/app type), Tags, and Wiki Pages */
+                /** @description Search query matching Nodes, Subnets, IP Allocations (IP/MAC), Services (name/port/URL/app type), Checks, Tags, and Wiki Pages */
                 q?: string;
                 /** @description Maximum results returned per entity group */
                 limit?: number;
@@ -9071,7 +10663,7 @@ export interface operations {
             query?: {
                 /** @description Maximum number of recent pages to return */
                 limit?: number;
-                /** @description Filter recently updated Pages by one or more shared tag IDs */
+                /** @description Filter Wiki Pages by one or more shared tag IDs */
                 tag_id?: string[] | null;
             };
             header?: never;
@@ -9137,7 +10729,7 @@ export interface operations {
     "get-wiki-tree": {
         parameters: {
             query?: {
-                /** @description Filter Wiki Page tree by one or more shared tag IDs (keeps ancestors of matching Pages visible) */
+                /** @description Filter Wiki Pages by one or more shared tag IDs */
                 tag_id?: string[] | null;
             };
             header?: never;

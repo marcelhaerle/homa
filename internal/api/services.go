@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"homa/internal/auth"
+	"homa/internal/checks"
 	"homa/internal/inventory"
 )
 
@@ -70,7 +71,7 @@ type serviceOutput struct {
 	Body inventory.HostedService
 }
 
-func registerServiceRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *inventory.Service) {
+func registerServiceRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *inventory.Service, checksSvc *checks.Service) {
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "list-services",
 		Method:      http.MethodGet,
@@ -95,6 +96,9 @@ func registerServiceRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *inve
 		})
 		if err != nil {
 			return nil, mapInventoryError(err)
+		}
+		if err := enrichEntityHealth(ctx, checksSvc, "service", res.Items, func(s *inventory.HostedService) string { return s.ID }, func(s *inventory.HostedService, h string) { s.Health = h }); err != nil {
+			return nil, huma.Error500InternalServerError("failed to resolve service health", err)
 		}
 		return &listServicesOutput{Body: res}, nil
 	})
@@ -142,7 +146,11 @@ func registerServiceRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *inve
 		if err != nil {
 			return nil, mapInventoryError(err)
 		}
-		return &serviceOutput{Body: svc}, nil
+		single := []inventory.HostedService{svc}
+		if err := enrichEntityHealth(ctx, checksSvc, "service", single, func(s *inventory.HostedService) string { return s.ID }, func(s *inventory.HostedService, h string) { s.Health = h }); err != nil {
+			return nil, huma.Error500InternalServerError("failed to resolve service health", err)
+		}
+		return &serviceOutput{Body: single[0]}, nil
 	})
 
 	huma.Register(humaAPI, huma.Operation{

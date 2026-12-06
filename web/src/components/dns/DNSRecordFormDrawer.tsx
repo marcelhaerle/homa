@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
@@ -560,6 +561,16 @@ export function DNSRecordFormDrawer({
           </Button>
         </div>
       </form>
+
+      {open && record && (
+        <div className="mt-6">
+          <EntityChecksPauseSection
+            entityType="dns_record"
+            entityId={record.id}
+            entityLabel={`${record.record_type} ${record.fqdn}`}
+          />
+        </div>
+      )}
 
       {open && record && (
         <EntityWikiSection

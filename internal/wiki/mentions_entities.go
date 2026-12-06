@@ -26,11 +26,13 @@ const (
 	MentionTypeProxyRoute = string(inventory.EntityTypeProxyRoute)
 	// MentionTypeAutomationTarget is the mentionable type key for Automation Targets.
 	MentionTypeAutomationTarget = string(inventory.EntityTypeAutomationTarget)
+	// MentionTypeCheck is the mentionable type key for Monitoring Checks.
+	MentionTypeCheck = string(inventory.EntityTypeCheck)
 )
 
 // AllEntityMentionables returns MentionableType registrations for every Entity type
 // tracked by Homa.
-func AllEntityMentionables(invStore InventoryMentionStore, autoStore AutomationTargetMentionStore) []MentionableType {
+func AllEntityMentionables(invStore InventoryMentionStore, autoStore AutomationTargetMentionStore, checkStore CheckMentionStore) []MentionableType {
 	return []MentionableType{
 		NewNodeMentionable(invStore),
 		NewSubnetMentionable(invStore),
@@ -40,6 +42,7 @@ func AllEntityMentionables(invStore InventoryMentionStore, autoStore AutomationT
 		NewDNSRecordMentionable(invStore),
 		NewProxyRouteMentionable(invStore),
 		NewAutomationTargetMentionable(autoStore),
+		NewCheckMentionable(checkStore),
 	}
 }
 
@@ -483,6 +486,33 @@ func NewAutomationTargetMentionable(store AutomationTargetMentionStore) Mentiona
 
 func automationTargetDetailURL(targetID string) string {
 	return "/targets?target=" + url.QueryEscape(targetID)
+}
+
+// NewCheckMentionable builds the MentionableType registration for Monitoring Checks.
+func NewCheckMentionable(store CheckMentionStore) MentionableType {
+	return newLoadedMentionable(MentionTypeCheck, "Check", func(ctx context.Context) ([]mentionEntry, error) {
+		if store == nil {
+			return nil, nil
+		}
+		list, err := store.ListAllChecks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		entries := make([]mentionEntry, 0, len(list))
+		for _, chk := range list {
+			entries = append(entries, mentionEntry{
+				info: MentionTargetInfo{
+					Type:      MentionTypeCheck,
+					ID:        chk.ID,
+					Label:     chk.Name,
+					DetailURL: "/checks/" + chk.ID,
+					Context:   strings.ToUpper(chk.Type) + " · " + chk.Target,
+				},
+				searchFields: []string{chk.Target, chk.Type, chk.Health},
+			})
+		}
+		return entries, nil
+	})
 }
 
 func matchesAny(q string, candidates ...string) bool {

@@ -115,6 +115,87 @@ type AutomationTargetState struct {
 	UpdatedAt        string         `json:"updated_at"`
 }
 
+type Check struct {
+	ID                      string         `json:"id"`
+	Name                    string         `json:"name"`
+	Type                    string         `json:"type"`
+	Target                  string         `json:"target"`
+	HttpMethod              string         `json:"http_method"`
+	IntervalSeconds         int64          `json:"interval_seconds"`
+	TimeoutSeconds          int64          `json:"timeout_seconds"`
+	ConditionsJson          string         `json:"conditions_json"`
+	FailureThreshold        int64          `json:"failure_threshold"`
+	SuccessThreshold        int64          `json:"success_threshold"`
+	Enabled                 int64          `json:"enabled"`
+	Notes                   string         `json:"notes"`
+	Health                  string         `json:"health"`
+	ConsecutiveFailures     int64          `json:"consecutive_failures"`
+	ConsecutiveSuccesses    int64          `json:"consecutive_successes"`
+	LastRunAt               sql.NullString `json:"last_run_at"`
+	LastStateChangeAt       sql.NullString `json:"last_state_change_at"`
+	LastResponseTimeMs      sql.NullInt64  `json:"last_response_time_ms"`
+	LastPassed              sql.NullInt64  `json:"last_passed"`
+	LastError               string         `json:"last_error"`
+	CreatedAt               string         `json:"created_at"`
+	UpdatedAt               string         `json:"updated_at"`
+	DnsRecordType           string         `json:"dns_record_type"`
+	DnsResolver             string         `json:"dns_resolver"`
+	ReminderIntervalSeconds int64          `json:"reminder_interval_seconds"`
+	LastAlertedAt           sql.NullString `json:"last_alerted_at"`
+	SnoozeUntil             sql.NullString `json:"snooze_until"`
+	PausedSince             sql.NullString `json:"paused_since"`
+	EntityType              string         `json:"entity_type"`
+	EntityID                string         `json:"entity_id"`
+	Orphaned                int64          `json:"orphaned"`
+}
+
+type CheckGap struct {
+	ID        string `json:"id"`
+	CheckID   string `json:"check_id"`
+	StartedAt string `json:"started_at"`
+	EndedAt   string `json:"ended_at"`
+	Reason    string `json:"reason"`
+}
+
+type CheckResult struct {
+	ID                   string        `json:"id"`
+	CheckID              string        `json:"check_id"`
+	CheckedAt            string        `json:"checked_at"`
+	Passed               int64         `json:"passed"`
+	ResponseTimeMs       int64         `json:"response_time_ms"`
+	StatusCode           sql.NullInt64 `json:"status_code"`
+	ErrorMessage         string        `json:"error_message"`
+	ConditionResultsJson string        `json:"condition_results_json"`
+}
+
+type CheckResultRollup struct {
+	CheckID           string  `json:"check_id"`
+	BucketStart       string  `json:"bucket_start"`
+	TotalCount        int64   `json:"total_count"`
+	PassedCount       int64   `json:"passed_count"`
+	FailedCount       int64   `json:"failed_count"`
+	PassRate          float64 `json:"pass_rate"`
+	MinResponseTimeMs int64   `json:"min_response_time_ms"`
+	AvgResponseTimeMs float64 `json:"avg_response_time_ms"`
+	MaxResponseTimeMs int64   `json:"max_response_time_ms"`
+}
+
+type CheckSecret struct {
+	CheckID    string `json:"check_id"`
+	SecretKey  string `json:"secret_key"`
+	Ciphertext string `json:"ciphertext"`
+	UpdatedAt  string `json:"updated_at"`
+}
+
+type CheckStateTransition struct {
+	ID         string `json:"id"`
+	CheckID    string `json:"check_id"`
+	FromHealth string `json:"from_health"`
+	ToHealth   string `json:"to_health"`
+	OccurredAt string `json:"occurred_at"`
+	Reason     string `json:"reason"`
+}
+
 type DiscoveryInboxItem struct {
 	ID                     string         `json:"id"`
 	DedupeKey              string         `json:"dedupe_key"`

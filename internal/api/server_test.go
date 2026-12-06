@@ -13,6 +13,7 @@ import (
 	"homa/internal/api"
 	"homa/internal/auth"
 	"homa/internal/automation"
+	"homa/internal/checks"
 	"homa/internal/db"
 	"homa/internal/inventory"
 	"homa/internal/jobs"
@@ -45,8 +46,11 @@ func newTestHandler(t *testing.T) http.Handler {
 	autoSvc := automation.NewService(autoRepo, secrets.NewVault(""), automation.DefaultRegistry(nil))
 	jobRepo := db.NewSQLiteJobRepository(conn)
 	jobRunner := jobs.NewRunner(jobRepo, jobs.Options{WorkerCount: 1, SchedulerInterval: time.Hour})
+	checkRepo := db.NewSQLiteCheckRepository(conn)
+	checkResultRepo := db.NewSQLCheckResultRepository(conn)
+	checkSvc := checks.NewService(checkRepo, checkResultRepo, checks.Options{})
 	wikiRepo := db.NewSQLiteWikiRepository(conn)
-	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.AllEntityMentionables(invRepo, autoRepo)...))
+	wikiSvc := wiki.NewService(wikiRepo, wiki.WithMentionables(wiki.AllEntityMentionables(invRepo, autoRepo, checkRepo)...))
 
 	staticFS := fstest.MapFS{
 		"index.html":    &fstest.MapFile{Data: []byte("<!doctype html><html><body>Homa App</body></html>")},
@@ -60,6 +64,7 @@ func newTestHandler(t *testing.T) http.Handler {
 		Automation: autoSvc,
 		Jobs:       jobRunner,
 		Wiki:       wikiSvc,
+		Checks:     checkSvc,
 		StaticFS:   staticFS,
 	}).Handler()
 }

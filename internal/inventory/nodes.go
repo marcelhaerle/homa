@@ -75,6 +75,7 @@ type Node struct {
 	Notes        string     `json:"notes" doc:"Markdown documentation notes"`
 	Online       *bool      `json:"online,omitempty" doc:"Last scan-observed online reachability state (omitted if never scanned)"`
 	LastSeenAt   *time.Time `json:"last_seen_at,omitempty" doc:"UTC timestamp when this node was last observed live by a scan"`
+	Health       string     `json:"health,omitempty" doc:"Derived monitoring Entity Health from linked Checks (healthy, unhealthy, paused, unknown)"`
 	CreatedAt    time.Time  `json:"created_at" doc:"UTC creation timestamp"`
 	UpdatedAt    time.Time  `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
@@ -328,12 +329,20 @@ func (s *Service) UpdateNode(ctx context.Context, id string, input UpdateNodeInp
 
 // DeleteNode deletes a node, detaching any direct children and removing its tag assignments.
 func (s *Service) DeleteNode(ctx context.Context, id string) error {
+	var cascadedServices []db.ServiceRecord
+	if s.entityDeleteHook != nil {
+		cascadedServices, _ = s.repo.ListServicesByNode(ctx, id)
+	}
 	deleted, err := s.repo.DeleteNode(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !deleted {
 		return ErrNotFound
+	}
+	s.notifyEntityDeleted(ctx, EntityTypeNode, id)
+	for _, svc := range cascadedServices {
+		s.notifyEntityDeleted(ctx, EntityTypeService, svc.ID)
 	}
 	return nil
 }

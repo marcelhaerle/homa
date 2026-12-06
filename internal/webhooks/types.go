@@ -15,6 +15,10 @@ const (
 	EventAutomationApplySucceeded = "automation.apply_succeeded"
 	// EventAutomationApplyFailed fires when an automation Apply or Auto-Sync fails.
 	EventAutomationApplyFailed = "automation.apply_failed"
+	// EventCheckUnhealthy fires when a Check crosses its failure threshold (or on reminder while Unhealthy).
+	EventCheckUnhealthy = "check.unhealthy"
+	// EventCheckRecovered fires when an Unhealthy Check crosses its success threshold and recovers.
+	EventCheckRecovered = "check.recovered"
 	// EventWebhookTest is sent when an operator test-fires a webhook from Settings.
 	EventWebhookTest = "webhook.test"
 
@@ -75,6 +79,8 @@ var SupportedEvents = []string{
 	EventAutomationDriftDetected,
 	EventAutomationApplySucceeded,
 	EventAutomationApplyFailed,
+	EventCheckUnhealthy,
+	EventCheckRecovered,
 }
 
 // SupportedFormats lists all supported outgoing webhook payload formats.

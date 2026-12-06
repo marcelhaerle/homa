@@ -184,6 +184,10 @@ func ntfyTags(eventType, severity string) string {
 		return "homa,white_check_mark,automation"
 	case EventAutomationApplyFailed:
 		return "homa,rotating_light,automation"
+	case EventCheckUnhealthy:
+		return "homa,rotating_light,check"
+	case EventCheckRecovered:
+		return "homa,white_check_mark,check"
 	case EventWebhookTest:
 		return "homa,test_tube"
 	default:
@@ -231,7 +235,7 @@ func discordFields(data map[string]any) []map[string]any {
 		if len(fields) >= 8 {
 			break
 		}
-		val := fmt.Sprint(data[k])
+		val := formatDiscordFieldValue(data[k])
 		if strings.TrimSpace(val) == "" {
 			continue
 		}
@@ -245,6 +249,16 @@ func discordFields(data map[string]any) []map[string]any {
 		})
 	}
 	return fields
+}
+
+func formatDiscordFieldValue(v any) string {
+	switch v.(type) {
+	case map[string]any, []map[string]any, []any:
+		if raw, err := json.Marshal(v); err == nil {
+			return string(raw)
+		}
+	}
+	return fmt.Sprint(v)
 }
 
 func sanitizeHeaderValue(raw string) string {

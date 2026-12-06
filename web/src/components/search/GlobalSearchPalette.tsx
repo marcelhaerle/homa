@@ -1,5 +1,6 @@
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { globalSearch } from "@/lib/api/client";
+import { formatCheckType, resolveCheckHealth } from "@/lib/checks";
 import { formatNodeType, resolveNodeStatus } from "@/lib/inventory";
 import { resolveAllocationStatus } from "@/lib/ipam";
 import { formatTLSMode } from "@/lib/proxy-routes";
@@ -14,6 +15,7 @@ import {
   CornerDownLeft,
   Globe,
   Hash,
+  HeartPulse,
   ListTree,
   Network,
   Search,
@@ -36,6 +38,7 @@ interface PaletteItem {
     | "DNS Zones"
     | "DNS Records"
     | "Proxy Routes"
+    | "Checks"
     | "Subnets"
     | "IP Allocations"
     | "Tags"
@@ -280,6 +283,20 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
       };
     });
 
+    const checkItems: PaletteItem[] = (data.checks ?? []).map((chk) => {
+      const resolved = resolveCheckHealth(chk.health);
+      return {
+        key: `check:${chk.id}`,
+        group: "Checks",
+        title: chk.name,
+        subtitle: chk.target,
+        monoBadge: formatCheckType(chk.type),
+        statusTone: resolved.tone,
+        statusLabel: resolved.label,
+        onSelect: () => go(() => navigate({ to: "/checks/$checkId", params: { checkId: chk.id } })),
+      };
+    });
+
     const pageItems: PaletteItem[] = (data.pages ?? []).map((page) => ({
       key: `page:${page.id}`,
       group: "Pages",
@@ -291,6 +308,7 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
     const allGroups: { name: PaletteItem["group"]; items: PaletteItem[] }[] = [
       { name: "Nodes" as const, items: nodeItems },
       { name: "Services" as const, items: serviceItems },
+      { name: "Checks" as const, items: checkItems },
       { name: "DNS Zones" as const, items: dnsZoneItems },
       { name: "DNS Records" as const, items: dnsRecordItems },
       { name: "Proxy Routes" as const, items: proxyRouteItems },
@@ -334,6 +352,8 @@ export function GlobalSearchPalette({ open, onClose }: GlobalSearchPaletteProps)
         return <Server size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
       case "Services":
         return <AppWindow size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
+      case "Checks":
+        return <HeartPulse size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
       case "DNS Zones":
         return <Globe size={16} strokeWidth={1.5} className="shrink-0 text-ink-subtle" />;
       case "DNS Records":

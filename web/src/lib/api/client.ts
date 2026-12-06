@@ -1162,6 +1162,8 @@ export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
 export type WebhookDeliveryListResult = components["schemas"]["WebhookDeliveryListResult"];
 
 export type DashboardSummary = components["schemas"]["DashboardSummary"];
+export type DashboardChecksSummary = components["schemas"]["DashboardChecksSummary"];
+export type DashboardUnhealthyCheck = components["schemas"]["DashboardUnhealthyCheck"];
 export type EntityHealthCounts = components["schemas"]["EntityHealthCounts"];
 export type SubnetUtilizationSummary = components["schemas"]["SubnetUtilizationSummary"];
 export type DashboardDiscoverySummary = components["schemas"]["DashboardDiscoverySummary"];
@@ -1247,6 +1249,14 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   }
   return {
     ...data,
+    checks: {
+      total: data.checks?.total ?? 0,
+      healthy: data.checks?.healthy ?? 0,
+      unhealthy: data.checks?.unhealthy ?? 0,
+      paused: data.checks?.paused ?? 0,
+      unknown: data.checks?.unknown ?? 0,
+      unhealthy_checks: data.checks?.unhealthy_checks ?? [],
+    },
     subnets: data.subnets ?? [],
     recent_jobs: data.recent_jobs ?? [],
     automation: {
@@ -1479,4 +1489,274 @@ export async function searchWikiPages(query: string, limit = 20): Promise<WikiSe
     query: data.query ?? query,
     results: data.results ?? [],
   };
+}
+
+export type Check = components["schemas"]["Check"];
+export type CheckHTTPAuthStatus = components["schemas"]["HTTPAuthStatus"];
+export type CheckHTTPHeaderMask = components["schemas"]["HTTPHeaderMask"];
+export type CheckHTTPAuthInput = components["schemas"]["HTTPAuthInput"];
+export type CheckHTTPHeaderInput = components["schemas"]["HTTPHeaderInput"];
+export type CheckCondition = components["schemas"]["Condition"];
+export type CheckConditionResult = components["schemas"]["ConditionResult"];
+export type CheckResult = components["schemas"]["CheckResult"];
+export type CheckStateTransition = components["schemas"]["CheckStateTransition"];
+export type CheckGap = components["schemas"]["CheckGap"];
+export type CheckListResponse = components["schemas"]["CheckListResult"];
+export type CheckResultListResponse = components["schemas"]["CheckResultListResult"];
+export type CheckHistoryResponse = components["schemas"]["CheckHistoryResult"];
+export type RunCheckResponse = components["schemas"]["RunCheckOutput"];
+export type CreateCheckPayload = components["schemas"]["CreateCheckBody"];
+export type UpdateCheckPayload = components["schemas"]["UpdateCheckBody"];
+export type BulkEntityChecksPausePayload = components["schemas"]["BulkEntityChecksPauseBody"];
+export type BulkEntityChecksPauseResponse = components["schemas"]["BulkEntityChecksPauseResult"];
+export type CheckDrift = components["schemas"]["CheckDrift"];
+export type CheckSuggestion = components["schemas"]["CheckSuggestion"];
+export type CheckSuggestionListResponse = components["schemas"]["CheckSuggestionListResult"];
+export type EntityHealthResponse = components["schemas"]["EntityHealthSummary"];
+export type CheckUptimeSummary = components["schemas"]["CheckUptimeSummary"];
+export type CheckSparklinePoint = components["schemas"]["CheckSparklinePoint"];
+export type CheckUptimeWindow = components["schemas"]["CheckUptimeWindow"];
+export type CheckLatencyPoint = components["schemas"]["CheckLatencyPoint"];
+export type CheckMetrics = components["schemas"]["CheckMetrics"];
+export type CheckRetentionSettings = components["schemas"]["RetentionSettings"];
+export type UpdateCheckRetentionPayload = components["schemas"]["UpdateCheckRetentionBody"];
+export type CheckRetentionRunResult = components["schemas"]["RetentionRunResult"];
+
+export interface ListChecksParams {
+  search?: string;
+  type?: "" | "http" | "tcp" | "dns" | "icmp" | "tls";
+  health?: "" | "unknown" | "healthy" | "unhealthy" | "paused";
+  entity_type?: string;
+  entity_id?: string;
+  sort_by?: "name" | "type" | "health" | "interval_seconds" | "last_run_at" | "updated_at";
+  sort_dir?: "asc" | "desc";
+  page?: number;
+  page_size?: number;
+}
+
+export async function listChecks(params: ListChecksParams = {}): Promise<CheckListResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks", {
+    params: { query: params },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load checks"));
+  }
+  return {
+    ...data,
+    items: data.items ?? [],
+  };
+}
+
+export async function getCheck(id: string): Promise<Check> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check"));
+  }
+  return {
+    ...data,
+    conditions: data.conditions ?? [],
+  };
+}
+
+export async function createCheck(payload: CreateCheckPayload): Promise<Check> {
+  const { data, error } = await apiClient.POST("/api/v1/checks", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to create check"));
+  }
+  return {
+    ...data,
+    conditions: data.conditions ?? [],
+  };
+}
+
+export async function updateCheck(id: string, payload: UpdateCheckPayload): Promise<Check> {
+  const { data, error } = await apiClient.PATCH("/api/v1/checks/{id}", {
+    params: { path: { id } },
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update check"));
+  }
+  return {
+    ...data,
+    conditions: data.conditions ?? [],
+  };
+}
+
+export async function deleteCheck(id: string): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/checks/{id}", {
+    params: { path: { id } },
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to delete check"));
+  }
+}
+
+export async function runCheckNow(id: string): Promise<RunCheckResponse> {
+  const { data, error } = await apiClient.POST("/api/v1/checks/{id}/run", {
+    params: { path: { id } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to run check"));
+  }
+  return {
+    check: {
+      ...data.check,
+      conditions: data.check.conditions ?? [],
+    },
+    result: {
+      ...data.result,
+      condition_results: data.result.condition_results ?? [],
+    },
+  };
+}
+
+export async function listCheckResults(
+  id: string,
+  limit = 50,
+  offset = 0,
+): Promise<CheckResultListResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}/results", {
+    params: { path: { id }, query: { limit, offset } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check results"));
+  }
+  return {
+    ...data,
+    items: (data.items ?? []).map((item) => ({
+      ...item,
+      condition_results: item.condition_results ?? [],
+    })),
+  };
+}
+
+export async function getCheckHistory(id: string, limit = 50): Promise<CheckHistoryResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}/history", {
+    params: { path: { id }, query: { limit } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check history"));
+  }
+  return {
+    transitions: data.transitions ?? [],
+    gaps: data.gaps ?? [],
+  };
+}
+
+export async function bulkPauseEntityChecks(
+  entityType: string,
+  entityId: string,
+  payload: BulkEntityChecksPausePayload,
+): Promise<BulkEntityChecksPauseResponse> {
+  const { data, error } = await apiClient.POST(
+    "/api/v1/entities/{entity_type}/{entity_id}/checks/pause",
+    {
+      params: { path: { entity_type: entityType, entity_id: entityId } },
+      body: payload,
+    },
+  );
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update entity checks"));
+  }
+  return {
+    ...data,
+    items: data.items ?? [],
+  };
+}
+
+export interface ListCheckSuggestionsParams {
+  entity_type?: string;
+  entity_id?: string;
+}
+
+export async function listCheckSuggestions(
+  params: ListCheckSuggestionsParams = {},
+): Promise<CheckSuggestionListResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/suggestions", {
+    params: { query: params },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check suggestions"));
+  }
+  return {
+    ...data,
+    items: (data.items ?? []).map((item) => ({
+      ...item,
+      conditions: item.conditions ?? [],
+    })),
+  };
+}
+
+export async function getEntityHealth(
+  entityType: string,
+  entityId: string,
+): Promise<EntityHealthResponse> {
+  const { data, error } = await apiClient.GET("/api/v1/entities/{entity_type}/{entity_id}/health", {
+    params: { path: { entity_type: entityType, entity_id: entityId } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load entity health"));
+  }
+  return {
+    ...data,
+    checks: (data.checks ?? []).map((c) => ({
+      ...c,
+      conditions: c.conditions ?? [],
+    })),
+    suggestions: (data.suggestions ?? []).map((s) => ({
+      ...s,
+      conditions: s.conditions ?? [],
+    })),
+  };
+}
+
+export type CheckMetricsWindow = "24h" | "7d" | "30d";
+
+export async function getCheckMetrics(
+  id: string,
+  window: CheckMetricsWindow = "24h",
+): Promise<CheckMetrics> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/{id}/metrics", {
+    params: { path: { id }, query: { window } },
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load check metrics"));
+  }
+  return {
+    ...data,
+    latency_points: data.latency_points ?? [],
+  };
+}
+
+export async function getCheckRetentionSettings(): Promise<CheckRetentionSettings> {
+  const { data, error } = await apiClient.GET("/api/v1/checks/retention");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to load retention settings"));
+  }
+  return data;
+}
+
+export async function updateCheckRetentionSettings(
+  payload: UpdateCheckRetentionPayload,
+): Promise<CheckRetentionSettings> {
+  const { data, error } = await apiClient.PATCH("/api/v1/checks/retention", {
+    body: payload,
+  });
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to update retention settings"));
+  }
+  return data;
+}
+
+export async function runCheckRetentionMaintenance(): Promise<CheckRetentionRunResult> {
+  const { data, error } = await apiClient.POST("/api/v1/checks/retention/run");
+  if (error || !data) {
+    throw new Error(extractErrorMessage(error, "Failed to run retention maintenance"));
+  }
+  return data;
 }

@@ -14,6 +14,7 @@ import {
   listNodes,
   listTags,
 } from "@/lib/api/client";
+import { resolveCheckHealth } from "@/lib/checks";
 import {
   NODE_STATUS_OPTIONS,
   NODE_TYPE_OPTIONS,
@@ -219,6 +220,14 @@ export function NodesPage() {
         header: () => renderSortHeader("Status", "status"),
         cell: ({ row }) => {
           const resolved = resolveNodeStatus(row.original.status);
+          return <StatusIndicator tone={resolved.tone} label={resolved.label} />;
+        },
+      },
+      {
+        id: "health",
+        header: "Health",
+        cell: ({ row }) => {
+          const resolved = resolveCheckHealth(row.original.health ?? "unknown");
           return <StatusIndicator tone={resolved.tone} label={resolved.label} />;
         },
       },

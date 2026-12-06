@@ -5,8 +5,26 @@ A self-hosted homelab inventory, discovery, and automation control plane. This g
 ## Inventory
 
 **Entity**:
-Any object tracked in the inventory, such as a Node, Subnet, IP Allocation, Service, DNS Zone, DNS Record, Proxy Route, or Automation Target, including entity types added in the future.
+Any object tracked in the inventory, such as a Node, Subnet, IP Allocation, Service, DNS Zone, DNS Record, Proxy Route, Automation Target, or Check, including entity types added in the future.
 _Avoid_: Object, item, asset, resource
+
+## Monitoring
+
+**Check**:
+An operator-defined, recurring probe with a type, a target, an interval, and one or more **Conditions**. It is itself an **Entity** (so it can be mentioned and searched). Its target is its own value, not derived from the linked **Entity**. It exists independently and may optionally link to one **Entity**; an **Entity** can have many **Checks**. Homa may suggest a **Check** for an **Entity**, but only the operator creates it.
+_Avoid_: Monitor, probe, test, endpoint
+
+**Condition**:
+One typed criterion a **Check** evaluates on each run (a field, an operator, and a value). A **Check** passes only when all of its **Conditions** hold.
+_Avoid_: Assertion, rule, expression
+
+**Check Result**:
+The recorded outcome of one run of a **Check**: pass or fail, plus its response time. Distinct from the scan-observed online state and last-seen time on an **Entity**.
+_Avoid_: Heartbeat, ping, status
+
+**Health**:
+The state of a **Check** (Healthy or Unhealthy), derived from its **Check Results**. It flips to Unhealthy only after a set number of consecutive failures and back to Healthy after a set number of consecutive successes. An **Entity**'s **Health** is derived from its linked **Checks**.
+_Avoid_: Uptime (a percentage of time Healthy over a window), online (scan-observed, separate)
 
 ## Documentation
 

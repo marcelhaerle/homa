@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"homa/internal/auth"
+	"homa/internal/checks"
 	"homa/internal/jobs"
 )
 
@@ -110,7 +111,7 @@ type jobScheduleOutput struct {
 	Body jobs.JobSchedule
 }
 
-func registerJobRoutes(router chi.Router, humaAPI huma.API, authSvc *auth.Service, runner *jobs.Runner) {
+func registerJobRoutes(router chi.Router, humaAPI huma.API, authSvc *auth.Service, runner *jobs.Runner, checksSvc *checks.Service) {
 	if runner == nil {
 		return
 	}
@@ -303,11 +304,11 @@ func registerJobRoutes(router chi.Router, humaAPI huma.API, authSvc *auth.Servic
 	})
 
 	// Authenticated Server-Sent Events (SSE) endpoints mounted directly on Chi.
-	router.Get("/api/v1/jobs/events", handleGlobalJobsSSE(authSvc, runner))
+	router.Get("/api/v1/jobs/events", handleGlobalJobsSSE(authSvc, runner, checksSvc))
 	router.Get("/api/v1/jobs/{id}/events", handleJobRunSSE(authSvc, runner))
 }
 
-func handleGlobalJobsSSE(authSvc *auth.Service, runner *jobs.Runner) http.HandlerFunc {
+func handleGlobalJobsSSE(authSvc *auth.Service, runner *jobs.Runner, checksSvc *checks.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, status, msg := authenticateHTTPRequest(r.Context(), authSvc, r, auth.ScopeRead); status != http.StatusOK {
 			writeSSEAuthError(w, status, msg)
@@ -322,6 +323,13 @@ func handleGlobalJobsSSE(authSvc *auth.Service, runner *jobs.Runner) http.Handle
 
 		events, unsubscribe := runner.Broker().SubscribeAll()
 		defer unsubscribe()
+
+		var checkEvents <-chan checks.HealthChangeEvent
+		if checksSvc != nil {
+			ch, unsubChecks := checksSvc.SubscribeHealthChanges()
+			defer unsubChecks()
+			checkEvents = ch
+		}
 
 		if summary, err := runner.ActiveSummary(r.Context()); err == nil {
 			writeSSEFrame(w, flusher, "active", "", summary)
@@ -343,6 +351,8 @@ func handleGlobalJobsSSE(authSvc *auth.Service, runner *jobs.Runner) http.Handle
 				if ev.Run != nil {
 					writeSSEFrame(w, flusher, string(ev.Type), "", ev.Run)
 				}
+			case ev := <-checkEvents:
+				writeSSEFrame(w, flusher, "check_health", "", ev)
 			}
 		}
 	}

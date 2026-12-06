@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { IPAllocationFormDrawer } from "@/components/ipam/IPAllocationFormDrawer";
 import { IPAllocationsTable } from "@/components/ipam/IPAllocationsTable";
 import { SubnetFormDrawer } from "@/components/ipam/SubnetFormDrawer";
@@ -424,6 +425,12 @@ export function SubnetDetailPage() {
           </p>
         )}
       </section>
+
+      <EntityChecksPauseSection
+        entityType="subnet"
+        entityId={subnet.id}
+        entityLabel={subnet.name || subnet.cidr}
+      />
 
       <EntityWikiSection
         entityType="subnet"

@@ -27,7 +27,7 @@ type createWebhookBody struct {
 	Name           string   `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Unique human-readable webhook name"`
 	URL            string   `json:"url" required:"true" minLength:"1" maxLength:"2048" doc:"Destination HTTP or HTTPS endpoint URL"`
 	PayloadFormat  string   `json:"payload_format,omitempty" default:"generic_json" enum:"generic_json,ntfy,discord,gotify" doc:"Payload format (generic_json, ntfy, discord, gotify)"`
-	Events         []string `json:"events" required:"true" minItems:"1" doc:"Subscribed event types (discovery.new_items, automation.drift_detected, automation.apply_succeeded, automation.apply_failed)"`
+	Events         []string `json:"events" required:"true" minItems:"1" doc:"Subscribed event types (discovery.new_items, automation.drift_detected, automation.apply_succeeded, automation.apply_failed, check.unhealthy, check.recovered)"`
 	AuthHeaderName string   `json:"auth_header_name,omitempty" maxLength:"80" doc:"Optional custom HTTP header name carrying the secret (e.g. Authorization, X-Webhook-Token)"`
 	Secret         string   `json:"secret,omitempty" maxLength:"4096" doc:"Optional write-only secret or auth token encrypted at rest with AES-256-GCM"`
 	Enabled        *bool    `json:"enabled,omitempty" doc:"Whether deliveries are enabled (defaults to true)"`

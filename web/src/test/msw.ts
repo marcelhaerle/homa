@@ -484,6 +484,14 @@ export const handlers = [
       generated_at: "2026-11-29T10:00:00Z",
       nodes: { total: 0, online: 0, offline: 0, unknown: 0 },
       services: { total: 0, online: 0, offline: 0, unknown: 0 },
+      checks: {
+        total: 0,
+        healthy: 0,
+        unhealthy: 0,
+        paused: 0,
+        unknown: 0,
+        unhealthy_checks: [],
+      },
       subnets: [],
       discovery: { pending_count: 0, ignored_count: 0, promoted_count: 0, merged_count: 0 },
       automation: {
@@ -544,6 +552,67 @@ export const handlers = [
     return HttpResponse.json({
       query: url.searchParams.get("q") ?? "",
       results: [],
+    });
+  }),
+  http.get("/api/v1/checks", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25,
+      vault_configured: true,
+    });
+  }),
+  http.get("/api/v1/checks/suggestions", () => {
+    return HttpResponse.json({
+      items: [],
+      total: 0,
+    });
+  }),
+  http.get("/api/v1/checks/retention", () => {
+    return HttpResponse.json({
+      raw_retention_hours: 48,
+      rollup_retention_days: 90,
+      rollups_enabled: true,
+    });
+  }),
+  http.get("/api/v1/checks/:id/metrics", ({ params, request }) => {
+    const url = new URL(request.url);
+    const win = url.searchParams.get("window") ?? "24h";
+    return HttpResponse.json({
+      check_id: String(params.id),
+      window: win,
+      uptime_24h: {
+        window: "24h",
+        total_count: 0,
+        passed_count: 0,
+        failed_count: 0,
+        gap_seconds: 0,
+      },
+      uptime_7d: { window: "7d", total_count: 0, passed_count: 0, failed_count: 0, gap_seconds: 0 },
+      uptime_30d: {
+        window: "30d",
+        total_count: 0,
+        passed_count: 0,
+        failed_count: 0,
+        gap_seconds: 0,
+      },
+      latency_points: [],
+    });
+  }),
+  http.get("/api/v1/entities/:entityType/:entityId/health", ({ params }) => {
+    return HttpResponse.json({
+      entity_type: String(params.entityType),
+      entity_id: String(params.entityId),
+      health: "unknown",
+      total_checks: 0,
+      enabled_checks: 0,
+      healthy_checks: 0,
+      unhealthy_checks: 0,
+      unknown_checks: 0,
+      paused_checks: 0,
+      checks: [],
+      suggestions: [],
     });
   }),
 ];

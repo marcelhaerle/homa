@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Drawer } from "@/components/ui/drawer";
@@ -458,6 +459,16 @@ export function ProxyRouteFormDrawer({
           </Button>
         </div>
       </form>
+
+      {open && route && (
+        <div className="mt-6">
+          <EntityChecksPauseSection
+            entityType="proxy_route"
+            entityId={route.id}
+            entityLabel={route.hostname}
+          />
+        </div>
+      )}
 
       {open && route && (
         <EntityWikiSection

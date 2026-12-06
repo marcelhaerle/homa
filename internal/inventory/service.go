@@ -62,6 +62,7 @@ type Service struct {
 	now                  func() time.Time
 	dnsChangeHook        func(ctx context.Context, targetID, reason string)
 	proxyRouteChangeHook func(ctx context.Context, targetID, reason string)
+	entityDeleteHook     func(ctx context.Context, entityType, entityID string)
 }
 
 // NewService constructs an inventory Service backed by repo.
@@ -96,6 +97,19 @@ func (s *Service) notifyProxyRouteChange(ctx context.Context, targetID *string, 
 		return
 	}
 	s.proxyRouteChangeHook(ctx, strings.TrimSpace(*targetID), reason)
+}
+
+// SetEntityDeleteHook registers a callback invoked after an Entity is deleted
+// (including cascaded child Entities such as Services on a deleted Node).
+func (s *Service) SetEntityDeleteHook(fn func(ctx context.Context, entityType, entityID string)) {
+	s.entityDeleteHook = fn
+}
+
+func (s *Service) notifyEntityDeleted(ctx context.Context, entityType EntityType, entityID string) {
+	if s.entityDeleteHook == nil || strings.TrimSpace(entityID) == "" {
+		return
+	}
+	s.entityDeleteHook(ctx, string(entityType), strings.TrimSpace(entityID))
 }
 
 // CreateTag validates and persists a new shared tag.

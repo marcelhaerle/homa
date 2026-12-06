@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { type AuthStatus, fetchAuthStatus, registerUnauthorizedHandler } from "@/lib/api/client";
 import { AutomationTargetsPage } from "@/routes/AutomationTargetsPage";
+import { CheckDetailPage } from "@/routes/CheckDetailPage";
+import { ChecksPage } from "@/routes/ChecksPage";
 import { DNSPage } from "@/routes/DNSPage";
 import { DNSZoneDetailPage } from "@/routes/DNSZoneDetailPage";
 import { DiscoveryInboxPage } from "@/routes/DiscoveryInboxPage";
@@ -232,6 +234,18 @@ const proxyRoutesRoute = createRoute({
   component: ProxyRoutesPage,
 });
 
+const checksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/checks",
+  component: ChecksPage,
+});
+
+const checkDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/checks/$checkId",
+  component: CheckDetailPage,
+});
+
 const targetsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/targets",
@@ -282,6 +296,7 @@ const childPlaceholderRoutes = allNavItems
       item.to !== "/services" &&
       item.to !== "/dns" &&
       item.to !== "/proxy-routes" &&
+      item.to !== "/checks" &&
       item.to !== "/targets" &&
       item.to !== "/jobs" &&
       item.to !== "/scans" &&
@@ -310,6 +325,8 @@ const routeTree = rootRoute.addChildren([
   dnsRoute,
   dnsZoneDetailRoute,
   proxyRoutesRoute,
+  checksRoute,
+  checkDetailRoute,
   targetsRoute,
   jobsRoute,
   scansRoute,

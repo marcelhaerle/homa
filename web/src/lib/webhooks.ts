@@ -62,6 +62,19 @@ export const WEBHOOK_EVENTS: ReadonlyArray<{
     shortLabel: "automation.apply_failed",
     description: "Fires when an Apply or Auto-Sync encounters an error or stale plan.",
   },
+  {
+    id: "check.unhealthy",
+    label: "Check: Unhealthy",
+    shortLabel: "check.unhealthy",
+    description:
+      "Fires when a Check crosses its failure threshold (and optionally repeats on its reminder interval).",
+  },
+  {
+    id: "check.recovered",
+    label: "Check: Recovered",
+    shortLabel: "check.recovered",
+    description: "Fires when an Unhealthy Check crosses its success threshold and recovers.",
+  },
 ];
 
 export function formatWebhookPayloadLabel(format: string): string {

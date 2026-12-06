@@ -1,3 +1,4 @@
+import { EntityChecksPauseSection } from "@/components/checks/EntityChecksPauseSection";
 import { NodeFormDrawer } from "@/components/inventory/NodeFormDrawer";
 import { IPAllocationFormDrawer } from "@/components/ipam/IPAllocationFormDrawer";
 import { ServiceFormDrawer } from "@/components/services/ServiceFormDrawer";
@@ -606,6 +607,8 @@ export function NodeDetailPage() {
           </p>
         )}
       </section>
+
+      <EntityChecksPauseSection entityType="node" entityId={node.id} entityLabel={node.name} />
 
       <EntityWikiSection entityType="node" entityId={node.id} entityLabel={node.name} />
 

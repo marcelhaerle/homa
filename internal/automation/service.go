@@ -120,8 +120,25 @@ type Service struct {
 	autoSyncMu      sync.Mutex
 	pendingAutoSync map[string]string
 
-	eventHookMu sync.RWMutex
-	eventHook   func(webhooks.Event)
+	eventHookMu      sync.RWMutex
+	eventHook        func(webhooks.Event)
+	entityDeleteHook func(ctx context.Context, entityType, entityID string)
+}
+
+// SetEntityDeleteHook registers a callback invoked after an Automation Target is deleted.
+func (s *Service) SetEntityDeleteHook(fn func(ctx context.Context, entityType, entityID string)) {
+	s.eventHookMu.Lock()
+	defer s.eventHookMu.Unlock()
+	s.entityDeleteHook = fn
+}
+
+func (s *Service) notifyEntityDeleted(ctx context.Context, entityID string) {
+	s.eventHookMu.RLock()
+	fn := s.entityDeleteHook
+	s.eventHookMu.RUnlock()
+	if fn != nil {
+		fn(ctx, string(inventory.EntityTypeAutomationTarget), entityID)
+	}
 }
 
 // SetEventHook registers a non-blocking notification emitter for automation lifecycle events.
@@ -501,6 +518,7 @@ func (s *Service) DeleteTarget(ctx context.Context, id string) error {
 	if !deleted {
 		return ErrNotFound
 	}
+	s.notifyEntityDeleted(ctx, id)
 	return nil
 }
 
