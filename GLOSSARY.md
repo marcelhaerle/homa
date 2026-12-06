@@ -26,6 +26,24 @@ _Avoid_: DHCP range, lease pool, dynamic range
 The count of usable addresses in a **Subnet** treated as taken for utilization — all **IP Allocations**, plus the unallocated portion of the **DHCP Pool** when the **Subnet** counts its **DHCP Pool** as occupied. Distinct from the count of **IP Allocations**.
 _Avoid_: Used, consumed
 
+## Discovery
+
+**Scan Profile**:
+A saved discovery configuration targeting one or more **Subnets** or explicit CIDRs, with optional **ICMP Ping** host discovery, an optional TCP port list, concurrency and timeout limits, and an optional schedule.
+_Avoid_: Scanner config, discovery job
+
+**Scan Run**:
+One execution of a **Scan Profile**, recording its active discovery mode, progress counters, and resulting **Scan Findings**.
+_Avoid_: Scan job, sweep
+
+**Scan Finding**:
+A live host observed during a **Scan Run**, including its IP address, optional MAC address, hostnames, discovery method, and any open TCP ports and application fingerprints.
+_Avoid_: Host result, discovered asset
+
+**ICMP Ping**:
+Host liveness discovery using ICMP Echo requests before optional TCP port scanning.
+_Avoid_: Ping sweep, raw probe
+
 ## Monitoring
 
 **Check**:
