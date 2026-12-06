@@ -4,12 +4,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusIndicator } from "@/components/ui/status-indicator";
+import { Switch } from "@/components/ui/switch";
 import {
   type Check,
   type CheckSuggestion,
+  ignoreCheckSuggestion,
   listCheckSuggestions,
   listChecks,
+  restoreCheckSuggestion,
   runCheckNow,
+  suggestionKeyOf,
+  toSuggestionKeyInput,
   updateCheck,
 } from "@/lib/api/client";
 import {
@@ -25,13 +30,14 @@ import {
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, Pause, Pencil, Play, Plus, Search } from "lucide-react";
+import { AlertTriangle, EyeOff, Pause, Pencil, Play, Plus, RotateCcw, Search } from "lucide-react";
 import { useState } from "react";
 
 export function ChecksPage() {
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<"checks" | "suggestions">("checks");
+  const [showIgnored, setShowIgnored] = useState(false);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"" | CheckType>("");
   const [healthFilter, setHealthFilter] = useState<
@@ -42,6 +48,7 @@ export function ChecksPage() {
   const [initialSuggestion, setInitialSuggestion] = useState<CheckSuggestion | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [pendingSuggestionKey, setPendingSuggestionKey] = useState<string | null>(null);
 
   const checksQuery = useQuery({
     queryKey: ["checks", "list", { search, type: typeFilter, health: healthFilter }],
@@ -57,9 +64,42 @@ export function ChecksPage() {
   });
 
   const suggestionsQuery = useQuery({
-    queryKey: ["checks", "suggestions"],
-    queryFn: () => listCheckSuggestions(),
+    queryKey: ["checks", "suggestions", { ignored: false }],
+    queryFn: () => listCheckSuggestions({ ignored: false }),
     retry: false,
+  });
+
+  const ignoredSuggestionsQuery = useQuery({
+    queryKey: ["checks", "suggestions", { ignored: true }],
+    queryFn: () => listCheckSuggestions({ ignored: true }),
+    enabled: activeTab === "suggestions" && showIgnored,
+    retry: false,
+  });
+
+  const ignoreSuggestionMutation = useMutation({
+    mutationFn: (sug: CheckSuggestion) => ignoreCheckSuggestion(toSuggestionKeyInput(sug)),
+    onMutate: (sug) => {
+      setPendingSuggestionKey(suggestionKeyOf(sug));
+    },
+    onSettled: () => {
+      setPendingSuggestionKey(null);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+    },
+  });
+
+  const restoreSuggestionMutation = useMutation({
+    mutationFn: (sug: CheckSuggestion) => restoreCheckSuggestion(toSuggestionKeyInput(sug)),
+    onMutate: (sug) => {
+      setPendingSuggestionKey(suggestionKeyOf(sug));
+    },
+    onSettled: () => {
+      setPendingSuggestionKey(null);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+    },
   });
 
   const runNowMutation = useMutation({
@@ -95,6 +135,12 @@ export function ChecksPage() {
 
   const items = checksQuery.data?.items ?? [];
   const suggestions = suggestionsQuery.data?.items ?? [];
+  const displayedSuggestions = showIgnored
+    ? (ignoredSuggestionsQuery.data?.items ?? [])
+    : suggestions;
+  const displayedSuggestionsLoading = showIgnored
+    ? ignoredSuggestionsQuery.isLoading
+    : suggestionsQuery.isLoading;
 
   const handleOpenCreate = () => {
     setEditingCheck(null);
@@ -167,20 +213,38 @@ export function ChecksPage() {
 
       {activeTab === "suggestions" ? (
         <div className="space-y-4">
-          <p className="text-[13px] text-ink-muted">
-            Recommended Checks derived from your inventory. Suggestions are never created
-            automatically and disappear once any Check covers their target.
-          </p>
-          {suggestionsQuery.isLoading ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[13px] text-ink-muted">
+              {showIgnored
+                ? "Ignored Suggestions hidden from active review lists. Restore any Suggestion to bring it back."
+                : "Recommended Checks derived from your inventory. Suggestions are never created automatically and disappear once any Check covers their target."}
+            </p>
+            <div className="inline-flex items-center gap-2 text-[13px] text-ink-muted">
+              <label htmlFor="show-ignored-suggestions" className="cursor-pointer">
+                Show ignored
+              </label>
+              <Switch
+                id="show-ignored-suggestions"
+                aria-label="Show ignored"
+                checked={showIgnored}
+                onCheckedChange={setShowIgnored}
+              />
+            </div>
+          </div>
+          {displayedSuggestionsLoading ? (
             <div className="space-y-2">
               <div className="h-10 w-full animate-pulse bg-surface" />
               <div className="h-10 w-full animate-pulse bg-surface" />
             </div>
-          ) : suggestions.length === 0 ? (
+          ) : displayedSuggestions.length === 0 ? (
             <div className="bg-surface px-6 py-10 text-center space-y-2">
-              <p className="text-[14px] font-medium text-ink">No suggested Checks</p>
+              <p className="text-[14px] font-medium text-ink">
+                {showIgnored ? "No ignored Suggestions" : "No suggested Checks"}
+              </p>
               <p className="text-[13px] text-ink-muted">
-                All eligible Nodes, Services, DNS Records, and Proxy Routes are already covered.
+                {showIgnored
+                  ? "Ignored Suggestions will appear here so you can review or restore them."
+                  : "All eligible Nodes, Services, DNS Records, and Proxy Routes are already covered."}
               </p>
             </div>
           ) : (
@@ -197,8 +261,9 @@ export function ChecksPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline/60">
-                  {suggestions.map((sug) => {
-                    const key = `${sug.entity_id}:${sug.type}:${sug.target}`;
+                  {displayedSuggestions.map((sug) => {
+                    const key = suggestionKeyOf(sug);
+                    const isPending = pendingSuggestionKey === key;
                     return (
                       <tr key={key} className="hover:bg-surface/70">
                         <td className="px-3 py-2.5">
@@ -218,14 +283,39 @@ export function ChecksPage() {
                           {(sug.conditions ?? []).map(formatConditionSummary).join(" AND ")}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleOpenCreateFromSuggestion(sug)}
-                          >
-                            <Plus size={13} strokeWidth={1.5} />
-                            Create
-                          </Button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {showIgnored ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={isPending}
+                                onClick={() => restoreSuggestionMutation.mutate(sug)}
+                              >
+                                <RotateCcw size={13} strokeWidth={1.5} />
+                                Restore
+                              </Button>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => handleOpenCreateFromSuggestion(sug)}
+                                >
+                                  <Plus size={13} strokeWidth={1.5} />
+                                  Create
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={isPending}
+                                  onClick={() => ignoreSuggestionMutation.mutate(sug)}
+                                >
+                                  <EyeOff size={13} strokeWidth={1.5} />
+                                  Ignore
+                                </Button>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

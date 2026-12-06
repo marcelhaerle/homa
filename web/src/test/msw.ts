@@ -569,6 +569,12 @@ export const handlers = [
       total: 0,
     });
   }),
+  http.post("/api/v1/checks/suggestions/ignore", () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.delete("/api/v1/checks/suggestions/ignore", () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.get("/api/v1/checks/retention", () => {
     return HttpResponse.json({
       raw_retention_hours: 48,

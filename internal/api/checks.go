@@ -132,10 +132,33 @@ type bulkEntityChecksPauseOutput struct {
 type listCheckSuggestionsInput struct {
 	EntityType string `query:"entity_type" doc:"Optional Entity type filter (node, service, dns_record, proxy_route, etc.)"`
 	EntityID   string `query:"entity_id" doc:"Optional Entity ID filter (requires entity_type)"`
+	Ignored    bool   `query:"ignored" default:"false" doc:"When true, list only Ignored Suggestions; when false (default), list active Suggestions"`
 }
 
 type listCheckSuggestionsOutput struct {
 	Body checks.CheckSuggestionListResult
+}
+
+type suggestionKeyBody struct {
+	EntityType    string `json:"entity_type" required:"true" minLength:"1" doc:"Entity type (node, service, dns_record, proxy_route)"`
+	EntityID      string `json:"entity_id" required:"true" minLength:"1" doc:"Entity identifier"`
+	Type          string `json:"type" required:"true" minLength:"1" doc:"Suggested Check type (http, tcp, dns, icmp, or tls)"`
+	Target        string `json:"target" required:"true" minLength:"1" maxLength:"2048" doc:"Suggested Check target"`
+	DNSRecordType string `json:"dns_record_type,omitempty" doc:"Suggested DNS record type (for dns Checks; empty when not applicable)"`
+}
+
+type suggestionKeyRequest struct {
+	Body suggestionKeyBody
+}
+
+func (b suggestionKeyBody) toInput() checks.SuggestionKeyInput {
+	return checks.SuggestionKeyInput{
+		EntityType:    b.EntityType,
+		EntityID:      b.EntityID,
+		Type:          b.Type,
+		Target:        b.Target,
+		DNSRecordType: b.DNSRecordType,
+	}
 }
 
 type getEntityHealthInput struct {
@@ -432,16 +455,50 @@ func registerCheckRoutes(humaAPI huma.API, authSvc *auth.Service, checkSvc *chec
 		Method:      http.MethodGet,
 		Path:        "/api/v1/checks/suggestions",
 		Summary:     "List suggested Checks",
-		Description: "Computes on-demand suggested Checks across the inventory (or for one Entity), omitting suggestions already covered by an existing Check.",
+		Description: "Computes on-demand suggested Checks across the inventory (or for one Entity), omitting suggestions already covered by an existing Check. Pass ignored=true to list Ignored Suggestions instead of active Suggestions.",
 		Tags:        []string{"Checks"},
 		Security:    protectedSecurity(auth.ScopeRead),
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeRead)},
 	}, func(ctx context.Context, input *listCheckSuggestionsInput) (*listCheckSuggestionsOutput, error) {
-		res, err := checkSvc.ListSuggestions(ctx, input.EntityType, input.EntityID)
+		res, err := checkSvc.ListSuggestions(ctx, input.EntityType, input.EntityID, input.Ignored)
 		if err != nil {
 			return nil, mapCheckError(err)
 		}
 		return &listCheckSuggestionsOutput{Body: res}, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID:   "ignore-check-suggestion",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/checks/suggestions/ignore",
+		Summary:       "Ignore a Suggestion",
+		Description:   "Marks a Suggestion as ignored so it is hidden from active Suggestion lists and Entity Health summaries until restored. Idempotent.",
+		Tags:          []string{"Checks"},
+		DefaultStatus: http.StatusNoContent,
+		Security:      protectedSecurity(auth.ScopeWrite),
+		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *suggestionKeyRequest) (*struct{}, error) {
+		if err := checkSvc.IgnoreSuggestion(ctx, input.Body.toInput()); err != nil {
+			return nil, mapCheckError(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(humaAPI, huma.Operation{
+		OperationID:   "restore-check-suggestion",
+		Method:        http.MethodDelete,
+		Path:          "/api/v1/checks/suggestions/ignore",
+		Summary:       "Restore an Ignored Suggestion",
+		Description:   "Restores an Ignored Suggestion so it reappears in active Suggestion lists (unless already covered by a Check). Idempotent.",
+		Tags:          []string{"Checks"},
+		DefaultStatus: http.StatusNoContent,
+		Security:      protectedSecurity(auth.ScopeWrite),
+		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
+	}, func(ctx context.Context, input *suggestionKeyRequest) (*struct{}, error) {
+		if err := checkSvc.RestoreSuggestion(ctx, input.Body.toInput()); err != nil {
+			return nil, mapCheckError(err)
+		}
+		return nil, nil
 	})
 
 	huma.Register(humaAPI, huma.Operation{

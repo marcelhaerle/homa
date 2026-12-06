@@ -295,4 +295,189 @@ describe("Linked Entities, Entity Health, Suggestions, and Drift UI", () => {
     await user.click(screen.getByRole("button", { name: /dismiss/i }));
     await waitFor(() => expect(screen.queryByText("Orphaned Check")).not.toBeInTheDocument());
   });
+
+  it("ignores and restores Suggestions via the Show ignored toggle on ChecksPage", async () => {
+    const user = userEvent.setup();
+    const allSuggestions: CheckSuggestion[] = [
+      {
+        entity_type: "proxy_route",
+        entity_id: "route-1",
+        entity_label: "media.home.arpa",
+        name: "media.home.arpa HTTPS",
+        type: "http",
+        target: "https://media.home.arpa",
+        http_method: "GET",
+        conditions: [{ field: "status", operator: "eq", value: "2xx" }],
+        reason: "HTTPS 2xx check for Proxy Route",
+      },
+      {
+        entity_type: "dns_record",
+        entity_id: "rec-1",
+        entity_label: "A media.home.arpa",
+        name: "media.home.arpa (A)",
+        type: "dns",
+        target: "media.home.arpa",
+        dns_record_type: "A",
+        conditions: [{ field: "answer", operator: "eq", value: "10.0.10.20" }],
+        reason: "DNS A query expecting 10.0.10.20",
+      },
+    ];
+    const ignoredTargets = new Set<string>();
+    const ignoredPayloads: Record<string, unknown>[] = [];
+    const restoredPayloads: Record<string, unknown>[] = [];
+
+    server.use(
+      http.get("/api/v1/checks", () =>
+        HttpResponse.json({
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 100,
+          vault_configured: true,
+        }),
+      ),
+      http.get("/api/v1/checks/suggestions", ({ request }) => {
+        const url = new URL(request.url);
+        const wantIgnored = url.searchParams.get("ignored") === "true";
+        const items = allSuggestions.filter((s) => ignoredTargets.has(s.target) === wantIgnored);
+        return HttpResponse.json({ items, total: items.length });
+      }),
+      http.post("/api/v1/checks/suggestions/ignore", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        ignoredPayloads.push(body);
+        ignoredTargets.add(String(body.target));
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.delete("/api/v1/checks/suggestions/ignore", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        restoredPayloads.push(body);
+        ignoredTargets.delete(String(body.target));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    window.history.pushState({}, "", "/checks");
+    render(<App />);
+
+    await user.click(await screen.findByRole("tab", { name: /suggested checks/i }));
+    expect(await screen.findByText("media.home.arpa HTTPS")).toBeInTheDocument();
+    expect(screen.getByText("media.home.arpa (A)")).toBeInTheDocument();
+
+    // Ignore the first Suggestion.
+    const ignoreButtons = screen.getAllByRole("button", { name: /^ignore$/i });
+    await user.click(ignoreButtons[0]);
+
+    await waitFor(() =>
+      expect(screen.queryByText("media.home.arpa HTTPS")).not.toBeInTheDocument(),
+    );
+    expect(ignoredPayloads[0]).toMatchObject({
+      entity_type: "proxy_route",
+      entity_id: "route-1",
+      type: "http",
+      target: "https://media.home.arpa",
+    });
+
+    // Toggle "Show ignored" on to view and restore the ignored Suggestion.
+    const showIgnoredSwitch = screen.getByRole("switch", { name: /show ignored/i });
+    await user.click(showIgnoredSwitch);
+
+    expect(await screen.findByText("media.home.arpa HTTPS")).toBeInTheDocument();
+    expect(screen.queryByText("media.home.arpa (A)")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^restore$/i }));
+    await waitFor(() =>
+      expect(screen.queryByText("media.home.arpa HTTPS")).not.toBeInTheDocument(),
+    );
+    expect(restoredPayloads[0]).toMatchObject({
+      entity_type: "proxy_route",
+      entity_id: "route-1",
+      type: "http",
+      target: "https://media.home.arpa",
+    });
+
+    // Toggle "Show ignored" back off -> restored Suggestion is active again.
+    await user.click(showIgnoredSwitch);
+    expect(await screen.findByText("media.home.arpa HTTPS")).toBeInTheDocument();
+    expect(screen.getByText("media.home.arpa (A)")).toBeInTheDocument();
+  });
+
+  it("ignores Suggestions on an Entity page and does not render an ignored view", async () => {
+    const user = userEvent.setup();
+    let suggestions: CheckSuggestion[] = [
+      {
+        entity_type: "node",
+        entity_id: "node-pve-1",
+        entity_label: "pve-01",
+        name: "pve-01 ICMP",
+        type: "icmp",
+        target: "10.0.10.20",
+        conditions: [{ field: "reachable", operator: "eq", value: "true" }],
+        reason: "ICMP ping to Node primary IP",
+      },
+    ];
+    const ignoredPayloads: Record<string, unknown>[] = [];
+
+    server.use(
+      http.get("/api/v1/nodes/node-pve-1", () =>
+        HttpResponse.json({
+          id: "node-pve-1",
+          name: "pve-01",
+          node_type: "host",
+          status: "active",
+          notes: "",
+          tags: [],
+          children: [],
+          ip_allocations: [],
+          services: [],
+          dns_records: [],
+          created_at: "2026-12-05T10:00:00Z",
+          updated_at: "2026-12-05T10:00:00Z",
+        }),
+      ),
+      http.get("/api/v1/entities/node/node-pve-1/health", () =>
+        HttpResponse.json({
+          entity_type: "node",
+          entity_id: "node-pve-1",
+          health: "unknown",
+          total_checks: 0,
+          enabled_checks: 0,
+          healthy_checks: 0,
+          unhealthy_checks: 0,
+          unknown_checks: 0,
+          paused_checks: 0,
+          checks: [],
+          suggestions,
+        }),
+      ),
+      http.post("/api/v1/checks/suggestions/ignore", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        ignoredPayloads.push(body);
+        suggestions = suggestions.filter((s) => s.target !== String(body.target));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    window.history.pushState({}, "", "/nodes/node-pve-1");
+    render(<App />);
+
+    const checksSection = await screen.findByRole("region", { name: /checks for pve-01/i });
+    expect(await within(checksSection).findByText("pve-01 ICMP")).toBeInTheDocument();
+    expect(
+      within(checksSection).queryByRole("switch", { name: /show ignored/i }),
+    ).not.toBeInTheDocument();
+    expect(within(checksSection).queryByText(/show ignored/i)).not.toBeInTheDocument();
+
+    await user.click(within(checksSection).getByRole("button", { name: /^ignore$/i }));
+
+    await waitFor(() => expect(ignoredPayloads).toHaveLength(1));
+    expect(ignoredPayloads[0]).toMatchObject({
+      entity_type: "node",
+      entity_id: "node-pve-1",
+      type: "icmp",
+      target: "10.0.10.20",
+    });
+    await waitFor(() =>
+      expect(within(checksSection).queryByText("pve-01 ICMP")).not.toBeInTheDocument(),
+    );
+  });
 });

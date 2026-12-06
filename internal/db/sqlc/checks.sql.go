@@ -200,6 +200,49 @@ func (q *Queries) DeleteCheckSecretsByCheckID(ctx context.Context, checkID strin
 	return err
 }
 
+const deleteIgnoredCheckSuggestion = `-- name: DeleteIgnoredCheckSuggestion :exec
+DELETE FROM ignored_check_suggestions
+WHERE entity_type = ?
+  AND entity_id = ?
+  AND check_type = ?
+  AND target = ?
+  AND dns_record_type = ?
+`
+
+type DeleteIgnoredCheckSuggestionParams struct {
+	EntityType    string `json:"entity_type"`
+	EntityID      string `json:"entity_id"`
+	CheckType     string `json:"check_type"`
+	Target        string `json:"target"`
+	DnsRecordType string `json:"dns_record_type"`
+}
+
+func (q *Queries) DeleteIgnoredCheckSuggestion(ctx context.Context, arg DeleteIgnoredCheckSuggestionParams) error {
+	_, err := q.db.ExecContext(ctx, deleteIgnoredCheckSuggestion,
+		arg.EntityType,
+		arg.EntityID,
+		arg.CheckType,
+		arg.Target,
+		arg.DnsRecordType,
+	)
+	return err
+}
+
+const deleteIgnoredCheckSuggestionsByEntity = `-- name: DeleteIgnoredCheckSuggestionsByEntity :exec
+DELETE FROM ignored_check_suggestions
+WHERE entity_type = ? AND entity_id = ?
+`
+
+type DeleteIgnoredCheckSuggestionsByEntityParams struct {
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+}
+
+func (q *Queries) DeleteIgnoredCheckSuggestionsByEntity(ctx context.Context, arg DeleteIgnoredCheckSuggestionsByEntityParams) error {
+	_, err := q.db.ExecContext(ctx, deleteIgnoredCheckSuggestionsByEntity, arg.EntityType, arg.EntityID)
+	return err
+}
+
 const getCheckByID = `-- name: GetCheckByID :one
 SELECT id, name, type, target, http_method, interval_seconds, timeout_seconds, conditions_json, failure_threshold, success_threshold, enabled, notes, health, consecutive_failures, consecutive_successes, last_run_at, last_state_change_at, last_response_time_ms, last_passed, last_error, created_at, updated_at, dns_record_type, dns_resolver, reminder_interval_seconds, last_alerted_at, snooze_until, paused_since, entity_type, entity_id, orphaned, verify_tls
 FROM checks
@@ -369,6 +412,39 @@ func (q *Queries) InsertCheckStateTransition(ctx context.Context, arg InsertChec
 		arg.ToHealth,
 		arg.OccurredAt,
 		arg.Reason,
+	)
+	return err
+}
+
+const insertIgnoredCheckSuggestion = `-- name: InsertIgnoredCheckSuggestion :exec
+INSERT INTO ignored_check_suggestions (
+    entity_type,
+    entity_id,
+    check_type,
+    target,
+    dns_record_type,
+    created_at
+) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(entity_type, entity_id, check_type, target, dns_record_type) DO NOTHING
+`
+
+type InsertIgnoredCheckSuggestionParams struct {
+	EntityType    string `json:"entity_type"`
+	EntityID      string `json:"entity_id"`
+	CheckType     string `json:"check_type"`
+	Target        string `json:"target"`
+	DnsRecordType string `json:"dns_record_type"`
+	CreatedAt     string `json:"created_at"`
+}
+
+func (q *Queries) InsertIgnoredCheckSuggestion(ctx context.Context, arg InsertIgnoredCheckSuggestionParams) error {
+	_, err := q.db.ExecContext(ctx, insertIgnoredCheckSuggestion,
+		arg.EntityType,
+		arg.EntityID,
+		arg.CheckType,
+		arg.Target,
+		arg.DnsRecordType,
+		arg.CreatedAt,
 	)
 	return err
 }
@@ -858,6 +934,82 @@ func (q *Queries) ListChecksByEntity(ctx context.Context, arg ListChecksByEntity
 			&i.EntityID,
 			&i.Orphaned,
 			&i.VerifyTls,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIgnoredCheckSuggestions = `-- name: ListIgnoredCheckSuggestions :many
+SELECT entity_type, entity_id, check_type, target, dns_record_type, created_at
+FROM ignored_check_suggestions
+`
+
+func (q *Queries) ListIgnoredCheckSuggestions(ctx context.Context) ([]IgnoredCheckSuggestion, error) {
+	rows, err := q.db.QueryContext(ctx, listIgnoredCheckSuggestions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IgnoredCheckSuggestion{}
+	for rows.Next() {
+		var i IgnoredCheckSuggestion
+		if err := rows.Scan(
+			&i.EntityType,
+			&i.EntityID,
+			&i.CheckType,
+			&i.Target,
+			&i.DnsRecordType,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIgnoredCheckSuggestionsByEntity = `-- name: ListIgnoredCheckSuggestionsByEntity :many
+SELECT entity_type, entity_id, check_type, target, dns_record_type, created_at
+FROM ignored_check_suggestions
+WHERE entity_type = ? AND entity_id = ?
+`
+
+type ListIgnoredCheckSuggestionsByEntityParams struct {
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+}
+
+func (q *Queries) ListIgnoredCheckSuggestionsByEntity(ctx context.Context, arg ListIgnoredCheckSuggestionsByEntityParams) ([]IgnoredCheckSuggestion, error) {
+	rows, err := q.db.QueryContext(ctx, listIgnoredCheckSuggestionsByEntity, arg.EntityType, arg.EntityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IgnoredCheckSuggestion{}
+	for rows.Next() {
+		var i IgnoredCheckSuggestion
+		if err := rows.Scan(
+			&i.EntityType,
+			&i.EntityID,
+			&i.CheckType,
+			&i.Target,
+			&i.DnsRecordType,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

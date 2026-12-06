@@ -577,3 +577,244 @@ func createTestProxyRoute(t *testing.T, env *checksTestEnv, body map[string]any)
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	return out.ID
 }
+
+func TestIgnoreAndRestoreSuggestions(t *testing.T) {
+	env := newChecksTestEnv(t)
+
+	nodeID := createTestNode(t, env, "app-node")
+	svcID := createTestService(t, env, map[string]any{
+		"name":    "Jellyfin",
+		"node_id": nodeID,
+		"url":     "http://10.50.0.10:8096",
+	})
+	zoneID := createTestDNSZone(t, env, "home.arpa")
+	recAID := createTestDNSRecord(t, env, zoneID, map[string]any{
+		"record_type": "A",
+		"name":        "media",
+		"value":       "10.50.0.10",
+	})
+
+	// Initially both suggestions are active and none are ignored.
+	rec := env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions", nil, env.cookie, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list active suggestions: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var active checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &active)
+	if active.Total != 2 {
+		t.Fatalf("expected 2 active suggestions initially, got %d: %+v", active.Total, active.Items)
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?ignored=true", nil, env.cookie, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list ignored suggestions: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var ignored checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &ignored)
+	if ignored.Total != 0 {
+		t.Fatalf("expected 0 ignored suggestions initially, got %d: %+v", ignored.Total, ignored.Items)
+	}
+
+	// Ignore the service HTTP suggestion (idempotent).
+	ignoreSvcBody := map[string]any{
+		"entity_type": "service",
+		"entity_id":   svcID,
+		"type":        "http",
+		"target":      "http://10.50.0.10:8096",
+	}
+	rec = env.doJSON(t, http.MethodPost, "/api/v1/checks/suggestions/ignore", ignoreSvcBody, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("ignore service suggestion: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = env.doJSON(t, http.MethodPost, "/api/v1/checks/suggestions/ignore", ignoreSvcBody, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("ignore service suggestion (idempotent): expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Ignore the DNS A suggestion (with dns_record_type).
+	ignoreDNSBody := map[string]any{
+		"entity_type":     "dns_record",
+		"entity_id":       recAID,
+		"type":            "dns",
+		"target":          "media.home.arpa",
+		"dns_record_type": "A",
+	}
+	rec = env.doJSON(t, http.MethodPost, "/api/v1/checks/suggestions/ignore", ignoreDNSBody, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("ignore dns suggestion: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Active list (default and ignored=false) is now empty; ignored=true returns both.
+	for _, path := range []string{"/api/v1/checks/suggestions", "/api/v1/checks/suggestions?ignored=false"} {
+		rec = env.doJSON(t, http.MethodGet, path, nil, env.cookie, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d", path, rec.Code)
+		}
+		var list checks.CheckSuggestionListResult
+		_ = json.Unmarshal(rec.Body.Bytes(), &list)
+		if list.Total != 0 {
+			t.Fatalf("GET %s: expected 0 active suggestions, got %d: %+v", path, list.Total, list.Items)
+		}
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?ignored=true", nil, env.cookie, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET ignored=true: expected 200, got %d", rec.Code)
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &ignored)
+	if ignored.Total != 2 {
+		t.Fatalf("expected 2 ignored suggestions, got %d: %+v", ignored.Total, ignored.Items)
+	}
+
+	// Entity Health summary omits ignored suggestions.
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/entities/service/"+svcID+"/health", nil, env.cookie, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get service health: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var health checks.EntityHealthSummary
+	_ = json.Unmarshal(rec.Body.Bytes(), &health)
+	if len(health.Suggestions) != 0 {
+		t.Fatalf("expected 0 suggestions in entity health after ignore, got %+v", health.Suggestions)
+	}
+
+	// Restore the service suggestion (idempotent).
+	rec = env.doJSON(t, http.MethodDelete, "/api/v1/checks/suggestions/ignore", ignoreSvcBody, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("restore service suggestion: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = env.doJSON(t, http.MethodDelete, "/api/v1/checks/suggestions/ignore", ignoreSvcBody, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("restore service suggestion (idempotent): expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Service suggestion is back in active list and Entity Health; DNS suggestion stays ignored.
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions", nil, env.cookie, "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &active)
+	if active.Total != 1 || active.Items[0].EntityID != svcID {
+		t.Fatalf("expected only restored service suggestion active, got %+v", active.Items)
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?ignored=true", nil, env.cookie, "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &ignored)
+	if ignored.Total != 1 || ignored.Items[0].EntityID != recAID {
+		t.Fatalf("expected only dns suggestion ignored, got %+v", ignored.Items)
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/entities/service/"+svcID+"/health", nil, env.cookie, "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &health)
+	if len(health.Suggestions) != 1 || health.Suggestions[0].Target != "http://10.50.0.10:8096" {
+		t.Fatalf("expected restored service suggestion in entity health, got %+v", health.Suggestions)
+	}
+}
+
+func TestIgnoredSuggestionsEdgeCases(t *testing.T) {
+	env := newChecksTestEnv(t)
+
+	nodeID := createTestNode(t, env, "edge-node")
+	svcID := createTestService(t, env, map[string]any{
+		"name":    "Grafana",
+		"node_id": nodeID,
+		"url":     "http://10.60.0.10:3000",
+	})
+	routeID := createTestProxyRoute(t, env, map[string]any{
+		"hostname":     "grafana.home.arpa",
+		"upstream_url": "http://10.60.0.10:3000",
+		"tls_mode":     "auto",
+	})
+
+	// 1. Ignore Service suggestion, then change Service URL -> new target appears as active Suggestion.
+	rec := env.doJSON(t, http.MethodPost, "/api/v1/checks/suggestions/ignore", map[string]any{
+		"entity_type": "service",
+		"entity_id":   svcID,
+		"type":        "http",
+		"target":      "http://10.60.0.10:3000",
+	}, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("ignore service suggestion: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.doJSON(t, http.MethodPatch, "/api/v1/services/"+svcID, map[string]any{
+		"url": "http://10.60.0.11:3000",
+	}, env.cookie, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update service url: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?entity_type=service&entity_id="+svcID, nil, env.cookie, "")
+	var activeSvc checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &activeSvc)
+	if activeSvc.Total != 1 || activeSvc.Items[0].Target != "http://10.60.0.11:3000" {
+		t.Fatalf("expected changed target to appear as new active suggestion, got %+v", activeSvc.Items)
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?entity_type=service&entity_id="+svcID+"&ignored=true", nil, env.cookie, "")
+	var ignoredSvc checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &ignoredSvc)
+	if ignoredSvc.Total != 0 {
+		t.Fatalf("expected old ignored target not to be listed after target change, got %+v", ignoredSvc.Items)
+	}
+
+	// 2. Ignore Proxy Route HTTPS suggestion, then create a Check covering it -> appears in neither active nor ignored list.
+	rec = env.doJSON(t, http.MethodPost, "/api/v1/checks/suggestions/ignore", map[string]any{
+		"entity_type": "proxy_route",
+		"entity_id":   routeID,
+		"type":        "http",
+		"target":      "https://grafana.home.arpa",
+	}, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("ignore route https suggestion: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.doJSON(t, http.MethodPost, "/api/v1/checks", map[string]any{
+		"name":   "Grafana HTTPS",
+		"type":   "http",
+		"target": "https://grafana.home.arpa",
+	}, env.cookie, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create covering check: expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?entity_type=proxy_route&entity_id="+routeID, nil, env.cookie, "")
+	var activeRoute checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &activeRoute)
+	if activeRoute.Total != 1 || activeRoute.Items[0].Type != checks.CheckTypeTLS {
+		t.Fatalf("expected only TLS suggestion active after HTTPS covered, got %+v", activeRoute.Items)
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?entity_type=proxy_route&entity_id="+routeID+"&ignored=true", nil, env.cookie, "")
+	var ignoredRoute checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &ignoredRoute)
+	if ignoredRoute.Total != 0 {
+		t.Fatalf("expected covered ignored suggestion to appear in neither list, got %+v", ignoredRoute.Items)
+	}
+
+	// 3. Ignore remaining Proxy Route TLS suggestion, then delete Proxy Route -> dismissal is removed and not listed.
+	rec = env.doJSON(t, http.MethodPost, "/api/v1/checks/suggestions/ignore", map[string]any{
+		"entity_type": "proxy_route",
+		"entity_id":   routeID,
+		"type":        "tls",
+		"target":      "grafana.home.arpa:443",
+	}, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("ignore route tls suggestion: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.doJSON(t, http.MethodDelete, "/api/v1/proxy-routes/"+routeID, nil, env.cookie, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete proxy route: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?ignored=true", nil, env.cookie, "")
+	var ignoredAll checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &ignoredAll)
+	if ignoredAll.Total != 0 {
+		t.Fatalf("expected 0 ignored suggestions after entity deletion, got %+v", ignoredAll.Items)
+	}
+
+	rec = env.doJSON(t, http.MethodGet, "/api/v1/checks/suggestions?entity_type=proxy_route&entity_id="+routeID, nil, env.cookie, "")
+	var deletedRouteActive checks.CheckSuggestionListResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &deletedRouteActive)
+	if deletedRouteActive.Total != 0 {
+		t.Fatalf("expected 0 active suggestions for deleted proxy_route, got %+v", deletedRouteActive.Items)
+	}
+}

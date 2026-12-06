@@ -245,3 +245,35 @@ ON CONFLICT(check_id, secret_key) DO UPDATE SET
 -- name: DeleteCheckSecretsByCheckID :exec
 DELETE FROM check_secrets
 WHERE check_id = ?;
+
+-- name: InsertIgnoredCheckSuggestion :exec
+INSERT INTO ignored_check_suggestions (
+    entity_type,
+    entity_id,
+    check_type,
+    target,
+    dns_record_type,
+    created_at
+) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(entity_type, entity_id, check_type, target, dns_record_type) DO NOTHING;
+
+-- name: DeleteIgnoredCheckSuggestion :exec
+DELETE FROM ignored_check_suggestions
+WHERE entity_type = ?
+  AND entity_id = ?
+  AND check_type = ?
+  AND target = ?
+  AND dns_record_type = ?;
+
+-- name: DeleteIgnoredCheckSuggestionsByEntity :exec
+DELETE FROM ignored_check_suggestions
+WHERE entity_type = ? AND entity_id = ?;
+
+-- name: ListIgnoredCheckSuggestions :many
+SELECT *
+FROM ignored_check_suggestions;
+
+-- name: ListIgnoredCheckSuggestionsByEntity :many
+SELECT *
+FROM ignored_check_suggestions
+WHERE entity_type = ? AND entity_id = ?;

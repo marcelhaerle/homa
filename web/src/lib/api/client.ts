@@ -1672,6 +1672,29 @@ export async function bulkPauseEntityChecks(
 export interface ListCheckSuggestionsParams {
   entity_type?: string;
   entity_id?: string;
+  ignored?: boolean;
+}
+
+export interface SuggestionKeyInput {
+  entity_type: string;
+  entity_id: string;
+  type: string;
+  target: string;
+  dns_record_type?: string;
+}
+
+export function suggestionKeyOf(sug: CheckSuggestion): string {
+  return `${sug.entity_type}:${sug.entity_id}:${sug.type}:${sug.target}:${sug.dns_record_type ?? ""}`;
+}
+
+export function toSuggestionKeyInput(sug: CheckSuggestion): SuggestionKeyInput {
+  return {
+    entity_type: sug.entity_type,
+    entity_id: sug.entity_id,
+    type: sug.type,
+    target: sug.target,
+    ...(sug.dns_record_type ? { dns_record_type: sug.dns_record_type } : {}),
+  };
 }
 
 export async function listCheckSuggestions(
@@ -1690,6 +1713,24 @@ export async function listCheckSuggestions(
       conditions: item.conditions ?? [],
     })),
   };
+}
+
+export async function ignoreCheckSuggestion(body: SuggestionKeyInput): Promise<void> {
+  const { error } = await apiClient.POST("/api/v1/checks/suggestions/ignore", {
+    body,
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to ignore check suggestion"));
+  }
+}
+
+export async function restoreCheckSuggestion(body: SuggestionKeyInput): Promise<void> {
+  const { error } = await apiClient.DELETE("/api/v1/checks/suggestions/ignore", {
+    body,
+  });
+  if (error) {
+    throw new Error(extractErrorMessage(error, "Failed to restore check suggestion"));
+  }
 }
 
 export async function getEntityHealth(

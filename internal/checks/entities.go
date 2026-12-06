@@ -161,6 +161,9 @@ func (s *Service) HandleEntityDeleted(ctx context.Context, entityType, entityID 
 	if _, err := s.repo.OrphanChecksByEntity(ctx, et, eid, s.clock().UTC()); err != nil {
 		slog.Warn("failed to orphan checks for deleted entity", "entity_type", et, "entity_id", eid, "error", err)
 	}
+	if err := s.repo.DeleteIgnoredCheckSuggestionsByEntity(ctx, et, eid); err != nil {
+		slog.Warn("failed to delete ignored check suggestions for deleted entity", "entity_type", et, "entity_id", eid, "error", err)
+	}
 }
 
 // GetEntityHealth returns the derived Health, linked Checks (with drift hints), and on-demand
@@ -220,13 +223,19 @@ func (s *Service) GetEntityHealth(ctx context.Context, rawEntityType, rawEntityI
 		}
 	}
 
+	ignoredRecs, err := s.repo.ListIgnoredCheckSuggestionsByEntity(ctx, entityType, entityID)
+	if err != nil {
+		return EntityHealthSummary{}, err
+	}
+	ignoredSet := buildIgnoredSuggestionSet(ignoredRecs)
+
 	summary := EntityHealthSummary{
 		EntityType:  entityType,
 		EntityID:    entityID,
 		Health:      deriveEntityHealth(linked),
 		TotalChecks: len(linked),
 		Checks:      linked,
-		Suggestions: computeSuggestions(snap, allChecks, entityType, entityID),
+		Suggestions: computeSuggestions(snap, allChecks, ignoredSet, false, entityType, entityID),
 	}
 	for _, chk := range linked {
 		switch chk.Health {
@@ -379,7 +388,8 @@ func (s *Service) EntityHealthMap(ctx context.Context, rawEntityType string, ent
 
 // ListSuggestions computes on-demand suggested Checks across the inventory (or filtered to one Entity),
 // omitting any suggestion whose target is already covered by an existing Check.
-func (s *Service) ListSuggestions(ctx context.Context, rawEntityType, rawEntityID string) (CheckSuggestionListResult, error) {
+// When ignored is false, Ignored Suggestions are excluded; when true, only Ignored Suggestions are returned.
+func (s *Service) ListSuggestions(ctx context.Context, rawEntityType, rawEntityID string, ignored bool) (CheckSuggestionListResult, error) {
 	entityType := strings.ToLower(strings.TrimSpace(rawEntityType))
 	entityID := strings.TrimSpace(rawEntityID)
 	if entityType != "" {
@@ -399,6 +409,15 @@ func (s *Service) ListSuggestions(ctx context.Context, rawEntityType, rawEntityI
 	if err != nil {
 		return CheckSuggestionListResult{}, err
 	}
+	var ignoredRecs []db.IgnoredCheckSuggestionRecord
+	if entityType != "" && entityID != "" {
+		ignoredRecs, err = s.repo.ListIgnoredCheckSuggestionsByEntity(ctx, entityType, entityID)
+	} else {
+		ignoredRecs, err = s.repo.ListIgnoredCheckSuggestions(ctx)
+	}
+	if err != nil {
+		return CheckSuggestionListResult{}, err
+	}
 	now := s.clock().UTC()
 	allChecks := make([]Check, 0, len(allRecords))
 	for _, rec := range allRecords {
@@ -408,11 +427,87 @@ func (s *Service) ListSuggestions(ctx context.Context, rawEntityType, rawEntityI
 		}
 	}
 
-	items := computeSuggestions(snap, allChecks, entityType, entityID)
+	ignoredSet := buildIgnoredSuggestionSet(ignoredRecs)
+	items := computeSuggestions(snap, allChecks, ignoredSet, ignored, entityType, entityID)
 	return CheckSuggestionListResult{
 		Items: items,
 		Total: len(items),
 	}, nil
+}
+
+// IgnoreSuggestion permanently marks a Suggestion as ignored until restored (idempotent).
+func (s *Service) IgnoreSuggestion(ctx context.Context, input SuggestionKeyInput) error {
+	key, err := normalizeSuggestionKey(input)
+	if err != nil {
+		return err
+	}
+	return s.repo.InsertIgnoredCheckSuggestion(ctx, db.IgnoredCheckSuggestionRecord{
+		EntityType:    key.entityType,
+		EntityID:      key.entityID,
+		CheckType:     string(key.checkType),
+		Target:        key.target,
+		DNSRecordType: key.dnsRecordType,
+		CreatedAt:     s.clock().UTC(),
+	})
+}
+
+// RestoreSuggestion removes an Ignored Suggestion record so it can appear in active lists again (idempotent).
+func (s *Service) RestoreSuggestion(ctx context.Context, input SuggestionKeyInput) error {
+	key, err := normalizeSuggestionKey(input)
+	if err != nil {
+		return err
+	}
+	return s.repo.DeleteIgnoredCheckSuggestion(ctx, key.entityType, key.entityID, string(key.checkType), key.target, key.dnsRecordType)
+}
+
+type suggestionKey struct {
+	entityType    string
+	entityID      string
+	checkType     CheckType
+	target        string
+	dnsRecordType string
+}
+
+func makeSuggestionKey(entityType, entityID string, checkType CheckType, target, dnsRecordType string) suggestionKey {
+	rt := ""
+	if checkType == CheckTypeDNS {
+		rt = strings.ToUpper(strings.TrimSpace(dnsRecordType))
+	}
+	return suggestionKey{
+		entityType:    strings.ToLower(strings.TrimSpace(entityType)),
+		entityID:      strings.TrimSpace(entityID),
+		checkType:     checkType,
+		target:        normalizeCheckTarget(checkType, target),
+		dnsRecordType: rt,
+	}
+}
+
+func normalizeSuggestionKey(in SuggestionKeyInput) (suggestionKey, error) {
+	entityType, entityID, err := validateEntityLink(in.EntityType, in.EntityID)
+	if err != nil {
+		return suggestionKey{}, err
+	}
+	if entityType == "" || entityID == "" {
+		return suggestionKey{}, fmt.Errorf("%w: entity_type and entity_id are required", ErrInvalidInput)
+	}
+	checkType, err := validateCheckType(in.Type)
+	if err != nil {
+		return suggestionKey{}, err
+	}
+	key := makeSuggestionKey(entityType, entityID, checkType, in.Target, in.DNSRecordType)
+	if key.target == "" {
+		return suggestionKey{}, fmt.Errorf("%w: target is required", ErrInvalidInput)
+	}
+	return key, nil
+}
+
+func buildIgnoredSuggestionSet(recs []db.IgnoredCheckSuggestionRecord) map[suggestionKey]struct{} {
+	set := make(map[suggestionKey]struct{}, len(recs))
+	for _, rec := range recs {
+		key := makeSuggestionKey(rec.EntityType, rec.EntityID, CheckType(rec.CheckType), rec.Target, rec.DNSRecordType)
+		set[key] = struct{}{}
+	}
+	return set
 }
 
 // deriveEntityHealth computes an Entity's Health as the worst of its enabled (non-paused) linked Checks:
@@ -591,7 +686,7 @@ func (snap *inventorySnapshot) serviceTCPTarget(svc db.ServiceRecord) string {
 	return net.JoinHostPort(ip, strconv.Itoa(*svc.Port))
 }
 
-func computeSuggestions(snap *inventorySnapshot, existing []Check, filterEntityType, filterEntityID string) []CheckSuggestion {
+func computeSuggestions(snap *inventorySnapshot, existing []Check, ignoredKeys map[suggestionKey]struct{}, onlyIgnored bool, filterEntityType, filterEntityID string) []CheckSuggestion {
 	if snap == nil {
 		return []CheckSuggestion{}
 	}
@@ -611,6 +706,10 @@ func computeSuggestions(snap *inventorySnapshot, existing []Check, filterEntityT
 			return
 		}
 		if _, exists := covered[coverageKey(sug.Type, sug.Target, sug.DNSRecordType)]; exists {
+			return
+		}
+		_, isIgnored := ignoredKeys[makeSuggestionKey(sug.EntityType, sug.EntityID, sug.Type, sug.Target, sug.DNSRecordType)]
+		if onlyIgnored != isIgnored {
 			return
 		}
 		out = append(out, sug)

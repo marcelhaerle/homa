@@ -264,6 +264,15 @@ type EntityTag struct {
 	TagID      string `json:"tag_id"`
 }
 
+type IgnoredCheckSuggestion struct {
+	EntityType    string `json:"entity_type"`
+	EntityID      string `json:"entity_id"`
+	CheckType     string `json:"check_type"`
+	Target        string `json:"target"`
+	DnsRecordType string `json:"dns_record_type"`
+	CreatedAt     string `json:"created_at"`
+}
+
 type IpAllocation struct {
 	ID             string         `json:"id"`
 	SubnetID       string         `json:"subnet_id"`

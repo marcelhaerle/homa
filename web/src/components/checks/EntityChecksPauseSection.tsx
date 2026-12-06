@@ -7,6 +7,9 @@ import {
   type CheckSuggestion,
   bulkPauseEntityChecks,
   getEntityHealth,
+  ignoreCheckSuggestion,
+  suggestionKeyOf,
+  toSuggestionKeyInput,
   updateCheck,
 } from "@/lib/api/client";
 import {
@@ -20,7 +23,7 @@ import {
 import { formatUTCTimestamp } from "@/lib/inventory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, Clock, Pause, Play, Plus } from "lucide-react";
+import { AlertTriangle, Clock, EyeOff, Pause, Play, Plus } from "lucide-react";
 import { useState } from "react";
 
 export interface EntityChecksPauseSectionProps {
@@ -39,6 +42,7 @@ export function EntityChecksPauseSection({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [initialSuggestion, setInitialSuggestion] = useState<CheckSuggestion | null>(null);
   const [updatingDriftId, setUpdatingDriftId] = useState<string | null>(null);
+  const [ignoringSuggestionKey, setIgnoringSuggestionKey] = useState<string | null>(null);
 
   const healthQuery = useQuery({
     queryKey: ["checks", "entity-health", entityType, entityId],
@@ -61,6 +65,19 @@ export function EntityChecksPauseSection({
     },
     onSettled: () => {
       setUpdatingDriftId(null);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["checks"] });
+    },
+  });
+
+  const ignoreSuggestionMutation = useMutation({
+    mutationFn: (sug: CheckSuggestion) => ignoreCheckSuggestion(toSuggestionKeyInput(sug)),
+    onMutate: (sug) => {
+      setIgnoringSuggestionKey(suggestionKeyOf(sug));
+    },
+    onSettled: () => {
+      setIgnoringSuggestionKey(null);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["checks"] });
@@ -270,39 +287,53 @@ export function EntityChecksPauseSection({
             </span>
           </div>
           <div className="divide-y divide-hairline/60">
-            {suggestions.map((sug) => (
-              <div
-                key={`${sug.entity_id}-${sug.type}-${sug.target}`}
-                className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-1 last:pb-0"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                    <span className="font-medium text-ink">{sug.name}</span>
-                    <span className="font-mono text-[11px] text-ink-muted">
-                      {formatCheckType(sug.type)}
-                    </span>
-                    <span className="font-mono text-[12px] text-ink-muted">{sug.target}</span>
-                  </div>
-                  <p className="text-[12px] text-ink-subtle">
-                    {sug.reason}
-                    {sug.conditions && sug.conditions.length > 0
-                      ? ` · ${sug.conditions.map(formatConditionSummary).join(" AND ")}`
-                      : ""}
-                  </p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setInitialSuggestion(sug);
-                    setDrawerOpen(true);
-                  }}
+            {suggestions.map((sug) => {
+              const key = suggestionKeyOf(sug);
+              return (
+                <div
+                  key={key}
+                  className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-1 last:pb-0"
                 >
-                  <Plus size={13} strokeWidth={1.5} />
-                  Create Check
-                </Button>
-              </div>
-            ))}
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                      <span className="font-medium text-ink">{sug.name}</span>
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {formatCheckType(sug.type)}
+                      </span>
+                      <span className="font-mono text-[12px] text-ink-muted">{sug.target}</span>
+                    </div>
+                    <p className="text-[12px] text-ink-subtle">
+                      {sug.reason}
+                      {sug.conditions && sug.conditions.length > 0
+                        ? ` · ${sug.conditions.map(formatConditionSummary).join(" AND ")}`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setInitialSuggestion(sug);
+                        setDrawerOpen(true);
+                      }}
+                    >
+                      <Plus size={13} strokeWidth={1.5} />
+                      Create Check
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={ignoringSuggestionKey === key}
+                      onClick={() => ignoreSuggestionMutation.mutate(sug)}
+                    >
+                      <EyeOff size={13} strokeWidth={1.5} />
+                      Ignore
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

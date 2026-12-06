@@ -112,6 +112,16 @@ type CheckResultRollupRecord struct {
 	MaxResponseTimeMS int64
 }
 
+// IgnoredCheckSuggestionRecord represents a persisted Ignored Suggestion record.
+type IgnoredCheckSuggestionRecord struct {
+	EntityType    string
+	EntityID      string
+	CheckType     string
+	Target        string
+	DNSRecordType string
+	CreatedAt     time.Time
+}
+
 // CheckRepository abstracts persistence for Check Entities, Health state, state transitions, gaps, and secrets.
 type CheckRepository interface {
 	CreateCheck(ctx context.Context, rec CheckRecord) (CheckRecord, error)
@@ -132,6 +142,11 @@ type CheckRepository interface {
 	ReplaceCheckSecrets(ctx context.Context, checkID string, secrets []CheckSecretRecord) error
 	GetMetaValue(ctx context.Context, key string) (string, *time.Time, error)
 	UpsertMetaValue(ctx context.Context, key, value string, updatedAt time.Time) error
+	InsertIgnoredCheckSuggestion(ctx context.Context, rec IgnoredCheckSuggestionRecord) error
+	DeleteIgnoredCheckSuggestion(ctx context.Context, entityType, entityID, checkType, target, dnsRecordType string) error
+	DeleteIgnoredCheckSuggestionsByEntity(ctx context.Context, entityType, entityID string) error
+	ListIgnoredCheckSuggestions(ctx context.Context) ([]IgnoredCheckSuggestionRecord, error)
+	ListIgnoredCheckSuggestionsByEntity(ctx context.Context, entityType, entityID string) ([]IgnoredCheckSuggestionRecord, error)
 }
 
 // CheckResultRepository abstracts high-volume Check Result storage behind a small,
@@ -916,4 +931,84 @@ func mapCheckRow(row sqlc.Check) (CheckRecord, error) {
 		CreatedAt:               createdAt,
 		UpdatedAt:               updatedAt,
 	}, nil
+}
+
+// InsertIgnoredCheckSuggestion records an Ignored Suggestion (idempotent).
+func (r *SQLiteCheckRepository) InsertIgnoredCheckSuggestion(ctx context.Context, rec IgnoredCheckSuggestionRecord) error {
+	if err := r.queries.InsertIgnoredCheckSuggestion(ctx, sqlc.InsertIgnoredCheckSuggestionParams{
+		EntityType:    rec.EntityType,
+		EntityID:      rec.EntityID,
+		CheckType:     rec.CheckType,
+		Target:        rec.Target,
+		DnsRecordType: rec.DNSRecordType,
+		CreatedAt:     rec.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}); err != nil {
+		return fmt.Errorf("insert ignored check suggestion: %w", err)
+	}
+	return nil
+}
+
+// DeleteIgnoredCheckSuggestion removes an Ignored Suggestion record (idempotent).
+func (r *SQLiteCheckRepository) DeleteIgnoredCheckSuggestion(ctx context.Context, entityType, entityID, checkType, target, dnsRecordType string) error {
+	if err := r.queries.DeleteIgnoredCheckSuggestion(ctx, sqlc.DeleteIgnoredCheckSuggestionParams{
+		EntityType:    entityType,
+		EntityID:      entityID,
+		CheckType:     checkType,
+		Target:        target,
+		DnsRecordType: dnsRecordType,
+	}); err != nil {
+		return fmt.Errorf("delete ignored check suggestion: %w", err)
+	}
+	return nil
+}
+
+// DeleteIgnoredCheckSuggestionsByEntity removes all Ignored Suggestions for a deleted Entity.
+func (r *SQLiteCheckRepository) DeleteIgnoredCheckSuggestionsByEntity(ctx context.Context, entityType, entityID string) error {
+	if err := r.queries.DeleteIgnoredCheckSuggestionsByEntity(ctx, sqlc.DeleteIgnoredCheckSuggestionsByEntityParams{
+		EntityType: entityType,
+		EntityID:   entityID,
+	}); err != nil {
+		return fmt.Errorf("delete ignored check suggestions by entity: %w", err)
+	}
+	return nil
+}
+
+// ListIgnoredCheckSuggestions returns all persisted Ignored Suggestion records.
+func (r *SQLiteCheckRepository) ListIgnoredCheckSuggestions(ctx context.Context) ([]IgnoredCheckSuggestionRecord, error) {
+	rows, err := r.queries.ListIgnoredCheckSuggestions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list ignored check suggestions: %w", err)
+	}
+	return mapIgnoredCheckSuggestionRows(rows)
+}
+
+// ListIgnoredCheckSuggestionsByEntity returns persisted Ignored Suggestion records for one Entity.
+func (r *SQLiteCheckRepository) ListIgnoredCheckSuggestionsByEntity(ctx context.Context, entityType, entityID string) ([]IgnoredCheckSuggestionRecord, error) {
+	rows, err := r.queries.ListIgnoredCheckSuggestionsByEntity(ctx, sqlc.ListIgnoredCheckSuggestionsByEntityParams{
+		EntityType: entityType,
+		EntityID:   entityID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list ignored check suggestions by entity: %w", err)
+	}
+	return mapIgnoredCheckSuggestionRows(rows)
+}
+
+func mapIgnoredCheckSuggestionRows(rows []sqlc.IgnoredCheckSuggestion) ([]IgnoredCheckSuggestionRecord, error) {
+	out := make([]IgnoredCheckSuggestionRecord, 0, len(rows))
+	for _, row := range rows {
+		createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse ignored check suggestion created_at: %w", err)
+		}
+		out = append(out, IgnoredCheckSuggestionRecord{
+			EntityType:    row.EntityType,
+			EntityID:      row.EntityID,
+			CheckType:     row.CheckType,
+			Target:        row.Target,
+			DNSRecordType: row.DnsRecordType,
+			CreatedAt:     createdAt,
+		})
+	}
+	return out, nil
 }

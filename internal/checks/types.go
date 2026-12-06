@@ -158,6 +158,15 @@ type CheckSuggestionListResult struct {
 	Total int               `json:"total" doc:"Total number of suggested Checks"`
 }
 
+// SuggestionKeyInput identifies a suggested Check for ignore and restore operations.
+type SuggestionKeyInput struct {
+	EntityType    string
+	EntityID      string
+	Type          string
+	Target        string
+	DNSRecordType string
+}
+
 // EntityHealthSummary aggregates derived Health, linked Checks, and on-demand suggestions for one Entity.
 type EntityHealthSummary struct {
 	EntityType      string            `json:"entity_type" doc:"Entity type"`

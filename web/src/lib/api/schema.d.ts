@@ -457,12 +457,36 @@ export interface paths {
         };
         /**
          * List suggested Checks
-         * @description Computes on-demand suggested Checks across the inventory (or for one Entity), omitting suggestions already covered by an existing Check.
+         * @description Computes on-demand suggested Checks across the inventory (or for one Entity), omitting suggestions already covered by an existing Check. Pass ignored=true to list Ignored Suggestions instead of active Suggestions.
          */
         get: operations["list-check-suggestions"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checks/suggestions/ignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ignore a Suggestion
+         * @description Marks a Suggestion as ignored so it is hidden from active Suggestion lists and Entity Health summaries until restored. Idempotent.
+         */
+        post: operations["ignore-check-suggestion"];
+        /**
+         * Restore an Ignored Suggestion
+         * @description Restores an Ignored Suggestion so it reappears in active Suggestion lists (unless already covered by a Check). Idempotent.
+         */
+        delete: operations["restore-check-suggestion"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5831,6 +5855,24 @@ export interface components {
              */
             vlan_id?: number;
         };
+        SuggestionKeyBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/SuggestionKeyBody.json
+             */
+            readonly $schema?: string;
+            /** @description Suggested DNS record type (for dns Checks; empty when not applicable) */
+            dns_record_type?: string;
+            /** @description Entity identifier */
+            entity_id: string;
+            /** @description Entity type (node, service, dns_record, proxy_route) */
+            entity_type: string;
+            /** @description Suggested Check target */
+            target: string;
+            /** @description Suggested Check type (http, tcp, dns, icmp, or tls) */
+            type: string;
+        };
         TLSInfo: {
             /** @description Certificate issuer Common Name or Organization */
             issuer?: string;
@@ -7593,6 +7635,8 @@ export interface operations {
                 entity_type?: string;
                 /** @description Optional Entity ID filter (requires entity_type) */
                 entity_id?: string;
+                /** @description When true, list only Ignored Suggestions; when false (default), list active Suggestions */
+                ignored?: boolean;
             };
             header?: never;
             path?: never;
@@ -7608,6 +7652,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CheckSuggestionListResult"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "ignore-check-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKeyBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "restore-check-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKeyBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
