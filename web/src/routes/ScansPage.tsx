@@ -255,7 +255,16 @@ export function ScansPage() {
                           >
                             {profile.icmp_ping ? "ICMP Ping" : "ICMP Off"}
                           </span>
-                          <span>{profile.ports?.length ?? 0} ports</span>
+                          {(profile.ports?.length ?? 0) === 0 ? (
+                            <span className="bg-surface px-1.5 py-0.5 text-[11px] text-ink">
+                              Ping Only
+                            </span>
+                          ) : (
+                            <span>
+                              {profile.ports?.length} TCP{" "}
+                              {profile.ports?.length === 1 ? "port" : "ports"}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-0.5 text-[11px] text-ink-subtle">
                           {profile.concurrency} workers · {profile.timeout_ms}ms

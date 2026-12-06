@@ -64,6 +64,9 @@ export function ScanProfileFormDrawer({
     [providerType, providers],
   );
 
+  const liveParsedPorts = useMemo(() => parsePortsInput(portsText), [portsText]);
+  const isPingOnly = icmpPing && !liveParsedPorts.error && liveParsedPorts.ports.length === 0;
+
   useEffect(() => {
     if (!open) {
       return;
@@ -116,6 +119,9 @@ export function ScanProfileFormDrawer({
       if (parsedPorts.error) {
         throw new Error(parsedPorts.error);
       }
+      if (!icmpPing && parsedPorts.ports.length === 0) {
+        throw new Error("At least one TCP port is required when ICMP Ping is disabled.");
+      }
 
       const parsedConcurrency = Number.parseInt(concurrency, 10);
       if (!Number.isFinite(parsedConcurrency) || parsedConcurrency < 1 || parsedConcurrency > 512) {
@@ -149,7 +155,7 @@ export function ScanProfileFormDrawer({
         provider_type: providerType,
         subnet_ids: selectedSubnetIds,
         cidrs,
-        ports: parsedPorts.ports.length > 0 ? parsedPorts.ports : undefined,
+        ports: parsedPorts.ports,
         icmp_ping: icmpPing,
         concurrency: parsedConcurrency,
         timeout_ms: parsedTimeout,
@@ -305,10 +311,19 @@ export function ScanProfileFormDrawer({
         </div>
 
         <div className="space-y-4 pt-2">
-          <div>
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-subtle">
               Discovery &amp; Ports
             </h3>
+            <span className="bg-surface px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
+              {liveParsedPorts.error
+                ? "Invalid ports"
+                : isPingOnly
+                  ? "Ping-only"
+                  : liveParsedPorts.ports.length > 0
+                    ? `${liveParsedPorts.ports.length} TCP ${liveParsedPorts.ports.length === 1 ? "port" : "ports"}`
+                    : "TCP ports required"}
+            </span>
           </div>
 
           <div className="flex items-center justify-between bg-surface px-4 py-3">
@@ -326,21 +341,32 @@ export function ScanProfileFormDrawer({
             />
           </div>
 
-          {activeProvider?.port_presets && activeProvider.port_presets.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {activeProvider.port_presets.map((preset) => (
-                <Button
-                  key={preset.id}
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setPortsText((preset.ports ?? []).join(", "))}
-                >
-                  {preset.label}
-                </Button>
-              ))}
-            </div>
-          )}
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              aria-pressed={isPingOnly}
+              className={isPingOnly ? "border-b-2 border-accent text-ink" : undefined}
+              onClick={() => {
+                setIcmpPing(true);
+                setPortsText("");
+              }}
+            >
+              Ping Only
+            </Button>
+            {(activeProvider?.port_presets ?? []).map((preset) => (
+              <Button
+                key={preset.id}
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setPortsText((preset.ports ?? []).join(", "))}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
 
           <div className="space-y-1.5">
             <label htmlFor={portsId} className="block text-[12px] font-medium text-ink">
@@ -350,9 +376,20 @@ export function ScanProfileFormDrawer({
               id={portsId}
               value={portsText}
               onChange={(e) => setPortsText(e.target.value)}
-              placeholder="22, 80, 443, 3000, 8006, 8123"
+              placeholder={
+                icmpPing
+                  ? "Leave empty for ping-only, or e.g. 22, 80, 443"
+                  : "22, 80, 443, 3000, 8006, 8123"
+              }
               className="font-mono text-[12px]"
             />
+            <p className="text-[12px] text-ink-muted">
+              {!icmpPing
+                ? "At least one TCP port is required when ICMP Ping is disabled."
+                : isPingOnly
+                  ? "Ping-only scan: skips TCP port scanning and still enriches MAC, reverse DNS, and mDNS."
+                  : "Leave empty or select Ping Only to skip TCP port scanning."}
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

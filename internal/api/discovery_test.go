@@ -1240,6 +1240,330 @@ func TestDiscoveryScanSkipsICMPWhenDisabledAndPreservesICMPWhenEnabled(t *testin
 	}
 }
 
+func TestScanProfilePingOnlyCRUDAndEmptyPortValidation(t *testing.T) {
+	t.Parallel()
+
+	prober := newFakeNetProber()
+	prober.rawOK = true
+	env := newDiscoveryTestEnv(t, prober)
+
+	// 1. Omitted ports still defaults to the curated homelab port set.
+	omittedRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":  "Default Ports Profile",
+		"cidrs": []string{"10.0.90.1/32"},
+	}, env.cookie)
+	if omittedRec.Code != http.StatusCreated {
+		t.Fatalf("create omitted-ports profile status=%d body=%s", omittedRec.Code, omittedRec.Body.String())
+	}
+	var omittedProf discovery.ScanProfile
+	if err := json.Unmarshal(omittedRec.Body.Bytes(), &omittedProf); err != nil {
+		t.Fatalf("decode omitted-ports profile: %v", err)
+	}
+	if len(omittedProf.Ports) != len(discovery.DefaultHomelabPorts) {
+		t.Fatalf("expected %d default ports when omitted, got %d (%v)", len(discovery.DefaultHomelabPorts), len(omittedProf.Ports), omittedProf.Ports)
+	}
+
+	// 2. Explicit ports: [] with icmp_ping: true persists and returns ports: [] without coalescing to defaults.
+	pingOnlyRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Ping Only Profile",
+		"cidrs":     []string{"10.0.90.2/32"},
+		"ports":     []int{},
+		"icmp_ping": true,
+		"cron_expr": "*/20 * * * *",
+	}, env.cookie)
+	if pingOnlyRec.Code != http.StatusCreated {
+		t.Fatalf("create ping-only profile status=%d body=%s", pingOnlyRec.Code, pingOnlyRec.Body.String())
+	}
+	var pingOnlyProf discovery.ScanProfile
+	if err := json.Unmarshal(pingOnlyRec.Body.Bytes(), &pingOnlyProf); err != nil {
+		t.Fatalf("decode ping-only profile: %v", err)
+	}
+	if !pingOnlyProf.ICMPPing {
+		t.Fatalf("expected icmp_ping=true on ping-only profile")
+	}
+	if len(pingOnlyProf.Ports) != 0 {
+		t.Fatalf("expected explicit ports=[] to persist empty, got %v", pingOnlyProf.Ports)
+	}
+
+	// Verify GET single also returns ports: [].
+	getRec := getRequest(t, env.handler, "/api/v1/discovery/profiles/"+pingOnlyProf.ID, "", env.cookie)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get ping-only profile status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var fetchedPingOnly discovery.ScanProfile
+	_ = json.Unmarshal(getRec.Body.Bytes(), &fetchedPingOnly)
+	if len(fetchedPingOnly.Ports) != 0 {
+		t.Fatalf("expected GET ping-only profile to return ports=[], got %v", fetchedPingOnly.Ports)
+	}
+
+	// 3. Creating with icmp_ping: false and explicit ports: [] returns 422.
+	invalidCreateRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Nothing Enabled",
+		"cidrs":     []string{"10.0.90.3/32"},
+		"ports":     []int{},
+		"icmp_ping": false,
+	}, env.cookie)
+	if invalidCreateRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for icmp_ping=false with ports=[], got %d: %s", invalidCreateRec.Code, invalidCreateRec.Body.String())
+	}
+
+	// 4. Updating ping-only profile to disable icmp_ping without adding ports returns 422.
+	invalidDisableRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+pingOnlyProf.ID, map[string]any{
+		"icmp_ping": false,
+	}, env.cookie)
+	if invalidDisableRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when disabling icmp_ping on ping-only profile, got %d: %s", invalidDisableRec.Code, invalidDisableRec.Body.String())
+	}
+
+	// 5. Updating a TCP-only profile (icmp_ping: false) to clear ports returns 422.
+	tcpOnlyRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "TCP Only",
+		"cidrs":     []string{"10.0.90.4/32"},
+		"ports":     []int{80, 443},
+		"icmp_ping": false,
+	}, env.cookie)
+	if tcpOnlyRec.Code != http.StatusCreated {
+		t.Fatalf("create tcp-only profile status=%d body=%s", tcpOnlyRec.Code, tcpOnlyRec.Body.String())
+	}
+	var tcpOnlyProf discovery.ScanProfile
+	_ = json.Unmarshal(tcpOnlyRec.Body.Bytes(), &tcpOnlyProf)
+
+	invalidClearRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+tcpOnlyProf.ID, map[string]any{
+		"ports": []int{},
+	}, env.cookie)
+	if invalidClearRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when clearing ports on icmp_ping=false profile, got %d: %s", invalidClearRec.Code, invalidClearRec.Body.String())
+	}
+
+	// 6. Trigger a run on omittedProf (with cron_expr added) then clear ports to [] and restore ports,
+	// verifying schedule_id and last_run_id are preserved.
+	schedPatchRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+omittedProf.ID, map[string]any{
+		"cron_expr": "*/30 * * * *",
+	}, env.cookie)
+	if schedPatchRec.Code != http.StatusOK {
+		t.Fatalf("patch schedule status=%d body=%s", schedPatchRec.Code, schedPatchRec.Body.String())
+	}
+	var withSched discovery.ScanProfile
+	_ = json.Unmarshal(schedPatchRec.Body.Bytes(), &withSched)
+	if withSched.ScheduleID == nil || *withSched.ScheduleID == "" {
+		t.Fatalf("expected schedule_id to be created")
+	}
+
+	trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+omittedProf.ID+"/run", nil, env.cookie)
+	if trigRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger run status=%d body=%s", trigRec.Code, trigRec.Body.String())
+	}
+	var trigRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+	waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+	// Clear ports to [] while icmp_ping is true.
+	clearPortsRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+omittedProf.ID, map[string]any{
+		"ports": []int{},
+	}, env.cookie)
+	if clearPortsRec.Code != http.StatusOK {
+		t.Fatalf("clear ports status=%d body=%s", clearPortsRec.Code, clearPortsRec.Body.String())
+	}
+	var cleared discovery.ScanProfile
+	_ = json.Unmarshal(clearPortsRec.Body.Bytes(), &cleared)
+	if len(cleared.Ports) != 0 {
+		t.Fatalf("expected ports=[] after clearing, got %v", cleared.Ports)
+	}
+	if cleared.ScheduleID == nil || *cleared.ScheduleID != *withSched.ScheduleID {
+		t.Fatalf("expected schedule_id preserved after clearing ports, got %v", cleared.ScheduleID)
+	}
+	if cleared.LastRunID == nil || *cleared.LastRunID != trigRes.ScanRun.ID {
+		t.Fatalf("expected last_run_id preserved after clearing ports, got %v", cleared.LastRunID)
+	}
+
+	// Restore ports on the same profile.
+	restorePortsRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+omittedProf.ID, map[string]any{
+		"ports": []int{22, 443},
+	}, env.cookie)
+	if restorePortsRec.Code != http.StatusOK {
+		t.Fatalf("restore ports status=%d body=%s", restorePortsRec.Code, restorePortsRec.Body.String())
+	}
+	var restored discovery.ScanProfile
+	_ = json.Unmarshal(restorePortsRec.Body.Bytes(), &restored)
+	if len(restored.Ports) != 2 || restored.Ports[0] != 22 || restored.Ports[1] != 443 {
+		t.Fatalf("expected restored ports [22 443], got %v", restored.Ports)
+	}
+	if restored.ScheduleID == nil || *restored.ScheduleID != *withSched.ScheduleID {
+		t.Fatalf("expected schedule_id preserved after restoring ports, got %v", restored.ScheduleID)
+	}
+	if restored.LastRunID == nil || *restored.LastRunID != trigRes.ScanRun.ID {
+		t.Fatalf("expected last_run_id preserved after restoring ports, got %v", restored.LastRunID)
+	}
+}
+
+func TestDiscoveryPingOnlyScanSkipsTCPProbesAndEnrichesHosts(t *testing.T) {
+	t.Parallel()
+
+	prober := newFakeNetProber()
+	prober.rawOK = true
+	prober.rawHosts["10.0.91.10"] = discovery.HostProbeResult{
+		Alive:  true,
+		Method: "icmp",
+		RTT:    3 * time.Millisecond,
+	}
+	prober.macs["10.0.91.10"] = "aa:bb:cc:91:00:10"
+	prober.rdns["10.0.91.10"] = []string{"printer-01.homelab.local"}
+	prober.mdns["10.0.91.10"] = "printer-01.local"
+
+	var dialedMu sync.Mutex
+	dialCount := 0
+	prober.dialHook = func(_ context.Context, _ netip.Addr, _ int) {
+		dialedMu.Lock()
+		dialCount++
+		dialedMu.Unlock()
+	}
+
+	env := newDiscoveryTestEnv(t, prober)
+
+	createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Ping Only Enrichment",
+		"cidrs":     []string{"10.0.91.10/32", "10.0.91.11/32"},
+		"ports":     []int{},
+		"icmp_ping": true,
+	}, env.cookie)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create ping-only profile status=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var profile discovery.ScanProfile
+	_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+	trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	if trigRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger ping-only scan status=%d body=%s", trigRec.Code, trigRec.Body.String())
+	}
+	var trigRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+	if len(trigRes.ScanRun.Ports) != 0 {
+		t.Fatalf("expected queued scan run ports=[], got %v", trigRes.ScanRun.Ports)
+	}
+
+	waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+	dialedMu.Lock()
+	totalDials := dialCount
+	dialedMu.Unlock()
+	if totalDials != 0 {
+		t.Fatalf("expected 0 TCP port probes in ping-only scan, got %d", totalDials)
+	}
+
+	detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("get scan run detail status=%d body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail discovery.ScanRunDetail
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+
+	if detail.Run.Status != jobs.StatusSucceeded {
+		t.Fatalf("expected run status succeeded, got %q", detail.Run.Status)
+	}
+	if len(detail.Run.Ports) != 0 || detail.Run.PortsTotal != 0 || detail.Run.PortsChecked != 0 || detail.Run.OpenPorts != 0 {
+		t.Fatalf("expected zero ports in ping-only run, got ports=%v total=%d checked=%d open=%d",
+			detail.Run.Ports, detail.Run.PortsTotal, detail.Run.PortsChecked, detail.Run.OpenPorts)
+	}
+	if detail.Run.HostsTotal != 2 || detail.Run.LiveHosts != 1 || detail.Run.FindingsCount != 1 {
+		t.Fatalf("expected 1 live host out of 2, got total=%d live=%d findings=%d",
+			detail.Run.HostsTotal, detail.Run.LiveHosts, detail.Run.FindingsCount)
+	}
+	if len(detail.Findings) != 1 {
+		t.Fatalf("expected 1 finding, got %+v", detail.Findings)
+	}
+	f := detail.Findings[0]
+	if f.IPAddress != "10.0.91.10" {
+		t.Fatalf("expected finding IP 10.0.91.10, got %q", f.IPAddress)
+	}
+	if len(f.OpenPorts) != 0 {
+		t.Fatalf("expected 0 open ports, got %+v", f.OpenPorts)
+	}
+	if f.MACAddress != "aa:bb:cc:91:00:10" {
+		t.Fatalf("expected enriched MAC aa:bb:cc:91:00:10, got %q", f.MACAddress)
+	}
+	if f.ReverseDNS != "printer-01.homelab.local" {
+		t.Fatalf("expected enriched reverse DNS printer-01.homelab.local, got %q", f.ReverseDNS)
+	}
+	if f.MDNSHostname != "printer-01.local" {
+		t.Fatalf("expected enriched mDNS printer-01.local, got %q", f.MDNSHostname)
+	}
+	if !containsString(f.Hostnames, "printer-01.homelab.local") || !containsString(f.Hostnames, "printer-01.local") {
+		t.Fatalf("expected hostnames to include rDNS and mDNS, got %v", f.Hostnames)
+	}
+}
+
+func TestDiscoveryPingOnlyScanFailsWhenICMPUnavailable(t *testing.T) {
+	t.Parallel()
+
+	// 1. ICMP unavailable at capability check -> scan run fails with clear permission error.
+	prober := newFakeNetProber()
+	prober.rawOK = false
+	env := newDiscoveryTestEnv(t, prober)
+
+	createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Ping Only No ICMP",
+		"cidrs":     []string{"10.0.92.10/32"},
+		"ports":     []int{},
+		"icmp_ping": true,
+	}, env.cookie)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create profile status=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var profile discovery.ScanProfile
+	_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+	trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	if trigRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger scan status=%d body=%s", trigRec.Code, trigRec.Body.String())
+	}
+	var trigRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+
+	waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusFailed)
+
+	detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("get scan run detail status=%d body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail discovery.ScanRunDetail
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+
+	if detail.Run.Status != jobs.StatusFailed {
+		t.Fatalf("expected failed scan run when ICMP unavailable for ping-only scan, got %q", detail.Run.Status)
+	}
+	lowerErr := strings.ToLower(detail.Run.ErrorMessage)
+	if !strings.Contains(lowerErr, "icmp") || !strings.Contains(lowerErr, "tcp port") {
+		t.Fatalf("expected error message explaining how to enable ICMP or add TCP ports, got %q", detail.Run.ErrorMessage)
+	}
+
+	// 2. ICMP probe returns ErrPermissionDenied mid-scan -> ping-only scan run also fails cleanly.
+	prober.mu.Lock()
+	prober.rawOK = true
+	prober.rawProbeErr = discovery.ErrPermissionDenied
+	prober.mu.Unlock()
+
+	trigMidRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	if trigMidRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger mid-scan EPERM status=%d body=%s", trigMidRec.Code, trigMidRec.Body.String())
+	}
+	var trigMidRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigMidRec.Body.Bytes(), &trigMidRes)
+
+	waitForJobStatus(t, env.handler, env.cookie, trigMidRes.JobRun.ID, jobs.StatusFailed)
+
+	midDetailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigMidRes.ScanRun.ID, "", env.cookie)
+	var midDetail discovery.ScanRunDetail
+	_ = json.Unmarshal(midDetailRec.Body.Bytes(), &midDetail)
+	if midDetail.Run.Status != jobs.StatusFailed {
+		t.Fatalf("expected failed scan run on mid-scan ICMP EPERM, got %q", midDetail.Run.Status)
+	}
+	lowerMidErr := strings.ToLower(midDetail.Run.ErrorMessage)
+	if !strings.Contains(lowerMidErr, "icmp") || !strings.Contains(lowerMidErr, "tcp port") {
+		t.Fatalf("expected mid-scan error message explaining how to enable ICMP or add TCP ports, got %q", midDetail.Run.ErrorMessage)
+	}
+}
+
 func containsString(list []string, target string) bool {
 	for _, s := range list {
 		if s == target {

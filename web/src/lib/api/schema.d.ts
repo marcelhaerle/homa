@@ -2796,8 +2796,8 @@ export interface components {
             icmp_ping?: boolean;
             /** @description Unique human-readable profile name */
             name: string;
-            /** @description TCP ports to probe (defaults to curated homelab port set when omitted) */
-            ports?: number[] | null;
+            /** @description TCP ports to probe (defaults to curated homelab port set when omitted; pass [] for ping-only) */
+            ports?: number[];
             /** @description Discovery provider type (defaults to pure_go_active) */
             provider_type?: string;
             /** @description Inventory subnet IDs to scan */

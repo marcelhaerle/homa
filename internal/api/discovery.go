@@ -43,7 +43,7 @@ type createScanProfileBody struct {
 	ProviderType string   `json:"provider_type,omitempty" doc:"Discovery provider type (defaults to pure_go_active)"`
 	SubnetIDs    []string `json:"subnet_ids,omitempty" doc:"Inventory subnet IDs to scan"`
 	CIDRs        []string `json:"cidrs,omitempty" doc:"Explicit CIDR prefixes or single host IPs to scan"`
-	Ports        []int    `json:"ports,omitempty" doc:"TCP ports to probe (defaults to curated homelab port set when omitted)"`
+	Ports        *[]int   `json:"ports,omitempty" doc:"TCP ports to probe (defaults to curated homelab port set when omitted; pass [] for ping-only)"`
 	ICMPPing     *bool    `json:"icmp_ping,omitempty" doc:"Whether ICMP Ping host discovery is enabled (defaults to true)"`
 	Concurrency  *int     `json:"concurrency,omitempty" minimum:"1" maximum:"512" doc:"Maximum concurrent probes (default 64)"`
 	TimeoutMs    *int     `json:"timeout_ms,omitempty" minimum:"100" maximum:"15000" doc:"Per-probe timeout in milliseconds (default 1500)"`
@@ -147,19 +147,23 @@ func registerDiscoveryRoutes(humaAPI huma.API, authSvc *auth.Service, svc *disco
 		Security:      protectedSecurity(auth.ScopeWrite),
 		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
 	}, func(ctx context.Context, input *createScanProfileRequest) (*scanProfileOutput, error) {
-		profile, err := svc.CreateProfile(ctx, discovery.CreateProfileInput{
+		createIn := discovery.CreateProfileInput{
 			Name:         input.Body.Name,
 			Description:  input.Body.Description,
 			ProviderType: input.Body.ProviderType,
 			SubnetIDs:    input.Body.SubnetIDs,
 			CIDRs:        input.Body.CIDRs,
-			Ports:        input.Body.Ports,
 			ICMPPing:     input.Body.ICMPPing,
 			Concurrency:  input.Body.Concurrency,
 			TimeoutMs:    input.Body.TimeoutMs,
 			CronExpr:     input.Body.CronExpr,
 			Enabled:      input.Body.Enabled,
-		})
+		}
+		if input.Body.Ports != nil {
+			createIn.Ports = *input.Body.Ports
+			createIn.SetPorts = true
+		}
+		profile, err := svc.CreateProfile(ctx, createIn)
 		if err != nil {
 			return nil, mapDiscoveryError(err)
 		}

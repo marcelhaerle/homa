@@ -554,4 +554,120 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
       ),
     ).toBeInTheDocument();
   });
+
+  it("supports creating a Ping Only profile via the preset button, editing ports to/from ping-only, and blocks empty ports when ICMP Ping is disabled", async () => {
+    const profiles: ScanProfile[] = [];
+    const createPayloads: Array<Record<string, unknown>> = [];
+    const patchPayloads: Array<Record<string, unknown>> = [];
+
+    server.use(
+      http.get("/api/v1/discovery/profiles", () => HttpResponse.json({ profiles })),
+      http.post("/api/v1/discovery/profiles", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createPayloads.push(body);
+        const created: ScanProfile = {
+          id: `prof-${profiles.length + 1}`,
+          name: String(body.name ?? ""),
+          provider_type: "pure_go_active",
+          subnet_ids: [],
+          subnets: [],
+          cidrs: (body.cidrs as string[]) ?? [],
+          ports: (body.ports as number[]) ?? [],
+          icmp_ping: Boolean(body.icmp_ping ?? true),
+          concurrency: 64,
+          timeout_ms: 1500,
+          enabled: true,
+          last_run_status: "never",
+          created_at: "2026-12-06T10:00:00Z",
+          updated_at: "2026-12-06T10:00:00Z",
+        };
+        profiles.push(created);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.patch("/api/v1/discovery/profiles/:id", async ({ params, request }) => {
+        const idx = profiles.findIndex((p) => p.id === params.id);
+        const body = (await request.json()) as Record<string, unknown>;
+        patchPayloads.push(body);
+        profiles[idx] = {
+          ...profiles[idx],
+          ...(body as Partial<ScanProfile>),
+          updated_at: "2026-12-06T10:05:00Z",
+        };
+        return HttpResponse.json(profiles[idx]);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<App initialPath="/scans" />);
+
+    expect(await screen.findByText(/no scan profiles configured/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /new scan profile/i }));
+    const drawer = await screen.findByRole("dialog", { name: /new scan profile/i });
+
+    await user.type(within(drawer).getByLabelText(/profile name/i), "IoT Liveness Scan");
+    await user.type(within(drawer).getByLabelText(/explicit cidrs/i), "10.0.30.0/24");
+
+    // Disable ICMP Ping first, then click Ping Only preset -> clears TCP ports AND re-enables ICMP Ping.
+    const icmpSwitch = within(drawer).getByRole("switch", { name: /icmp ping discovery/i });
+    await user.click(icmpSwitch);
+    expect(icmpSwitch).not.toBeChecked();
+    expect(
+      within(drawer).getByText(/at least one tcp port is required when icmp ping is disabled/i),
+    ).toBeInTheDocument();
+
+    await user.click(within(drawer).getByRole("button", { name: /ping only/i }));
+    expect(icmpSwitch).toBeChecked();
+    expect(within(drawer).getByLabelText(/tcp ports/i)).toHaveValue("");
+    expect(within(drawer).getByText("Ping-only")).toBeInTheDocument();
+
+    // Now disable ICMP Ping with empty ports -> client-side validation blocks submission.
+    await user.click(icmpSwitch);
+    expect(icmpSwitch).not.toBeChecked();
+    await user.click(within(drawer).getByRole("button", { name: /create profile/i }));
+
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent(
+      /at least one tcp port is required/i,
+    );
+    expect(createPayloads).toHaveLength(0);
+
+    // Re-enable ICMP Ping via Ping Only preset and submit -> sends explicit ports: [] with icmp_ping: true.
+    await user.click(within(drawer).getByRole("button", { name: /ping only/i }));
+    await user.click(within(drawer).getByRole("button", { name: /create profile/i }));
+
+    const profilesSection = screen.getByRole("region", { name: /scan profiles/i });
+    expect(await within(profilesSection).findByText("IoT Liveness Scan")).toBeInTheDocument();
+    expect(within(profilesSection).getByText("Ping Only")).toBeInTheDocument();
+
+    expect(createPayloads).toHaveLength(1);
+    expect(createPayloads[0]).toMatchObject({
+      name: "IoT Liveness Scan",
+      icmp_ping: true,
+      ports: [],
+    });
+
+    // Edit existing ping-only profile to restore TCP ports, then clear back to Ping Only.
+    await user.click(
+      within(profilesSection).getByRole("button", { name: /edit iot liveness scan/i }),
+    );
+    const editDrawer = await screen.findByRole("dialog", { name: /edit scan profile/i });
+    expect(within(editDrawer).getByText("Ping-only")).toBeInTheDocument();
+    const portsInput = within(editDrawer).getByLabelText(/tcp ports/i);
+    await user.type(portsInput, "22, 443");
+    expect(within(editDrawer).getByText("2 TCP ports")).toBeInTheDocument();
+    await user.click(within(editDrawer).getByRole("button", { name: /save profile/i }));
+
+    expect(await within(profilesSection).findByText("2 TCP ports")).toBeInTheDocument();
+    expect(patchPayloads[0]).toMatchObject({ icmp_ping: true, ports: [22, 443] });
+
+    await user.click(
+      within(profilesSection).getByRole("button", { name: /edit iot liveness scan/i }),
+    );
+    const editDrawerAgain = await screen.findByRole("dialog", { name: /edit scan profile/i });
+    await user.click(within(editDrawerAgain).getByRole("button", { name: /ping only/i }));
+    await user.click(within(editDrawerAgain).getByRole("button", { name: /save profile/i }));
+
+    expect(await within(profilesSection).findByText("Ping Only")).toBeInTheDocument();
+    expect(patchPayloads[1]).toMatchObject({ icmp_ping: true, ports: [] });
+  });
 });

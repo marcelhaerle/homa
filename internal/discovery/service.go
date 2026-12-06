@@ -115,6 +115,7 @@ type CreateProfileInput struct {
 	SubnetIDs    []string
 	CIDRs        []string
 	Ports        []int
+	SetPorts     bool
 	ICMPPing     *bool
 	Concurrency  *int
 	TimeoutMs    *int
@@ -295,9 +296,14 @@ func (s *Service) CreateProfile(ctx context.Context, in CreateProfileInput) (Sca
 		return ScanProfile{}, err
 	}
 
-	ports, err := validatePorts(in.Ports)
-	if err != nil {
-		return ScanProfile{}, err
+	var ports []int
+	if in.SetPorts || len(in.Ports) > 0 {
+		ports, err = validatePorts(in.Ports)
+		if err != nil {
+			return ScanProfile{}, err
+		}
+	} else {
+		ports = append([]int(nil), DefaultHomelabPorts...)
 	}
 	concurrency := DefaultConcurrency
 	if in.Concurrency != nil {
@@ -328,6 +334,9 @@ func (s *Service) CreateProfile(ctx context.Context, in CreateProfileInput) (Sca
 	icmpPing := true
 	if in.ICMPPing != nil {
 		icmpPing = *in.ICMPPing
+	}
+	if err := validateDiscoveryMethods(icmpPing, ports); err != nil {
+		return ScanProfile{}, err
 	}
 
 	profileID := uuid.NewString()
@@ -470,6 +479,9 @@ func (s *Service) UpdateProfile(ctx context.Context, id string, in UpdateProfile
 	if in.ICMPPing != nil {
 		icmpPing = *in.ICMPPing
 	}
+	if err := validateDiscoveryMethods(icmpPing, ports); err != nil {
+		return ScanProfile{}, err
+	}
 
 	now := s.nowFunc()
 	// Persist scan_profiles first so name uniqueness conflicts (409) never mutate or delete an existing schedule.
@@ -601,9 +613,6 @@ func (s *Service) TriggerScan(ctx context.Context, profileID string, actor Actor
 	now := s.nowFunc()
 	pid := profile.ID
 	ports := decodeIntSlice(profile.PortsJSON)
-	if len(ports) == 0 {
-		ports = append([]int(nil), DefaultHomelabPorts...)
-	}
 
 	// Enqueue job first so overlap protection rejects duplicates before inserting a scan_run row.
 	jobRun, err := s.runner.Enqueue(ctx, jobs.EnqueueInput{
@@ -777,9 +786,6 @@ func (s *Service) runScanJob(ctx context.Context, rc *jobs.RunContext) (map[stri
 	}
 
 	ports := decodeIntSlice(profile.PortsJSON)
-	if len(ports) == 0 {
-		ports = append([]int(nil), DefaultHomelabPorts...)
-	}
 
 	scanRunID, _ := payload["scan_run_id"].(string)
 	scanRunID = strings.TrimSpace(scanRunID)
@@ -1213,11 +1219,16 @@ func validateCIDRs(rawCIDRs []string) ([]string, error) {
 	return out, nil
 }
 
+func validateDiscoveryMethods(icmpPing bool, ports []int) error {
+	if !icmpPing && len(ports) == 0 {
+		return fmt.Errorf("%w: at least one TCP port is required when ICMP Ping is disabled", ErrValidation)
+	}
+	return nil
+}
+
 func validatePorts(rawPorts []int) ([]int, error) {
 	if len(rawPorts) == 0 {
-		out := make([]int, len(DefaultHomelabPorts))
-		copy(out, DefaultHomelabPorts)
-		return out, nil
+		return []int{}, nil
 	}
 	seen := make(map[int]struct{}, len(rawPorts))
 	out := make([]int, 0, len(rawPorts))

@@ -80,12 +80,13 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 	}
 
 	ports := normalizePorts(req.Ports)
-	if len(ports) == 0 {
-		ports = append([]int(nil), DefaultHomelabPorts...)
-	}
 
 	hostsTotal := len(req.Hosts)
 	portsTotalEstimate := hostsTotal * len(ports)
+
+	if err := validateDiscoveryMethods(req.ICMPPing, ports); err != nil {
+		return ScanResult{}, err
+	}
 
 	var (
 		mode       string
@@ -100,6 +101,9 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 		level = "info"
 	} else {
 		mode, modeReason, rawOK = p.prober.CheckRawPrivileges(ctx)
+		if !rawOK && len(ports) == 0 {
+			return ScanResult{}, pingOnlyICMPPermissionError(modeReason)
+		}
 		if mode == "" {
 			if rawOK {
 				mode = DiscoveryModeARPICMP
@@ -111,6 +115,10 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 			level = "warn"
 		}
 	}
+	startMsg := fmt.Sprintf("Active discovery mode: %s (%s). Scanning %d hosts across %d ports.", mode, modeReason, hostsTotal, len(ports))
+	if len(ports) == 0 {
+		startMsg = fmt.Sprintf("Active discovery mode: %s (%s). Scanning %d hosts (ping-only, no TCP port scan).", mode, modeReason, hostsTotal)
+	}
 	emit(ScanProgress{
 		Phase:               "host_discovery",
 		DiscoveryMode:       mode,
@@ -120,7 +128,7 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 		Completed:           0,
 		Total:               max(hostsTotal, 1),
 		Level:               level,
-		Message:             fmt.Sprintf("Active discovery mode: %s (%s). Scanning %d hosts across %d ports.", mode, modeReason, hostsTotal, len(ports)),
+		Message:             startMsg,
 		Fields: map[string]any{
 			"phase":                 "host_discovery",
 			"discovery_mode":        mode,
@@ -270,6 +278,9 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 		}
 
 		if fallbackToTCP.Load() {
+			if len(ports) == 0 {
+				return ScanResult{}, pingOnlyICMPPermissionError("ICMP socket probe returned permission denied")
+			}
 			rawOK = false
 			mode = DiscoveryModeTCPConnect
 			modeReason = "Raw socket probe returned EPERM during scan; fell back automatically to concurrent TCP connect discovery"
@@ -404,7 +415,7 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 				liveHosts = append(liveHosts, st)
 			}
 		}
-	} else if len(liveHosts) > 0 {
+	} else if len(liveHosts) > 0 && len(ports) > 0 {
 		// Phase 2 (privileged mode): scan configured ports on discovered IPv4 live hosts (IPv6 already scanned above).
 		hostsToPortScan := make([]*discoveredHostState, 0, len(liveHosts))
 		for _, h := range liveHosts {
@@ -766,6 +777,10 @@ func pickPrimaryApp(ports []DiscoveredPort) string {
 		}
 	}
 	return bestName
+}
+
+func pingOnlyICMPPermissionError(reason string) error {
+	return fmt.Errorf("%w: ping-only scan requires ICMP socket access (%s); grant CAP_NET_RAW or enable unprivileged ICMP (net.ipv4.ping_group_range), or add TCP ports to this scan profile", ErrPermissionDenied, reason)
 }
 
 func normalizePorts(ports []int) []int {
