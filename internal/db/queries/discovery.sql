@@ -7,6 +7,7 @@ INSERT INTO scan_profiles (
     subnet_ids_json,
     cidrs_json,
     ports_json,
+    icmp_ping,
     concurrency,
     timeout_ms,
     cron_expr,
@@ -18,7 +19,7 @@ INSERT INTO scan_profiles (
     created_at,
     updated_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 ) RETURNING *;
 
 -- name: GetScanProfileByID :one
@@ -38,6 +39,7 @@ SET name = ?,
     subnet_ids_json = ?,
     cidrs_json = ?,
     ports_json = ?,
+    icmp_ping = ?,
     concurrency = ?,
     timeout_ms = ?,
     cron_expr = ?,

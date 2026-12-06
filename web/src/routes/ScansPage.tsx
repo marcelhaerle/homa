@@ -245,8 +245,19 @@ export function ScansPage() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5 font-mono text-[12px] tabular-nums text-ink-muted">
-                        <div>{profile.ports?.length ?? 0} ports</div>
-                        <div className="text-[11px] text-ink-subtle">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={
+                              profile.icmp_ping
+                                ? "bg-surface px-1.5 py-0.5 text-[11px] text-ink"
+                                : "bg-surface px-1.5 py-0.5 text-[11px] text-ink-subtle"
+                            }
+                          >
+                            {profile.icmp_ping ? "ICMP Ping" : "ICMP Off"}
+                          </span>
+                          <span>{profile.ports?.length ?? 0} ports</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-ink-subtle">
                           {profile.concurrency} workers · {profile.timeout_ms}ms
                         </div>
                       </td>
@@ -405,7 +416,7 @@ export function ScansPage() {
                     </td>
                     <td className="px-3 py-2.5">
                       <StatusIndicator
-                        tone={discoveryModeTone(run.discovery_mode)}
+                        tone={discoveryModeTone(run.discovery_mode, run.discovery_mode_reason)}
                         label={formatDiscoveryMode(run.discovery_mode)}
                       />
                     </td>

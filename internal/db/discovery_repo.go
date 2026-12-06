@@ -19,6 +19,7 @@ type ScanProfileRecord struct {
 	SubnetIDsJSON string
 	CIDRsJSON     string
 	PortsJSON     string
+	ICMPPing      bool
 	Concurrency   int
 	TimeoutMs     int
 	CronExpr      string
@@ -135,6 +136,7 @@ func (r *SQLiteDiscoveryRepository) CreateScanProfile(ctx context.Context, profi
 		SubnetIdsJson: profile.SubnetIDsJSON,
 		CidrsJson:     profile.CIDRsJSON,
 		PortsJson:     profile.PortsJSON,
+		IcmpPing:      boolToInt64(profile.ICMPPing),
 		Concurrency:   int64(profile.Concurrency),
 		TimeoutMs:     int64(profile.TimeoutMs),
 		CronExpr:      profile.CronExpr,
@@ -193,6 +195,7 @@ func (r *SQLiteDiscoveryRepository) UpdateScanProfile(ctx context.Context, profi
 		SubnetIdsJson: profile.SubnetIDsJSON,
 		CidrsJson:     profile.CIDRsJSON,
 		PortsJson:     profile.PortsJSON,
+		IcmpPing:      boolToInt64(profile.ICMPPing),
 		Concurrency:   int64(profile.Concurrency),
 		TimeoutMs:     int64(profile.TimeoutMs),
 		CronExpr:      profile.CronExpr,
@@ -467,6 +470,7 @@ func mapScanProfileRow(row sqlc.ScanProfile) (ScanProfileRecord, error) {
 		SubnetIDsJSON: row.SubnetIdsJson,
 		CIDRsJSON:     row.CidrsJson,
 		PortsJSON:     row.PortsJson,
+		ICMPPing:      row.IcmpPing != 0,
 		Concurrency:   int(row.Concurrency),
 		TimeoutMs:     int(row.TimeoutMs),
 		CronExpr:      row.CronExpr,

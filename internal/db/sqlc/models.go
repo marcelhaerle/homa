@@ -403,6 +403,7 @@ type ScanProfile struct {
 	LastRunAt     sql.NullString `json:"last_run_at"`
 	CreatedAt     string         `json:"created_at"`
 	UpdatedAt     string         `json:"updated_at"`
+	IcmpPing      int64          `json:"icmp_ping"`
 }
 
 type ScanRun struct {

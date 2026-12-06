@@ -44,6 +44,7 @@ type ScanProfile struct {
 	Subnets       []ScanSubnetSummary `json:"subnets" doc:"Resolved inventory subnet metadata"`
 	CIDRs         []string            `json:"cidrs" doc:"Explicit CIDR blocks targeted by this profile"`
 	Ports         []int               `json:"ports" doc:"TCP ports scanned on discovered hosts"`
+	ICMPPing      bool                `json:"icmp_ping" doc:"Whether ICMP Ping host discovery runs before TCP port scanning"`
 	Concurrency   int                 `json:"concurrency" doc:"Maximum concurrent probes"`
 	TimeoutMs     int                 `json:"timeout_ms" doc:"Per-probe timeout in milliseconds"`
 	CronExpr      string              `json:"cron_expr,omitempty" doc:"Optional 5-field cron schedule (empty for manual-only)"`
@@ -114,6 +115,7 @@ type CreateProfileInput struct {
 	SubnetIDs    []string
 	CIDRs        []string
 	Ports        []int
+	ICMPPing     *bool
 	Concurrency  *int
 	TimeoutMs    *int
 	CronExpr     string
@@ -131,6 +133,7 @@ type UpdateProfileInput struct {
 	SetCIDRs     bool
 	Ports        []int
 	SetPorts     bool
+	ICMPPing     *bool
 	Concurrency  *int
 	TimeoutMs    *int
 	CronExpr     *string
@@ -322,6 +325,10 @@ func (s *Service) CreateProfile(ctx context.Context, in CreateProfileInput) (Sca
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
+	icmpPing := true
+	if in.ICMPPing != nil {
+		icmpPing = *in.ICMPPing
+	}
 
 	profileID := uuid.NewString()
 	now := s.nowFunc()
@@ -344,6 +351,7 @@ func (s *Service) CreateProfile(ctx context.Context, in CreateProfileInput) (Sca
 		SubnetIDsJSON: mustMarshalJSON(subnetIDs, "[]"),
 		CIDRsJSON:     mustMarshalJSON(cidrs, "[]"),
 		PortsJSON:     mustMarshalJSON(ports, "[]"),
+		ICMPPing:      icmpPing,
 		Concurrency:   concurrency,
 		TimeoutMs:     timeoutMs,
 		CronExpr:      cronExpr,
@@ -458,6 +466,10 @@ func (s *Service) UpdateProfile(ctx context.Context, id string, in UpdateProfile
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
+	icmpPing := existing.ICMPPing
+	if in.ICMPPing != nil {
+		icmpPing = *in.ICMPPing
+	}
 
 	now := s.nowFunc()
 	// Persist scan_profiles first so name uniqueness conflicts (409) never mutate or delete an existing schedule.
@@ -469,6 +481,7 @@ func (s *Service) UpdateProfile(ctx context.Context, id string, in UpdateProfile
 		SubnetIDsJSON: mustMarshalJSON(validatedSubnetIDs, "[]"),
 		CIDRsJSON:     mustMarshalJSON(validatedCIDRs, "[]"),
 		PortsJSON:     mustMarshalJSON(ports, "[]"),
+		ICMPPing:      icmpPing,
 		Concurrency:   concurrency,
 		TimeoutMs:     timeoutMs,
 		CronExpr:      cronExpr,
@@ -839,6 +852,7 @@ func (s *Service) runScanJob(ctx context.Context, rc *jobs.RunContext) (map[stri
 		Hosts:       targetHosts,
 		CIDRs:       resolvedCIDRs,
 		Ports:       ports,
+		ICMPPing:    profile.ICMPPing,
 		Concurrency: profile.Concurrency,
 		Timeout:     time.Duration(profile.TimeoutMs) * time.Millisecond,
 	}, func(ev ScanProgress) {
@@ -1363,6 +1377,7 @@ func (s *Service) toScanProfile(rec db.ScanProfileRecord, subnets map[string]Sca
 		Subnets:       resolved,
 		CIDRs:         decodeStringSlice(rec.CIDRsJSON),
 		Ports:         decodeIntSlice(rec.PortsJSON),
+		ICMPPing:      rec.ICMPPing,
 		Concurrency:   rec.Concurrency,
 		TimeoutMs:     rec.TimeoutMs,
 		CronExpr:      rec.CronExpr,

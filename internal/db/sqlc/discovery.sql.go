@@ -249,6 +249,7 @@ INSERT INTO scan_profiles (
     subnet_ids_json,
     cidrs_json,
     ports_json,
+    icmp_ping,
     concurrency,
     timeout_ms,
     cron_expr,
@@ -260,8 +261,8 @@ INSERT INTO scan_profiles (
     created_at,
     updated_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-) RETURNING id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+) RETURNING id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at, icmp_ping
 `
 
 type CreateScanProfileParams struct {
@@ -272,6 +273,7 @@ type CreateScanProfileParams struct {
 	SubnetIdsJson string         `json:"subnet_ids_json"`
 	CidrsJson     string         `json:"cidrs_json"`
 	PortsJson     string         `json:"ports_json"`
+	IcmpPing      int64          `json:"icmp_ping"`
 	Concurrency   int64          `json:"concurrency"`
 	TimeoutMs     int64          `json:"timeout_ms"`
 	CronExpr      string         `json:"cron_expr"`
@@ -293,6 +295,7 @@ func (q *Queries) CreateScanProfile(ctx context.Context, arg CreateScanProfilePa
 		arg.SubnetIdsJson,
 		arg.CidrsJson,
 		arg.PortsJson,
+		arg.IcmpPing,
 		arg.Concurrency,
 		arg.TimeoutMs,
 		arg.CronExpr,
@@ -323,6 +326,7 @@ func (q *Queries) CreateScanProfile(ctx context.Context, arg CreateScanProfilePa
 		&i.LastRunAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IcmpPing,
 	)
 	return i, err
 }
@@ -595,7 +599,7 @@ func (q *Queries) GetDiscoveryInboxItemByID(ctx context.Context, id string) (Dis
 }
 
 const getScanProfileByID = `-- name: GetScanProfileByID :one
-SELECT id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at FROM scan_profiles
+SELECT id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at, icmp_ping FROM scan_profiles
 WHERE id = ?
 LIMIT 1
 `
@@ -621,6 +625,7 @@ func (q *Queries) GetScanProfileByID(ctx context.Context, id string) (ScanProfil
 		&i.LastRunAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IcmpPing,
 	)
 	return i, err
 }
@@ -854,7 +859,7 @@ func (q *Queries) ListAllDiscoveryInboxItems(ctx context.Context) ([]DiscoveryIn
 }
 
 const listAllScanProfiles = `-- name: ListAllScanProfiles :many
-SELECT id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at FROM scan_profiles
+SELECT id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at, icmp_ping FROM scan_profiles
 ORDER BY LOWER(name) ASC, created_at ASC
 `
 
@@ -885,6 +890,7 @@ func (q *Queries) ListAllScanProfiles(ctx context.Context) ([]ScanProfile, error
 			&i.LastRunAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.IcmpPing,
 		); err != nil {
 			return nil, err
 		}
@@ -1310,6 +1316,7 @@ SET name = ?,
     subnet_ids_json = ?,
     cidrs_json = ?,
     ports_json = ?,
+    icmp_ping = ?,
     concurrency = ?,
     timeout_ms = ?,
     cron_expr = ?,
@@ -1317,7 +1324,7 @@ SET name = ?,
     schedule_id = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at
+RETURNING id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at, icmp_ping
 `
 
 type UpdateScanProfileParams struct {
@@ -1327,6 +1334,7 @@ type UpdateScanProfileParams struct {
 	SubnetIdsJson string         `json:"subnet_ids_json"`
 	CidrsJson     string         `json:"cidrs_json"`
 	PortsJson     string         `json:"ports_json"`
+	IcmpPing      int64          `json:"icmp_ping"`
 	Concurrency   int64          `json:"concurrency"`
 	TimeoutMs     int64          `json:"timeout_ms"`
 	CronExpr      string         `json:"cron_expr"`
@@ -1344,6 +1352,7 @@ func (q *Queries) UpdateScanProfile(ctx context.Context, arg UpdateScanProfilePa
 		arg.SubnetIdsJson,
 		arg.CidrsJson,
 		arg.PortsJson,
+		arg.IcmpPing,
 		arg.Concurrency,
 		arg.TimeoutMs,
 		arg.CronExpr,
@@ -1371,6 +1380,7 @@ func (q *Queries) UpdateScanProfile(ctx context.Context, arg UpdateScanProfilePa
 		&i.LastRunAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IcmpPing,
 	)
 	return i, err
 }
@@ -1382,7 +1392,7 @@ SET last_run_id = ?,
     last_run_at = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at
+RETURNING id, name, description, provider_type, subnet_ids_json, cidrs_json, ports_json, concurrency, timeout_ms, cron_expr, enabled, schedule_id, last_run_id, last_run_status, last_run_at, created_at, updated_at, icmp_ping
 `
 
 type UpdateScanProfileLastRunParams struct {
@@ -1420,6 +1430,7 @@ func (q *Queries) UpdateScanProfileLastRun(ctx context.Context, arg UpdateScanPr
 		&i.LastRunAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IcmpPing,
 	)
 	return i, err
 }

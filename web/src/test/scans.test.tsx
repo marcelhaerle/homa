@@ -110,6 +110,7 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
           subnet_ids?: string[];
           cidrs?: string[];
           ports?: number[];
+          icmp_ping?: boolean;
           concurrency?: number;
           timeout_ms?: number;
           cron_expr?: string;
@@ -126,6 +127,7 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
             : [],
           cidrs: body.cidrs ?? [],
           ports: body.ports ?? [80, 443],
+          icmp_ping: body.icmp_ping ?? true,
           concurrency: body.concurrency ?? 64,
           timeout_ms: body.timeout_ms ?? 1500,
           cron_expr: body.cron_expr,
@@ -167,6 +169,10 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
     await user.click(screen.getByRole("button", { name: /new scan profile/i }));
     const drawer = await screen.findByRole("dialog", { name: /new scan profile/i });
 
+    // ICMP Ping Discovery switch defaults to enabled.
+    const icmpSwitch = within(drawer).getByRole("switch", { name: /icmp ping discovery/i });
+    expect(icmpSwitch).toBeChecked();
+
     await user.type(within(drawer).getByLabelText(/profile name/i), "Core Homelab Sweep");
     await user.click(
       within(drawer).getByRole("checkbox", { name: /select subnet core lab vlan/i }),
@@ -175,24 +181,40 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
     await user.click(within(drawer).getByRole("button", { name: /every 15m/i }));
     await user.click(within(drawer).getByRole("button", { name: /create profile/i }));
 
-    // Verify created profile appears in table with subnet + CIDR + cron.
+    // Verify created profile appears in table with subnet + CIDR + cron + ICMP Ping indicator.
     const profilesSection = screen.getByRole("region", { name: /scan profiles/i });
     expect(await within(profilesSection).findByText("Core Homelab Sweep")).toBeInTheDocument();
+    expect(within(profilesSection).getByText("ICMP Ping")).toBeInTheDocument();
     expect(within(profilesSection).getByText("Core Lab VLAN (10.0.10.0/24)")).toBeInTheDocument();
     expect(within(profilesSection).getByText("10.0.20.1/32")).toBeInTheDocument();
     expect(within(profilesSection).getByText("*/15 * * * *")).toBeInTheDocument();
 
-    // Edit profile name.
+    // Edit profile name and disable ICMP Ping.
     await user.click(
       within(profilesSection).getByRole("button", { name: /edit core homelab sweep/i }),
     );
     const editDrawer = await screen.findByRole("dialog", { name: /edit scan profile/i });
+    const editIcmpSwitch = within(editDrawer).getByRole("switch", { name: /icmp ping discovery/i });
+    expect(editIcmpSwitch).toBeChecked();
+    await user.click(editIcmpSwitch);
+    expect(editIcmpSwitch).not.toBeChecked();
     const nameInput = within(editDrawer).getByLabelText(/profile name/i);
     await user.clear(nameInput);
     await user.type(nameInput, "Core Lab Nightly");
     await user.click(within(editDrawer).getByRole("button", { name: /save profile/i }));
 
     expect(await within(profilesSection).findByText("Core Lab Nightly")).toBeInTheDocument();
+    expect(within(profilesSection).getByText("ICMP Off")).toBeInTheDocument();
+
+    // Reopen edit drawer and verify saved icmp_ping=false is reflected.
+    await user.click(
+      within(profilesSection).getByRole("button", { name: /edit core lab nightly/i }),
+    );
+    const reopenedDrawer = await screen.findByRole("dialog", { name: /edit scan profile/i });
+    expect(
+      within(reopenedDrawer).getByRole("switch", { name: /icmp ping discovery/i }),
+    ).not.toBeChecked();
+    await user.click(within(reopenedDrawer).getByRole("button", { name: /cancel/i }));
 
     // Delete profile via confirmation modal.
     await user.click(
@@ -216,6 +238,7 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
       subnets: [{ id: labSubnet.id, name: labSubnet.name, cidr: labSubnet.cidr }],
       cidrs: [],
       ports: [22, 3000, 8006, 8123],
+      icmp_ping: true,
       concurrency: 32,
       timeout_ms: 1500,
       enabled: true,
@@ -353,7 +376,8 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
       });
     });
 
-    expect(await within(drawer).findByText(/tcp connect \(unprivileged\)/i)).toBeInTheDocument();
+    expect(await within(drawer).findByText("TCP Connect")).toBeInTheDocument();
+    expect(within(drawer).queryByText(/tcp connect \(unprivileged\)/i)).not.toBeInTheDocument();
     expect(
       within(drawer).getByText(
         "CAP_NET_RAW unavailable; falling back to concurrent TCP connect discovery",
@@ -447,5 +471,87 @@ describe("Scans page — profile configuration, manual trigger, and live SSE pro
     ).toBeInTheDocument();
     expect(within(drawer).getByText(/favicon sha256:abcdef0123456789/)).toBeInTheDocument();
     expect(es?.closed).toBe(true);
+  });
+
+  it("displays configured TCP Connect runs cleanly with their informational reason", async () => {
+    const profile: ScanProfile = {
+      id: "prof-tcp-1",
+      name: "Firewalled DMZ",
+      provider_type: "pure_go_active",
+      subnet_ids: [],
+      subnets: [],
+      cidrs: ["10.0.99.0/28"],
+      ports: [80, 443],
+      icmp_ping: false,
+      concurrency: 32,
+      timeout_ms: 1500,
+      enabled: true,
+      last_run_status: "succeeded",
+      created_at: "2026-12-06T09:00:00Z",
+      updated_at: "2026-12-06T09:00:00Z",
+    };
+
+    const run: ScanRun = {
+      id: "scan-run-tcp-1",
+      profile_id: profile.id,
+      profile_name: profile.name,
+      provider_type: "pure_go_active",
+      status: "succeeded",
+      trigger_source: "manual",
+      triggered_by_name: "Lab Operator",
+      discovery_mode: "tcp_connect",
+      discovery_mode_reason:
+        "ICMP Ping disabled on scan profile; discovering hosts via TCP connect across configured ports",
+      targets: ["10.0.99.0/28"],
+      ports: [80, 443],
+      hosts_total: 14,
+      hosts_checked: 14,
+      live_hosts: 2,
+      ports_total: 28,
+      ports_checked: 28,
+      open_ports: 3,
+      findings_count: 2,
+      started_at: "2026-12-06T09:01:00Z",
+      finished_at: "2026-12-06T09:01:05Z",
+      created_at: "2026-12-06T09:01:00Z",
+      updated_at: "2026-12-06T09:01:05Z",
+    };
+
+    server.use(
+      http.get("/api/v1/discovery/profiles", () => HttpResponse.json({ profiles: [profile] })),
+      http.get("/api/v1/discovery/runs", () =>
+        HttpResponse.json({
+          items: [run],
+          total: 1,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        }),
+      ),
+      http.get("/api/v1/discovery/runs/:id", () =>
+        HttpResponse.json({
+          run,
+          findings: [],
+        }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<App initialPath="/scans" />);
+
+    const runsSection = await screen.findByRole("region", { name: /scan runs/i });
+    expect(await within(runsSection).findByText("TCP Connect")).toBeInTheDocument();
+    expect(
+      within(runsSection).queryByText(/tcp connect \(unprivileged\)/i),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(runsSection).getByRole("button", { name: /inspect/i }));
+    const drawer = await screen.findByRole("dialog", { name: /scan · firewalled dmz/i });
+    expect(within(drawer).getByText("TCP Connect")).toBeInTheDocument();
+    expect(
+      within(drawer).getByText(
+        "ICMP Ping disabled on scan profile; discovering hosts via TCP connect across configured ports",
+      ),
+    ).toBeInTheDocument();
   });
 });

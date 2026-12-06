@@ -3,7 +3,7 @@ import { JobProgressBar } from "@/components/jobs/JobProgressBar";
 import { Drawer } from "@/components/ui/drawer";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { type JobRun, type ScanFinding, type ScanRun, getScanRunDetail } from "@/lib/api/client";
-import { discoveryModeTone, formatDiscoveryMode } from "@/lib/discovery";
+import { discoveryModeTone, formatDiscoveryMode, isDiscoveryModeFallback } from "@/lib/discovery";
 import {
   formatJobDuration,
   formatJobStatus,
@@ -201,7 +201,10 @@ export function ScanRunDrawer({
                 Discovery Mode
               </div>
               <StatusIndicator
-                tone={discoveryModeTone(liveCounters.discoveryMode)}
+                tone={discoveryModeTone(
+                  liveCounters.discoveryMode,
+                  liveCounters.discoveryModeReason,
+                )}
                 label={formatDiscoveryMode(liveCounters.discoveryMode)}
               />
             </div>
@@ -239,7 +242,10 @@ export function ScanRunDrawer({
             <div
               className={cn(
                 "border-l-2 bg-surface px-4 py-2.5 text-[12px] text-ink-muted",
-                liveCounters.discoveryMode === "tcp_connect"
+                isDiscoveryModeFallback(
+                  liveCounters.discoveryMode,
+                  liveCounters.discoveryModeReason,
+                )
                   ? "border-status-warn"
                   : "border-hairline",
               )}

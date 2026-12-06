@@ -2792,6 +2792,8 @@ export interface components {
             description?: string;
             /** @description Whether profile and cron schedule are enabled (defaults to true) */
             enabled?: boolean;
+            /** @description Whether ICMP Ping host discovery is enabled (defaults to true) */
+            icmp_ping?: boolean;
             /** @description Unique human-readable profile name */
             name: string;
             /** @description TCP ports to probe (defaults to curated homelab port set when omitted) */
@@ -5242,6 +5244,8 @@ export interface components {
             description?: string;
             /** @description Whether this profile and its cron schedule are enabled */
             enabled: boolean;
+            /** @description Whether ICMP Ping host discovery runs before TCP port scanning */
+            icmp_ping: boolean;
             /** @description Unique scan profile identifier */
             id: string;
             /**
@@ -6360,6 +6364,8 @@ export interface components {
             description?: string;
             /** @description Updated enabled state */
             enabled?: boolean;
+            /** @description Updated ICMP Ping host discovery setting */
+            icmp_ping?: boolean;
             /** @description Updated profile name */
             name?: string;
             /** @description Replacement list of TCP ports */

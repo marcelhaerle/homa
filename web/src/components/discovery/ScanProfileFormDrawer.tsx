@@ -52,6 +52,7 @@ export function ScanProfileFormDrawer({
   const [selectedSubnetIds, setSelectedSubnetIds] = useState<string[]>([]);
   const [cidrsText, setCidrsText] = useState("");
   const [portsText, setPortsText] = useState(DEFAULT_PORTS_TEXT);
+  const [icmpPing, setIcmpPing] = useState(true);
   const [concurrency, setConcurrency] = useState("64");
   const [timeoutMs, setTimeoutMs] = useState("1500");
   const [cronExpr, setCronExpr] = useState("");
@@ -75,6 +76,7 @@ export function ScanProfileFormDrawer({
       setSelectedSubnetIds(profile.subnet_ids ?? []);
       setCidrsText((profile.cidrs ?? []).join(", "));
       setPortsText((profile.ports ?? []).join(", "));
+      setIcmpPing(profile.icmp_ping ?? true);
       setConcurrency(String(profile.concurrency || 64));
       setTimeoutMs(String(profile.timeout_ms || 1500));
       setCronExpr(profile.cron_expr ?? "");
@@ -90,6 +92,7 @@ export function ScanProfileFormDrawer({
           ? activeProvider.default_ports.join(", ")
           : DEFAULT_PORTS_TEXT,
       );
+      setIcmpPing(true);
       setConcurrency(String(activeProvider?.default_concurrency || 64));
       setTimeoutMs(String(activeProvider?.default_timeout_ms || 1500));
       setCronExpr("");
@@ -132,6 +135,7 @@ export function ScanProfileFormDrawer({
           subnet_ids: selectedSubnetIds,
           cidrs,
           ports: parsedPorts.ports,
+          icmp_ping: icmpPing,
           concurrency: parsedConcurrency,
           timeout_ms: parsedTimeout,
           cron_expr: cronExpr.trim(),
@@ -146,6 +150,7 @@ export function ScanProfileFormDrawer({
         subnet_ids: selectedSubnetIds,
         cidrs,
         ports: parsedPorts.ports.length > 0 ? parsedPorts.ports : undefined,
+        icmp_ping: icmpPing,
         concurrency: parsedConcurrency,
         timeout_ms: parsedTimeout,
         cron_expr: cronExpr.trim() || undefined,
@@ -302,8 +307,23 @@ export function ScanProfileFormDrawer({
         <div className="space-y-4 pt-2">
           <div>
             <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-subtle">
-              Ports &amp; Concurrency
+              Discovery &amp; Ports
             </h3>
+          </div>
+
+          <div className="flex items-center justify-between bg-surface px-4 py-3">
+            <div>
+              <div className="text-[13px] font-medium text-ink">ICMP Ping Discovery</div>
+              <div className="text-[12px] text-ink-muted">
+                Probe hosts with ICMP Echo before TCP port scanning. Disable to scan via TCP connect
+                directly.
+              </div>
+            </div>
+            <Switch
+              checked={icmpPing}
+              onCheckedChange={setIcmpPing}
+              aria-label="ICMP Ping Discovery"
+            />
           </div>
 
           {activeProvider?.port_presets && activeProvider.port_presets.length > 0 && (

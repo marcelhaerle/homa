@@ -5,8 +5,24 @@ const DISCOVERY_MODE_META: Record<string, { label: string; tone: "ok" | "warn" |
   arp: { label: "ARP", tone: "ok" },
   icmp: { label: "ICMP", tone: "ok" },
   api: { label: "API Collector", tone: "ok" },
-  tcp_connect: { label: "TCP Connect (Unprivileged)", tone: "warn" },
+  tcp_connect: { label: "TCP Connect", tone: "ok" },
 };
+
+export function isDiscoveryModeFallback(mode?: string, reason?: string): boolean {
+  if (mode !== "tcp_connect" || !reason) {
+    return false;
+  }
+  const lower = reason.toLowerCase();
+  return (
+    lower.includes("fallback") ||
+    lower.includes("fell back") ||
+    lower.includes("falling back") ||
+    lower.includes("unavailable") ||
+    lower.includes("eperm") ||
+    lower.includes("permission") ||
+    lower.includes("cap_net_raw")
+  );
+}
 
 export function formatDiscoveryMode(mode?: string): string {
   if (!mode) {
@@ -15,9 +31,12 @@ export function formatDiscoveryMode(mode?: string): string {
   return DISCOVERY_MODE_META[mode]?.label ?? mode;
 }
 
-export function discoveryModeTone(mode?: string): "ok" | "warn" | "neutral" {
+export function discoveryModeTone(mode?: string, reason?: string): "ok" | "warn" | "neutral" {
   if (!mode) {
     return "neutral";
+  }
+  if (mode === "tcp_connect") {
+    return isDiscoveryModeFallback(mode, reason) ? "warn" : "ok";
   }
   return DISCOVERY_MODE_META[mode]?.tone ?? "neutral";
 }

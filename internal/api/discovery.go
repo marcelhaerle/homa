@@ -44,6 +44,7 @@ type createScanProfileBody struct {
 	SubnetIDs    []string `json:"subnet_ids,omitempty" doc:"Inventory subnet IDs to scan"`
 	CIDRs        []string `json:"cidrs,omitempty" doc:"Explicit CIDR prefixes or single host IPs to scan"`
 	Ports        []int    `json:"ports,omitempty" doc:"TCP ports to probe (defaults to curated homelab port set when omitted)"`
+	ICMPPing     *bool    `json:"icmp_ping,omitempty" doc:"Whether ICMP Ping host discovery is enabled (defaults to true)"`
 	Concurrency  *int     `json:"concurrency,omitempty" minimum:"1" maximum:"512" doc:"Maximum concurrent probes (default 64)"`
 	TimeoutMs    *int     `json:"timeout_ms,omitempty" minimum:"100" maximum:"15000" doc:"Per-probe timeout in milliseconds (default 1500)"`
 	CronExpr     string   `json:"cron_expr,omitempty" maxLength:"120" doc:"Optional 5-field cron schedule (empty for manual-only)"`
@@ -61,6 +62,7 @@ type updateScanProfileBody struct {
 	SubnetIDs    *[]string `json:"subnet_ids,omitempty" doc:"Replacement list of inventory subnet IDs"`
 	CIDRs        *[]string `json:"cidrs,omitempty" doc:"Replacement list of explicit CIDRs"`
 	Ports        *[]int    `json:"ports,omitempty" doc:"Replacement list of TCP ports"`
+	ICMPPing     *bool     `json:"icmp_ping,omitempty" doc:"Updated ICMP Ping host discovery setting"`
 	Concurrency  *int      `json:"concurrency,omitempty" minimum:"1" maximum:"512" doc:"Updated worker concurrency"`
 	TimeoutMs    *int      `json:"timeout_ms,omitempty" minimum:"100" maximum:"15000" doc:"Updated per-probe timeout in milliseconds"`
 	CronExpr     *string   `json:"cron_expr,omitempty" maxLength:"120" doc:"Updated 5-field cron schedule (empty string clears schedule)"`
@@ -152,6 +154,7 @@ func registerDiscoveryRoutes(humaAPI huma.API, authSvc *auth.Service, svc *disco
 			SubnetIDs:    input.Body.SubnetIDs,
 			CIDRs:        input.Body.CIDRs,
 			Ports:        input.Body.Ports,
+			ICMPPing:     input.Body.ICMPPing,
 			Concurrency:  input.Body.Concurrency,
 			TimeoutMs:    input.Body.TimeoutMs,
 			CronExpr:     input.Body.CronExpr,
@@ -194,6 +197,7 @@ func registerDiscoveryRoutes(humaAPI huma.API, authSvc *auth.Service, svc *disco
 			Name:         input.Body.Name,
 			Description:  input.Body.Description,
 			ProviderType: input.Body.ProviderType,
+			ICMPPing:     input.Body.ICMPPing,
 			Concurrency:  input.Body.Concurrency,
 			TimeoutMs:    input.Body.TimeoutMs,
 			CronExpr:     input.Body.CronExpr,

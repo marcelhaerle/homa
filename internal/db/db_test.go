@@ -178,3 +178,60 @@ func TestMigrationSetsCountDHCPPoolDefaultFalseForExistingSubnets(t *testing.T) 
 		t.Fatalf("expected migrated existing subnet to have CountDHCPPool=false, got true")
 	}
 }
+
+func TestMigrationSetsICMPPingDefaultTrueForExistingScanProfiles(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "migrate-icmp-ping.db")
+
+	rawConn, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatalf("open raw sqlite: %v", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, rawConn, os.DirFS("migrations"))
+	if err != nil {
+		_ = rawConn.Close()
+		t.Fatalf("new goose provider: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 27); err != nil {
+		_ = rawConn.Close()
+		t.Fatalf("migrate up to 27: %v", err)
+	}
+
+	_, err = rawConn.ExecContext(ctx, `
+		INSERT INTO scan_profiles (
+			id, name, description, provider_type, subnet_ids_json, cidrs_json,
+			ports_json, concurrency, timeout_ms, cron_expr, enabled,
+			last_run_status, created_at, updated_at
+		) VALUES (
+			'existing-profile', 'Legacy LAN Sweep', 'Pre-migration profile', 'pure_go_active',
+			'[]', '["10.0.10.0/24"]', '[22,80,443]', 64, 1500, '', 1,
+			'never', '2026-12-05T10:00:00Z', '2026-12-05T10:00:00Z'
+		)
+	`)
+	if err != nil {
+		_ = rawConn.Close()
+		t.Fatalf("insert pre-migration scan profile: %v", err)
+	}
+	if err := rawConn.Close(); err != nil {
+		t.Fatalf("close raw conn: %v", err)
+	}
+
+	conn, err := db.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("db.Open after migration: %v", err)
+	}
+	defer func() {
+		_ = conn.Close()
+	}()
+
+	repo := db.NewSQLiteDiscoveryRepository(conn)
+	rec, err := repo.GetScanProfileByID(ctx, "existing-profile")
+	if err != nil {
+		t.Fatalf("GetScanProfileByID: %v", err)
+	}
+	if !rec.ICMPPing {
+		t.Fatalf("expected migrated existing scan profile to have ICMPPing=true, got false")
+	}
+}

@@ -138,6 +138,7 @@ type ScanRequest struct {
 	Hosts       []ScanTargetHost
 	CIDRs       []string
 	Ports       []int
+	ICMPPing    bool
 	Concurrency int
 	Timeout     time.Duration
 }

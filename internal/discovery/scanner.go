@@ -86,18 +86,30 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 
 	hostsTotal := len(req.Hosts)
 	portsTotalEstimate := hostsTotal * len(ports)
-	mode, modeReason, rawOK := p.prober.CheckRawPrivileges(ctx)
-	if mode == "" {
-		if rawOK {
-			mode = DiscoveryModeARPICMP
-		} else {
-			mode = DiscoveryModeTCPConnect
-		}
-	}
 
-	level := "info"
-	if !rawOK {
-		level = "warn"
+	var (
+		mode       string
+		modeReason string
+		rawOK      bool
+		level      = "info"
+	)
+	if !req.ICMPPing {
+		mode = DiscoveryModeTCPConnect
+		modeReason = "ICMP Ping disabled on scan profile; discovering hosts via TCP connect across configured ports"
+		rawOK = false
+		level = "info"
+	} else {
+		mode, modeReason, rawOK = p.prober.CheckRawPrivileges(ctx)
+		if mode == "" {
+			if rawOK {
+				mode = DiscoveryModeARPICMP
+			} else {
+				mode = DiscoveryModeTCPConnect
+			}
+		}
+		if !rawOK {
+			level = "warn"
+		}
 	}
 	emit(ScanProgress{
 		Phase:               "host_discovery",

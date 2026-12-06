@@ -38,17 +38,19 @@ import (
 // It simulates privilege states (privileged ARP/ICMP vs unprivileged CAP_NET_RAW fallback),
 // ARP MAC lookups, reverse DNS, and mDNS, while routing TCP dials to real loopback TCP/HTTP/TLS test listeners.
 type fakeNetProber struct {
-	mu          sync.RWMutex
-	rawOK       bool
-	rawMode     string
-	rawReason   string
-	rawProbeErr error
-	rawHosts    map[string]discovery.HostProbeResult
-	macs        map[string]string
-	rdns        map[string][]string
-	mdns        map[string]string
-	tcpRoutes   map[string]string // "ip:port" -> "127.0.0.1:ephemeralPort"
-	dialHook    func(ctx context.Context, ip netip.Addr, port int)
+	mu            sync.RWMutex
+	rawOK         bool
+	rawMode       string
+	rawReason     string
+	rawProbeErr   error
+	rawHosts      map[string]discovery.HostProbeResult
+	macs          map[string]string
+	rdns          map[string][]string
+	mdns          map[string]string
+	tcpRoutes     map[string]string // "ip:port" -> "127.0.0.1:ephemeralPort"
+	dialHook      func(ctx context.Context, ip netip.Addr, port int)
+	checkRawCalls int
+	probeRawCalls int
 }
 
 func newFakeNetProber() *fakeNetProber {
@@ -62,20 +64,24 @@ func newFakeNetProber() *fakeNetProber {
 }
 
 func (f *fakeNetProber) CheckRawPrivileges(_ context.Context) (string, string, bool) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	if f.rawOK {
-		mode := f.rawMode
+	f.mu.Lock()
+	f.checkRawCalls++
+	rawOK := f.rawOK
+	rawMode := f.rawMode
+	rawReason := f.rawReason
+	f.mu.Unlock()
+	if rawOK {
+		mode := rawMode
 		if mode == "" {
 			mode = discovery.DiscoveryModeARPICMP
 		}
-		reason := f.rawReason
+		reason := rawReason
 		if reason == "" {
 			reason = "CAP_NET_RAW available; using ARP/ICMP host discovery"
 		}
 		return mode, reason, true
 	}
-	reason := f.rawReason
+	reason := rawReason
 	if reason == "" {
 		reason = "CAP_NET_RAW unavailable; falling back to concurrent TCP connect discovery"
 	}
@@ -83,12 +89,15 @@ func (f *fakeNetProber) CheckRawPrivileges(_ context.Context) (string, string, b
 }
 
 func (f *fakeNetProber) ProbeHostRaw(_ context.Context, ip netip.Addr, _ time.Duration) (discovery.HostProbeResult, error) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	if f.rawProbeErr != nil {
-		return discovery.HostProbeResult{}, f.rawProbeErr
+	f.mu.Lock()
+	f.probeRawCalls++
+	rawProbeErr := f.rawProbeErr
+	res, ok := f.rawHosts[ip.String()]
+	f.mu.Unlock()
+	if rawProbeErr != nil {
+		return discovery.HostProbeResult{}, rawProbeErr
 	}
-	if res, ok := f.rawHosts[ip.String()]; ok {
+	if ok {
 		return res, nil
 	}
 	return discovery.HostProbeResult{Alive: false}, nil
@@ -966,6 +975,268 @@ func TestDiscoveryProviderExtensibilityAndOverlapAndDisabledProfile(t *testing.T
 	disTrig := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+disProfile.ID+"/run", nil, env.cookie)
 	if disTrig.Code != http.StatusConflict {
 		t.Fatalf("expected 409 for disabled profile trigger, got %d: %s", disTrig.Code, disTrig.Body.String())
+	}
+}
+
+func TestScanProfileICMPPingCRUDDefaultsAndPartialUpdates(t *testing.T) {
+	t.Parallel()
+
+	prober := newFakeNetProber()
+	prober.rawOK = true
+	env := newDiscoveryTestEnv(t, prober)
+
+	// 1. Creating a profile without icmp_ping defaults it to true.
+	createDefaultRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":        "Default ICMP Profile",
+		"cidrs":       []string{"10.0.80.1/32"},
+		"ports":       []int{22, 80},
+		"concurrency": 16,
+		"timeout_ms":  900,
+		"cron_expr":   "*/30 * * * *",
+	}, env.cookie)
+	if createDefaultRec.Code != http.StatusCreated {
+		t.Fatalf("create default profile status=%d body=%s", createDefaultRec.Code, createDefaultRec.Body.String())
+	}
+	var defaultProf discovery.ScanProfile
+	if err := json.Unmarshal(createDefaultRec.Body.Bytes(), &defaultProf); err != nil {
+		t.Fatalf("decode default profile: %v", err)
+	}
+	if !defaultProf.ICMPPing {
+		t.Fatalf("expected icmp_ping to default to true, got false")
+	}
+	if defaultProf.ScheduleID == nil || *defaultProf.ScheduleID == "" {
+		t.Fatalf("expected schedule_id to be created")
+	}
+
+	// Trigger a run so the profile has run history before we update icmp_ping.
+	trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+defaultProf.ID+"/run", nil, env.cookie)
+	if trigRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger run status=%d body=%s", trigRec.Code, trigRec.Body.String())
+	}
+	var trigRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+	waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+	// 2. Partial PATCH toggling icmp_ping=false preserves other fields, schedule, and run history.
+	patchOffRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+defaultProf.ID, map[string]any{
+		"icmp_ping": false,
+	}, env.cookie)
+	if patchOffRec.Code != http.StatusOK {
+		t.Fatalf("patch icmp_ping=false status=%d body=%s", patchOffRec.Code, patchOffRec.Body.String())
+	}
+	var patchedOff discovery.ScanProfile
+	if err := json.Unmarshal(patchOffRec.Body.Bytes(), &patchedOff); err != nil {
+		t.Fatalf("decode patched profile: %v", err)
+	}
+	if patchedOff.ICMPPing {
+		t.Fatalf("expected icmp_ping=false after patch")
+	}
+	if patchedOff.Name != "Default ICMP Profile" || patchedOff.Concurrency != 16 || patchedOff.TimeoutMs != 900 || patchedOff.CronExpr != "*/30 * * * *" {
+		t.Fatalf("partial patch unexpectedly altered other fields: %+v", patchedOff)
+	}
+	if patchedOff.ScheduleID == nil || *patchedOff.ScheduleID != *defaultProf.ScheduleID {
+		t.Fatalf("expected schedule_id %s to be preserved, got %v", *defaultProf.ScheduleID, patchedOff.ScheduleID)
+	}
+	if patchedOff.LastRunID == nil || *patchedOff.LastRunID != trigRes.ScanRun.ID {
+		t.Fatalf("expected last_run_id %s to be preserved, got %v", trigRes.ScanRun.ID, patchedOff.LastRunID)
+	}
+
+	// 3. Partial PATCH on unrelated field does not reset icmp_ping=false.
+	patchNameRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+defaultProf.ID, map[string]any{
+		"name": "Renamed TCP Profile",
+	}, env.cookie)
+	if patchNameRec.Code != http.StatusOK {
+		t.Fatalf("patch name status=%d body=%s", patchNameRec.Code, patchNameRec.Body.String())
+	}
+	var patchedName discovery.ScanProfile
+	_ = json.Unmarshal(patchNameRec.Body.Bytes(), &patchedName)
+	if patchedName.ICMPPing {
+		t.Fatalf("expected icmp_ping=false to remain unchanged after renaming")
+	}
+
+	// Verify GET single and GET list reflect persisted icmp_ping=false.
+	getRec := getRequest(t, env.handler, "/api/v1/discovery/profiles/"+defaultProf.ID, "", env.cookie)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get profile status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var fetched discovery.ScanProfile
+	_ = json.Unmarshal(getRec.Body.Bytes(), &fetched)
+	if fetched.ICMPPing {
+		t.Fatalf("expected GET profile to return icmp_ping=false")
+	}
+
+	listRec := getRequest(t, env.handler, "/api/v1/discovery/profiles", "", env.cookie)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list profiles status=%d body=%s", listRec.Code, listRec.Body.String())
+	}
+	var listBody struct {
+		Profiles []discovery.ScanProfile `json:"profiles"`
+	}
+	_ = json.Unmarshal(listRec.Body.Bytes(), &listBody)
+	if len(listBody.Profiles) != 1 || listBody.Profiles[0].ICMPPing {
+		t.Fatalf("expected GET profiles list to return icmp_ping=false, got %+v", listBody.Profiles)
+	}
+
+	// 4. Create profile explicitly with icmp_ping=false.
+	createOffRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "TCP Only Profile",
+		"cidrs":     []string{"10.0.80.2/32"},
+		"ports":     []int{443},
+		"icmp_ping": false,
+	}, env.cookie)
+	if createOffRec.Code != http.StatusCreated {
+		t.Fatalf("create icmp_ping=false profile status=%d body=%s", createOffRec.Code, createOffRec.Body.String())
+	}
+	var createdOff discovery.ScanProfile
+	_ = json.Unmarshal(createOffRec.Body.Bytes(), &createdOff)
+	if createdOff.ICMPPing {
+		t.Fatalf("expected created profile with icmp_ping=false to return false")
+	}
+}
+
+func TestDiscoveryScanSkipsICMPWhenDisabledAndPreservesICMPWhenEnabled(t *testing.T) {
+	t.Parallel()
+
+	prober := newFakeNetProber()
+	prober.rawOK = true // Privileged environment where ICMP would normally run.
+
+	webAddr := startLoopbackHTTPListener(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<html><head><title>Firewalled Host</title></head></html>`))
+	}))
+
+	// 10.0.85.10 drops ICMP (absent from rawHosts) but serves HTTP on port 80.
+	prober.tcpRoutes["10.0.85.10:80"] = webAddr
+	prober.macs["10.0.85.10"] = "52:54:00:85:00:10"
+
+	// 10.0.85.11 replies to ICMP and also serves HTTP on port 80.
+	prober.rawHosts["10.0.85.11"] = discovery.HostProbeResult{
+		Alive:  true,
+		Method: "icmp",
+		MAC:    "52:54:00:85:00:11",
+		RTT:    2 * time.Millisecond,
+	}
+	prober.tcpRoutes["10.0.85.11:80"] = webAddr
+
+	var dialedMu sync.Mutex
+	dialedIPs := make(map[string]int)
+	prober.dialHook = func(_ context.Context, ip netip.Addr, _ int) {
+		dialedMu.Lock()
+		dialedIPs[ip.String()]++
+		dialedMu.Unlock()
+	}
+
+	env := newDiscoveryTestEnv(t, prober)
+
+	// 1. Profile with icmp_ping=false skips ICMP completely and discovers firewalled host via TCP connect.
+	createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Firewalled TCP Profile",
+		"cidrs":     []string{"10.0.85.10/32"},
+		"ports":     []int{80},
+		"icmp_ping": false,
+	}, env.cookie)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create profile status=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var profile discovery.ScanProfile
+	_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+	trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	if trigRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger scan status=%d body=%s", trigRec.Code, trigRec.Body.String())
+	}
+	var trigRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+	waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+	prober.mu.RLock()
+	checkCallsDisabled := prober.checkRawCalls
+	probeCallsDisabled := prober.probeRawCalls
+	prober.mu.RUnlock()
+	if checkCallsDisabled != 0 || probeCallsDisabled != 0 {
+		t.Fatalf("expected 0 ICMP capability checks and 0 ICMP probes when icmp_ping=false, got checks=%d probes=%d", checkCallsDisabled, probeCallsDisabled)
+	}
+
+	detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("get scan run detail status=%d body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail discovery.ScanRunDetail
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+	if detail.Run.DiscoveryMode != discovery.DiscoveryModeTCPConnect {
+		t.Fatalf("expected discovery_mode=tcp_connect, got %q", detail.Run.DiscoveryMode)
+	}
+	if detail.Run.DiscoveryModeReason == "" {
+		t.Fatalf("expected non-empty informational discovery_mode_reason")
+	}
+	lowerReason := strings.ToLower(detail.Run.DiscoveryModeReason)
+	if strings.Contains(lowerReason, "fallback") || strings.Contains(lowerReason, "fell back") || strings.Contains(lowerReason, "unavailable") || strings.Contains(lowerReason, "eperm") {
+		t.Fatalf("expected configured non-warning discovery_mode_reason, got %q", detail.Run.DiscoveryModeReason)
+	}
+	if len(detail.Findings) != 1 || detail.Findings[0].IPAddress != "10.0.85.10" {
+		t.Fatalf("expected 1 finding for 10.0.85.10 via TCP connect, got %+v", detail.Findings)
+	}
+
+	// Verify job logs contain no warning level entries for configured TCP connect.
+	jobRec := getRequest(t, env.handler, "/api/v1/jobs/"+trigRes.JobRun.ID, "", env.cookie)
+	if jobRec.Code != http.StatusOK {
+		t.Fatalf("get job detail status=%d body=%s", jobRec.Code, jobRec.Body.String())
+	}
+	var jobDetail struct {
+		Logs []jobs.JobLogEntry `json:"logs"`
+	}
+	_ = json.Unmarshal(jobRec.Body.Bytes(), &jobDetail)
+	for _, entry := range jobDetail.Logs {
+		if entry.Level == jobs.LogLevelWarn {
+			t.Fatalf("expected no warn logs when icmp_ping=false, found: %+v", entry)
+		}
+	}
+
+	// 2. Enable icmp_ping=true across both hosts -> ICMP runs and only ICMP-live host (10.0.85.11) is port-scanned.
+	patchRec := patchJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID, map[string]any{
+		"cidrs":     []string{"10.0.85.10/32", "10.0.85.11/32"},
+		"icmp_ping": true,
+	}, env.cookie)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch profile icmp_ping=true status=%d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+
+	dialedMu.Lock()
+	dialedIPs = make(map[string]int)
+	dialedMu.Unlock()
+
+	trigEnabledRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	if trigEnabledRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger enabled scan status=%d body=%s", trigEnabledRec.Code, trigEnabledRec.Body.String())
+	}
+	var trigEnabledRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigEnabledRec.Body.Bytes(), &trigEnabledRes)
+	waitForJobStatus(t, env.handler, env.cookie, trigEnabledRes.JobRun.ID, jobs.StatusSucceeded)
+
+	prober.mu.RLock()
+	checkCallsEnabled := prober.checkRawCalls
+	probeCallsEnabled := prober.probeRawCalls
+	prober.mu.RUnlock()
+	if checkCallsEnabled == 0 || probeCallsEnabled != 2 {
+		t.Fatalf("expected ICMP capability check and 2 ICMP probes when icmp_ping=true, got checks=%d probes=%d", checkCallsEnabled, probeCallsEnabled)
+	}
+
+	enabledDetailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigEnabledRes.ScanRun.ID, "", env.cookie)
+	var enabledDetail discovery.ScanRunDetail
+	_ = json.Unmarshal(enabledDetailRec.Body.Bytes(), &enabledDetail)
+	if enabledDetail.Run.DiscoveryMode != discovery.DiscoveryModeARPICMP {
+		t.Fatalf("expected discovery_mode=arp_icmp when icmp_ping=true, got %q", enabledDetail.Run.DiscoveryMode)
+	}
+	if len(enabledDetail.Findings) != 1 || enabledDetail.Findings[0].IPAddress != "10.0.85.11" {
+		t.Fatalf("expected only ICMP-live host 10.0.85.11 to be discovered, got %+v", enabledDetail.Findings)
+	}
+
+	dialedMu.Lock()
+	dialedFirewalled := dialedIPs["10.0.85.10"]
+	dialedLive := dialedIPs["10.0.85.11"]
+	dialedMu.Unlock()
+	if dialedFirewalled != 0 || dialedLive == 0 {
+		t.Fatalf("expected only ICMP-live host to be port-scanned, got 10.0.85.10=%d 10.0.85.11=%d", dialedFirewalled, dialedLive)
 	}
 }
 
