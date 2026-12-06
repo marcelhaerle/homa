@@ -153,3 +153,59 @@ func TestComputeUtilizationIPv6LargeDHCPPoolPrecision(t *testing.T) {
 		t.Fatalf("expected utilization_percent=50, got %v", util.UtilizationPercent)
 	}
 }
+
+func TestFindNextAvailableIPSkipsOccupiedDHCPPool(t *testing.T) {
+	t.Parallel()
+
+	// /29 usable range: 10.0.30.1 .. 10.0.30.6
+	prefix := netip.MustParsePrefix("10.0.30.0/29")
+	allocs := []db.IPAllocationRecord{
+		{Address: "10.0.30.2"},
+	}
+
+	// Gateway .1 and allocation .2 are taken; DHCP pool [.3, .5] is counted as occupied.
+	// Next available IP must jump past the pool to .6.
+	addr, ok := findNextAvailableIP(prefix, "10.0.30.1", "10.0.30.3", "10.0.30.5", true, allocs)
+	if !ok {
+		t.Fatalf("expected available IP outside DHCP pool, got none")
+	}
+	if addr.String() != "10.0.30.6" {
+		t.Fatalf("expected 10.0.30.6 after skipping DHCP pool, got %s", addr.String())
+	}
+
+	// When .6 is also allocated, no address outside the pool remains -> false (no fallback into pool).
+	allocsExhausted := append(allocs, db.IPAllocationRecord{Address: "10.0.30.6"})
+	if got, ok := findNextAvailableIP(prefix, "10.0.30.1", "10.0.30.3", "10.0.30.5", true, allocsExhausted); ok {
+		t.Fatalf("expected no available IP when non-pool addresses are exhausted, got %s", got.String())
+	}
+
+	// When countDHCPPool is false, existing behavior is preserved and .3 (inside pool) is suggested.
+	disabledAddr, ok := findNextAvailableIP(prefix, "10.0.30.1", "10.0.30.3", "10.0.30.5", false, allocs)
+	if !ok {
+		t.Fatalf("expected available IP when countDHCPPool is false, got none")
+	}
+	if disabledAddr.String() != "10.0.30.3" {
+		t.Fatalf("expected 10.0.30.3 when countDHCPPool is false, got %s", disabledAddr.String())
+	}
+}
+
+func TestFindNextAvailableIPJumpsLargeIPv6DHCPPool(t *testing.T) {
+	t.Parallel()
+
+	// /64 usable range: fd00:20::1 .. fd00:20::ffff:ffff:ffff:ffff
+	prefix := netip.MustParsePrefix("fd00:20::/64")
+
+	// Pool covers 2^63 addresses from ::2 to ::8000:0:0:0; must jump straight to ::8000:0:0:1.
+	addr, ok := findNextAvailableIP(prefix, "fd00:20::1", "fd00:20::2", "fd00:20::8000:0:0:0", true, nil)
+	if !ok {
+		t.Fatalf("expected available IP after large IPv6 DHCP pool, got none")
+	}
+	if addr.String() != "fd00:20::8000:0:0:1" {
+		t.Fatalf("expected fd00:20::8000:0:0:1, got %s", addr.String())
+	}
+
+	// Pool covers every remaining usable address through the end of the /64; must terminate immediately with false.
+	if got, ok := findNextAvailableIP(prefix, "fd00:20::1", "fd00:20::2", "fd00:20::ffff:ffff:ffff:ffff", true, nil); ok {
+		t.Fatalf("expected no available IP when IPv6 DHCP pool reaches subnet end, got %s", got.String())
+	}
+}

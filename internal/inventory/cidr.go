@@ -126,13 +126,21 @@ func subnetTotalUsable(prefix netip.Prefix) *big.Int {
 	return inclusiveRangeCount(first, last)
 }
 
-func addrInRange(addr netip.Addr, startStr, endStr string) bool {
+func parseDHCPPool(startStr, endStr string) (netip.Addr, netip.Addr, bool) {
 	if startStr == "" || endStr == "" {
-		return false
+		return netip.Addr{}, netip.Addr{}, false
 	}
 	start, err1 := netip.ParseAddr(startStr)
 	end, err2 := netip.ParseAddr(endStr)
-	if err1 != nil || err2 != nil {
+	if err1 != nil || err2 != nil || start.Compare(end) > 0 {
+		return netip.Addr{}, netip.Addr{}, false
+	}
+	return start, end, true
+}
+
+func addrInRange(addr netip.Addr, startStr, endStr string) bool {
+	start, end, ok := parseDHCPPool(startStr, endStr)
+	if !ok {
 		return false
 	}
 	return addr.Compare(start) >= 0 && addr.Compare(end) <= 0
@@ -161,20 +169,16 @@ func computeUtilization(prefix netip.Prefix, gateway, dhcpStart, dhcpEnd string,
 		poolEnd       netip.Addr
 		poolSizeBig   *big.Int
 	)
-	if dhcpStart != "" && dhcpEnd != "" {
-		start, err1 := netip.ParseAddr(dhcpStart)
-		end, err2 := netip.ParseAddr(dhcpEnd)
-		if err1 == nil && err2 == nil {
-			hasDHCPPool = true
-			poolStart = start
-			poolEnd = end
-			poolSizeBig = inclusiveRangeCount(start, end)
-			dhcpPoolSize = poolSizeBig.String()
-			for _, alloc := range allocs {
-				addr, err := netip.ParseAddr(alloc.Address)
-				if err == nil && addr.Compare(start) >= 0 && addr.Compare(end) <= 0 {
-					dhcpAllocated++
-				}
+	if start, end, ok := parseDHCPPool(dhcpStart, dhcpEnd); ok {
+		hasDHCPPool = true
+		poolStart = start
+		poolEnd = end
+		poolSizeBig = inclusiveRangeCount(start, end)
+		dhcpPoolSize = poolSizeBig.String()
+		for _, alloc := range allocs {
+			addr, err := netip.ParseAddr(alloc.Address)
+			if err == nil && addr.Compare(start) >= 0 && addr.Compare(end) <= 0 {
+				dhcpAllocated++
 			}
 		}
 	}
@@ -232,7 +236,7 @@ func computeUtilization(prefix netip.Prefix, gateway, dhcpStart, dhcpEnd string,
 	}
 }
 
-func findNextAvailableIP(prefix netip.Prefix, gateway string, allocated []db.IPAllocationRecord) (netip.Addr, bool) {
+func findNextAvailableIP(prefix netip.Prefix, gateway, dhcpStart, dhcpEnd string, countDHCPPool bool, allocated []db.IPAllocationRecord) (netip.Addr, bool) {
 	used := make(map[netip.Addr]struct{}, len(allocated)+1)
 	if gateway != "" {
 		if gw, err := netip.ParseAddr(gateway); err == nil {
@@ -245,8 +249,24 @@ func findNextAvailableIP(prefix netip.Prefix, gateway string, allocated []db.IPA
 		}
 	}
 
+	var (
+		skipPool  bool
+		poolStart netip.Addr
+		poolEnd   netip.Addr
+	)
+	if countDHCPPool {
+		poolStart, poolEnd, skipPool = parseDHCPPool(dhcpStart, dhcpEnd)
+	}
+
 	first, last := usableBounds(prefix)
 	for curr := first; curr.IsValid() && curr.Compare(last) <= 0; curr = curr.Next() {
+		if skipPool && curr.Compare(poolStart) >= 0 && curr.Compare(poolEnd) <= 0 {
+			if poolEnd.Compare(last) >= 0 {
+				break
+			}
+			curr = poolEnd
+			continue
+		}
 		if _, taken := used[curr]; !taken {
 			return curr, true
 		}

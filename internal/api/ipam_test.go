@@ -829,3 +829,177 @@ func TestSubnetCountDHCPPoolUtilizationAndDashboardSummary(t *testing.T) {
 		t.Fatalf("expected explicit PATCH false to disable count_dhcp_pool, got %+v", dhcpSub)
 	}
 }
+
+func TestSubnetNextAvailableIPSkipsOccupiedDHCPPool(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	type nextIPResp struct {
+		SubnetID    string `json:"subnet_id"`
+		Address     string `json:"address"`
+		InDHCPRange bool   `json:"in_dhcp_range"`
+	}
+	type allocResp struct {
+		ID          string `json:"id"`
+		Address     string `json:"address"`
+		InDHCPRange bool   `json:"in_dhcp_range"`
+	}
+	type subnetResp struct {
+		ID          string `json:"id"`
+		Utilization struct {
+			AllocatedCount int    `json:"allocated_count"`
+			OccupiedCount  string `json:"occupied_count"`
+			AvailableCount string `json:"available_count"`
+		} `json:"utilization"`
+	}
+
+	// /29 usable range: 10.20.1.1 .. 10.20.1.6; gateway .1, DHCP pool [.3, .5], count_dhcp_pool=true.
+	subRec := postJSON(t, handler, "/api/v1/subnets", map[string]any{
+		"name":            "Occupied Pool Subnet",
+		"cidr":            "10.20.1.0/29",
+		"gateway":         "10.20.1.1",
+		"dhcp_start":      "10.20.1.3",
+		"dhcp_end":        "10.20.1.5",
+		"count_dhcp_pool": true,
+	}, cookie)
+	if subRec.Code != http.StatusCreated {
+		t.Fatalf("create subnet: expected 201, got %d: %s", subRec.Code, subRec.Body.String())
+	}
+	var sub subnetResp
+	_ = json.Unmarshal(subRec.Body.Bytes(), &sub)
+
+	// 1. First free address before pool is .2.
+	rec1 := getRequest(t, handler, "/api/v1/subnets/"+sub.ID+"/next-ip", "", cookie)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("GET next-ip (1): expected 200, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+	var next1 nextIPResp
+	_ = json.Unmarshal(rec1.Body.Bytes(), &next1)
+	if next1.Address != "10.20.1.2" || next1.InDHCPRange {
+		t.Fatalf("expected 10.20.1.2 (in_dhcp_range=false), got %+v", next1)
+	}
+
+	// Allocate .2 so the next address encounters the DHCP pool [.3, .5].
+	if rec := postJSON(t, handler, "/api/v1/ip-allocations", map[string]any{
+		"subnet_id": sub.ID,
+		"address":   "10.20.1.2",
+	}, cookie); rec.Code != http.StatusCreated {
+		t.Fatalf("allocate 10.20.1.2: expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Next-ip skips [.3, .5] and suggests .6.
+	rec2 := getRequest(t, handler, "/api/v1/subnets/"+sub.ID+"/next-ip", "", cookie)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET next-ip (2): expected 200, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	var next2 nextIPResp
+	_ = json.Unmarshal(rec2.Body.Bytes(), &next2)
+	if next2.Address != "10.20.1.6" || next2.InDHCPRange {
+		t.Fatalf("expected 10.20.1.6 after skipping DHCP pool, got %+v", next2)
+	}
+
+	// Allocate .6 so all non-pool usable addresses are exhausted.
+	if rec := postJSON(t, handler, "/api/v1/ip-allocations", map[string]any{
+		"subnet_id": sub.ID,
+		"address":   "10.20.1.6",
+	}, cookie); rec.Code != http.StatusCreated {
+		t.Fatalf("allocate 10.20.1.6: expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Exhausted outside the pool returns 409 Conflict instead of falling back into the pool.
+	exhaustedRec := getRequest(t, handler, "/api/v1/subnets/"+sub.ID+"/next-ip", "", cookie)
+	if exhaustedRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict when non-pool addresses are exhausted, got %d: %s", exhaustedRec.Code, exhaustedRec.Body.String())
+	}
+
+	// 4. Manual create and update inside the occupied DHCP pool still succeed with in_dhcp_range=true and without inflating occupied_count.
+	createPoolAllocRec := postJSON(t, handler, "/api/v1/ip-allocations", map[string]any{
+		"subnet_id":       sub.ID,
+		"address":         "10.20.1.4",
+		"allocation_type": "dhcp",
+	}, cookie)
+	if createPoolAllocRec.Code != http.StatusCreated {
+		t.Fatalf("manual create inside occupied DHCP pool: expected 201, got %d: %s", createPoolAllocRec.Code, createPoolAllocRec.Body.String())
+	}
+	var poolAlloc allocResp
+	_ = json.Unmarshal(createPoolAllocRec.Body.Bytes(), &poolAlloc)
+	if !poolAlloc.InDHCPRange {
+		t.Fatalf("expected in_dhcp_range=true on created pool allocation, got %+v", poolAlloc)
+	}
+
+	updatePoolAllocRec := patchJSON(t, handler, "/api/v1/ip-allocations/"+poolAlloc.ID, map[string]any{
+		"address": "10.20.1.5",
+		"notes":   "dhcp-reserved",
+	}, cookie)
+	if updatePoolAllocRec.Code != http.StatusOK {
+		t.Fatalf("manual update inside occupied DHCP pool: expected 200, got %d: %s", updatePoolAllocRec.Code, updatePoolAllocRec.Body.String())
+	}
+	var updatedPoolAlloc allocResp
+	_ = json.Unmarshal(updatePoolAllocRec.Body.Bytes(), &updatedPoolAlloc)
+	if updatedPoolAlloc.Address != "10.20.1.5" || !updatedPoolAlloc.InDHCPRange {
+		t.Fatalf("expected updated address 10.20.1.5 with in_dhcp_range=true, got %+v", updatedPoolAlloc)
+	}
+
+	detailRec := getRequest(t, handler, "/api/v1/subnets/"+sub.ID, "", cookie)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("GET subnet detail: expected 200, got %d: %s", detailRec.Code, detailRec.Body.String())
+	}
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &sub)
+	// 2 allocations outside pool (.2, .6) + 3 pool addresses (.3..5) = 5 occupied; gateway .1 takes the 6th usable IP -> 0 available.
+	if sub.Utilization.AllocatedCount != 3 || sub.Utilization.OccupiedCount != "5" || sub.Utilization.AvailableCount != "0" {
+		t.Fatalf("expected allocated=3, occupied=5, available=0 after in-pool manual create/update, got %+v", sub.Utilization)
+	}
+
+	// 5. Disabling count_dhcp_pool restores existing next-ip behavior (suggests .3 inside pool with in_dhcp_range=true).
+	if rec := patchJSON(t, handler, "/api/v1/subnets/"+sub.ID, map[string]any{
+		"count_dhcp_pool": false,
+	}, cookie); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH count_dhcp_pool=false: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	disabledNextRec := getRequest(t, handler, "/api/v1/subnets/"+sub.ID+"/next-ip", "", cookie)
+	if disabledNextRec.Code != http.StatusOK {
+		t.Fatalf("GET next-ip when disabled: expected 200, got %d: %s", disabledNextRec.Code, disabledNextRec.Body.String())
+	}
+	var disabledNext nextIPResp
+	_ = json.Unmarshal(disabledNextRec.Body.Bytes(), &disabledNext)
+	if disabledNext.Address != "10.20.1.3" || !disabledNext.InDHCPRange {
+		t.Fatalf("expected 10.20.1.3 (in_dhcp_range=true) when count_dhcp_pool=false, got %+v", disabledNext)
+	}
+
+	// 6. IPv6 subnet with a large DHCP pool jumps past the pool efficiently and returns 409 when pool covers all remaining addresses.
+	v6Rec := postJSON(t, handler, "/api/v1/subnets", map[string]any{
+		"name":            "IPv6 Large Occupied Pool",
+		"cidr":            "fd00:30::/64",
+		"gateway":         "fd00:30::1",
+		"dhcp_start":      "fd00:30::2",
+		"dhcp_end":        "fd00:30::8000:0:0:0",
+		"count_dhcp_pool": true,
+	}, cookie)
+	if v6Rec.Code != http.StatusCreated {
+		t.Fatalf("create IPv6 subnet: expected 201, got %d: %s", v6Rec.Code, v6Rec.Body.String())
+	}
+	var v6Sub subnetResp
+	_ = json.Unmarshal(v6Rec.Body.Bytes(), &v6Sub)
+
+	v6NextRec := getRequest(t, handler, "/api/v1/subnets/"+v6Sub.ID+"/next-ip", "", cookie)
+	if v6NextRec.Code != http.StatusOK {
+		t.Fatalf("GET IPv6 next-ip: expected 200, got %d: %s", v6NextRec.Code, v6NextRec.Body.String())
+	}
+	var v6Next nextIPResp
+	_ = json.Unmarshal(v6NextRec.Body.Bytes(), &v6Next)
+	if v6Next.Address != "fd00:30::8000:0:0:1" || v6Next.InDHCPRange {
+		t.Fatalf("expected fd00:30::8000:0:0:1 (in_dhcp_range=false), got %+v", v6Next)
+	}
+
+	if rec := patchJSON(t, handler, "/api/v1/subnets/"+v6Sub.ID, map[string]any{
+		"dhcp_end": "fd00:30::ffff:ffff:ffff:ffff",
+	}, cookie); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH IPv6 dhcp_end to subnet end: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	v6ExhaustedRec := getRequest(t, handler, "/api/v1/subnets/"+v6Sub.ID+"/next-ip", "", cookie)
+	if v6ExhaustedRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict for exhausted IPv6 subnet, got %d: %s", v6ExhaustedRec.Code, v6ExhaustedRec.Body.String())
+	}
+}

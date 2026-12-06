@@ -507,7 +507,7 @@ func (s *Service) DeleteSubnet(ctx context.Context, id string) error {
 	return nil
 }
 
-// GetNextAvailableIP computes the first free usable IP address in subnetID, skipping network/broadcast/gateway/allocated IPs.
+// GetNextAvailableIP computes the first free usable IP address in subnetID, skipping network/broadcast/gateway/allocated IPs and an occupied DHCP pool.
 func (s *Service) GetNextAvailableIP(ctx context.Context, subnetID string) (NextAvailableIP, error) {
 	subnet, err := s.repo.GetSubnetByID(ctx, subnetID)
 	if err != nil {
@@ -527,7 +527,7 @@ func (s *Service) GetNextAvailableIP(ctx context.Context, subnetID string) (Next
 		return NextAvailableIP{}, err
 	}
 
-	nextAddr, ok := findNextAvailableIP(prefix, subnet.Gateway, allocs)
+	nextAddr, ok := findNextAvailableIP(prefix, subnet.Gateway, subnet.DHCPStart, subnet.DHCPEnd, subnet.CountDHCPPool, allocs)
 	if !ok {
 		return NextAvailableIP{}, fmt.Errorf("%w: no available IP addresses remaining in subnet %s", ErrConflict, subnet.CIDR)
 	}
