@@ -36,10 +36,13 @@ func (p *PureGoActiveProvider) Descriptor() ScanProviderDescriptor {
 	return ScanProviderDescriptor{
 		Type:        ProviderTypePureGoActive,
 		DisplayName: "Pure-Go Active Scanner",
-		Description: "Zero-binary active network scanner with ARP/ICMP host discovery, automatic unprivileged TCP connect fallback, reverse DNS/mDNS, TLS SAN inspection, and homelab application fingerprinting.",
+		Description: "Zero-binary active network scanner with configurable ICMP Ping host discovery (privileged raw and unprivileged datagram sockets for IPv4/IPv6) with local ARP enrichment, optional TCP port scanning and fallback, reverse DNS/mDNS, TLS SAN inspection, and homelab application fingerprinting.",
 		Capabilities: []string{
 			"host_discovery",
+			"configurable_icmp_ping",
+			"unprivileged_icmp_ping",
 			"arp_icmp_with_tcp_fallback",
+			"optional_port_scan",
 			"port_scan",
 			"reverse_dns",
 			"mdns",
@@ -54,11 +57,108 @@ func (p *PureGoActiveProvider) Descriptor() ScanProviderDescriptor {
 }
 
 type discoveredHostState struct {
-	target    ScanTargetHost
-	mac       string
-	method    string
-	rttMs     *int64
-	openPorts []int
+	target       ScanTargetHost
+	mac          string
+	method       string
+	rttMs        *int64
+	openPorts    []int
+	portsScanned bool
+}
+
+type icmpDiscoveryPlan struct {
+	mode          string
+	reason        string
+	level         string
+	useICMP       bool
+	useRawIPv4    bool
+	useUnprivIPv4 bool
+	useUnprivIPv6 bool
+}
+
+func (p *PureGoActiveProvider) planICMPDiscovery(ctx context.Context, icmpPing bool, ipv4Count, ipv6Count int, ports []int) (icmpDiscoveryPlan, error) {
+	if !icmpPing {
+		return icmpDiscoveryPlan{
+			mode:   DiscoveryModeTCPConnect,
+			reason: "ICMP Ping disabled on scan profile; discovering hosts via TCP connect across configured ports",
+			level:  "info",
+		}, nil
+	}
+
+	rawMode, rawReason, rawOK := p.prober.CheckRawPrivileges(ctx)
+	if rawOK {
+		if ipv4Count == 0 && ipv6Count > 0 {
+			_, unprivIPv6OK, unprivReason := p.prober.CheckUnprivilegedICMP(ctx)
+			if unprivIPv6OK {
+				reason := unprivReason
+				if reason == "" {
+					reason = "Unprivileged datagram ICMP (SOCK_DGRAM) available for IPv6; using ICMPv6 host discovery"
+				}
+				return icmpDiscoveryPlan{
+					mode:          DiscoveryModeICMP,
+					reason:        reason,
+					level:         "info",
+					useICMP:       true,
+					useUnprivIPv6: true,
+				}, nil
+			}
+			if len(ports) == 0 {
+				return icmpDiscoveryPlan{}, pingOnlyICMPPermissionError(unprivReason)
+			}
+			return icmpDiscoveryPlan{
+				mode:   DiscoveryModeTCPConnect,
+				reason: fmt.Sprintf("Unprivileged ICMPv6 unavailable (%s); falling back to concurrent TCP connect discovery", unprivReason),
+				level:  "warn",
+			}, nil
+		}
+
+		unprivIPv6OK := false
+		if ipv6Count > 0 {
+			_, unprivIPv6OK, _ = p.prober.CheckUnprivilegedICMP(ctx)
+		}
+		mode := rawMode
+		if mode == "" {
+			mode = DiscoveryModeARPICMP
+		}
+		return icmpDiscoveryPlan{
+			mode:          mode,
+			reason:        rawReason,
+			level:         "info",
+			useICMP:       true,
+			useRawIPv4:    true,
+			useUnprivIPv6: unprivIPv6OK,
+		}, nil
+	}
+
+	unprivIPv4OK, unprivIPv6OK, unprivReason := p.prober.CheckUnprivilegedICMP(ctx)
+	hostsTotal := ipv4Count + ipv6Count
+	unprivUsable := (hostsTotal == 0 && (unprivIPv4OK || unprivIPv6OK)) ||
+		(ipv4Count > 0 && unprivIPv4OK) ||
+		(ipv6Count > 0 && unprivIPv6OK)
+
+	if unprivUsable {
+		reason := unprivReason
+		if reason == "" {
+			reason = "Unprivileged datagram ICMP (SOCK_DGRAM) available; using ICMP host discovery with local ARP enrichment"
+		}
+		return icmpDiscoveryPlan{
+			mode:          DiscoveryModeICMP,
+			reason:        reason,
+			level:         "info",
+			useICMP:       true,
+			useUnprivIPv4: unprivIPv4OK,
+			useUnprivIPv6: unprivIPv6OK,
+		}, nil
+	}
+
+	combinedReason := combineICMPUnavailableReason(rawReason, unprivReason)
+	if len(ports) == 0 {
+		return icmpDiscoveryPlan{}, pingOnlyICMPPermissionError(combinedReason)
+	}
+	return icmpDiscoveryPlan{
+		mode:   DiscoveryModeTCPConnect,
+		reason: combinedReason,
+		level:  "warn",
+	}, nil
 }
 
 // Scan executes host discovery, port scanning, hostname/TLS/HTTP inspection, and application fingerprinting.
@@ -88,33 +188,27 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 		return ScanResult{}, err
 	}
 
-	var (
-		mode       string
-		modeReason string
-		rawOK      bool
-		level      = "info"
-	)
-	if !req.ICMPPing {
-		mode = DiscoveryModeTCPConnect
-		modeReason = "ICMP Ping disabled on scan profile; discovering hosts via TCP connect across configured ports"
-		rawOK = false
-		level = "info"
-	} else {
-		mode, modeReason, rawOK = p.prober.CheckRawPrivileges(ctx)
-		if !rawOK && len(ports) == 0 {
-			return ScanResult{}, pingOnlyICMPPermissionError(modeReason)
-		}
-		if mode == "" {
-			if rawOK {
-				mode = DiscoveryModeARPICMP
-			} else {
-				mode = DiscoveryModeTCPConnect
-			}
-		}
-		if !rawOK {
-			level = "warn"
+	ipv4Targets := make([]ScanTargetHost, 0, hostsTotal)
+	ipv6Targets := make([]ScanTargetHost, 0)
+	for _, h := range req.Hosts {
+		if h.IP.Unmap().Is6() {
+			ipv6Targets = append(ipv6Targets, h)
+		} else {
+			ipv4Targets = append(ipv4Targets, h)
 		}
 	}
+
+	plan, err := p.planICMPDiscovery(ctx, req.ICMPPing, len(ipv4Targets), len(ipv6Targets), ports)
+	if err != nil {
+		return ScanResult{}, err
+	}
+	mode := plan.mode
+	modeReason := plan.reason
+	level := plan.level
+	useICMP := plan.useICMP
+	useRawIPv4 := plan.useRawIPv4
+	useUnprivIPv4 := plan.useUnprivIPv4
+	useUnprivIPv6 := plan.useUnprivIPv6
 	startMsg := fmt.Sprintf("Active discovery mode: %s (%s). Scanning %d hosts across %d ports.", mode, modeReason, hostsTotal, len(ports))
 	if len(ports) == 0 {
 		startMsg = fmt.Sprintf("Active discovery mode: %s (%s). Scanning %d hosts (ping-only, no TCP port scan).", mode, modeReason, hostsTotal)
@@ -155,65 +249,91 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 		fallbackToTCP atomic.Bool
 	)
 
-	if rawOK {
-		// Phase 1a: Privileged ARP/ICMP host discovery for IPv4; IPv6 targets fall back to TCP connect.
+	if useICMP {
+		// Phase 1a: ICMP host discovery (privileged raw IPv4 and/or unprivileged SOCK_DGRAM IPv4/IPv6)
+		// with local ARP cache enrichment and L2 ARP fallback for IPv4 targets.
 		liveMap := make(map[netip.Addr]*discoveredHostState)
 		var liveMu sync.Mutex
-		ipv4Targets := make([]ScanTargetHost, 0, hostsTotal)
-		ipv6Targets := make([]ScanTargetHost, 0)
-		for _, h := range req.Hosts {
-			if h.IP.Is6() {
-				ipv6Targets = append(ipv6Targets, h)
+
+		type icmpProbeJob struct {
+			target       ScanTargetHost
+			unprivileged bool
+		}
+		icmpJobs := make([]icmpProbeJob, 0, hostsTotal)
+		tcpFallbackTargets := make([]ScanTargetHost, 0)
+
+		for _, h := range ipv4Targets {
+			switch {
+			case useRawIPv4:
+				icmpJobs = append(icmpJobs, icmpProbeJob{target: h, unprivileged: false})
+			case useUnprivIPv4:
+				icmpJobs = append(icmpJobs, icmpProbeJob{target: h, unprivileged: true})
+			default:
+				tcpFallbackTargets = append(tcpFallbackTargets, h)
+			}
+		}
+		for _, h := range ipv6Targets {
+			if useUnprivIPv6 {
+				icmpJobs = append(icmpJobs, icmpProbeJob{target: h, unprivileged: true})
 			} else {
-				ipv4Targets = append(ipv4Targets, h)
+				tcpFallbackTargets = append(tcpFallbackTargets, h)
 			}
 		}
 
-		jobsCh := make(chan ScanTargetHost, len(ipv4Targets))
-		for _, h := range ipv4Targets {
-			jobsCh <- h
+		jobsCh := make(chan icmpProbeJob, len(icmpJobs))
+		for _, job := range icmpJobs {
+			jobsCh <- job
 		}
 		close(jobsCh)
 
-		workers := min(concurrency, max(len(ipv4Targets), 1))
+		var (
+			ipv6FallbackMu sync.Mutex
+			ipv6EPERM      bool
+		)
+		workers := min(concurrency, max(len(icmpJobs), 1))
 		var wg sync.WaitGroup
 		for i := 0; i < workers; i++ {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				for target := range jobsCh {
+				for job := range jobsCh {
 					if ctx.Err() != nil {
 						return
 					}
-					res, err := p.prober.ProbeHostRaw(ctx, target.IP, timeout)
+					var (
+						res HostProbeResult
+						err error
+					)
+					if job.unprivileged {
+						res, err = p.prober.ProbeHostUnprivilegedICMP(ctx, job.target.IP, timeout)
+					} else {
+						res, err = p.prober.ProbeHostRaw(ctx, job.target.IP, timeout)
+					}
 					if errors.Is(err, ErrPermissionDenied) {
+						if useRawIPv4 && job.unprivileged && job.target.IP.Unmap().Is6() {
+							// Raw IPv4 succeeded, but unprivileged ICMPv6 returned EPERM mid-scan;
+							// fall back IPv6 targets to TCP connect without aborting IPv4 raw ICMP.
+							ipv6FallbackMu.Lock()
+							ipv6EPERM = true
+							ipv6FallbackMu.Unlock()
+							continue
+						}
 						fallbackToTCP.Store(true)
 						return
 					}
 					checked := int(hostsChecked.Add(1))
-					if err == nil && res.Alive {
-						method := res.Method
-						if method == "" {
-							method = mode
+					if err == nil {
+						if alive, mac, method, rttPtr := p.resolveICMPProbeResult(ctx, job.target.IP, res, mode); alive {
+							liveMu.Lock()
+							liveMap[job.target.IP] = &discoveredHostState{
+								target: job.target,
+								mac:    mac,
+								method: method,
+								rttMs:  rttPtr,
+							}
+							liveMu.Unlock()
+							liveCount.Add(1)
 						}
-						var rttPtr *int64
-						if res.RTT >= 0 {
-							ms := res.RTT.Milliseconds()
-							rttPtr = &ms
-						}
-						mac := strings.ToLower(strings.TrimSpace(res.MAC))
-						if mac == "" {
-							mac = p.prober.LookupMAC(ctx, target.IP)
-						}
-						liveMu.Lock()
-						liveMap[target.IP] = &discoveredHostState{
-							target: target,
-							mac:    mac,
-							method: method,
-							rttMs:  rttPtr,
-						}
-						liveMu.Unlock()
-						liveCount.Add(1)
 					}
 					if shouldEmitProgress(checked, hostsTotal) {
 						lc := int(liveCount.Load())
@@ -239,9 +359,20 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 		}
 		wg.Wait()
 
-		// Probe any IPv6 targets via TCP connect since raw ip4:icmp only covers IPv4.
-		if !fallbackToTCP.Load() && len(ipv6Targets) > 0 && ctx.Err() == nil {
-			for _, target := range ipv6Targets {
+		if ipv6EPERM {
+			for _, h := range ipv6Targets {
+				liveMu.Lock()
+				_, alreadyFound := liveMap[h.IP]
+				liveMu.Unlock()
+				if !alreadyFound {
+					tcpFallbackTargets = append(tcpFallbackTargets, h)
+				}
+			}
+		}
+
+		// Probe any targets whose address family lacked ICMP capability via TCP connect if ports are configured.
+		if !fallbackToTCP.Load() && len(tcpFallbackTargets) > 0 && ctx.Err() == nil {
+			for _, target := range tcpFallbackTargets {
 				if ctx.Err() != nil {
 					break
 				}
@@ -258,9 +389,10 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 						if !exists {
 							rttCopy := rttMs
 							st = &discoveredHostState{
-								target: target,
-								method: DiscoveryModeTCPConnect,
-								rttMs:  &rttCopy,
+								target:       target,
+								method:       DiscoveryModeTCPConnect,
+								rttMs:        &rttCopy,
+								portsScanned: true,
 							}
 							liveMap[target.IP] = st
 							liveCount.Add(1)
@@ -281,9 +413,9 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 			if len(ports) == 0 {
 				return ScanResult{}, pingOnlyICMPPermissionError("ICMP socket probe returned permission denied")
 			}
-			rawOK = false
+			useICMP = false
 			mode = DiscoveryModeTCPConnect
-			modeReason = "Raw socket probe returned EPERM during scan; fell back automatically to concurrent TCP connect discovery"
+			modeReason = "ICMP socket probe returned permission denied during scan; fell back automatically to concurrent TCP connect discovery"
 			hostsChecked.Store(0)
 			liveCount.Store(0)
 			emit(ScanProgress{
@@ -309,7 +441,7 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 		}
 	}
 
-	if !rawOK {
+	if !useICMP {
 		// Unprivileged TCP connect host discovery + port scan in a single concurrent pass.
 		type portProbeJob struct {
 			hostIdx int
@@ -416,103 +548,105 @@ func (p *PureGoActiveProvider) Scan(ctx context.Context, req ScanRequest, emit f
 			}
 		}
 	} else if len(liveHosts) > 0 && len(ports) > 0 {
-		// Phase 2 (privileged mode): scan configured ports on discovered IPv4 live hosts (IPv6 already scanned above).
+		// Phase 2 (ICMP mode): scan configured ports on discovered live hosts that were not already TCP-probed.
 		hostsToPortScan := make([]*discoveredHostState, 0, len(liveHosts))
 		for _, h := range liveHosts {
-			if h.target.IP.Is4() {
+			if !h.portsScanned {
 				hostsToPortScan = append(hostsToPortScan, h)
 			}
 		}
-		totalPortProbes := len(hostsToPortScan) * len(ports)
-		portsTotalEstimate = totalPortProbes + int(portsChecked.Load())
-		emit(ScanProgress{
-			Phase:               "port_scan",
-			DiscoveryMode:       mode,
-			DiscoveryModeReason: modeReason,
-			HostsTotal:          hostsTotal,
-			HostsChecked:        hostsTotal,
-			LiveHosts:           len(liveHosts),
-			PortsTotal:          portsTotalEstimate,
-			PortsChecked:        int(portsChecked.Load()),
-			OpenPorts:           int(openPortCount.Load()),
-			Completed:           0,
-			Total:               max(totalPortProbes, 1),
-			Level:               "info",
-			Message:             fmt.Sprintf("Discovered %d live host(s) via %s. Scanning %d port probes.", len(liveHosts), mode, totalPortProbes),
-			Fields: map[string]any{
-				"phase":          "port_scan",
-				"discovery_mode": mode,
-				"live_hosts":     len(liveHosts),
-				"ports_total":    portsTotalEstimate,
-			},
-		})
+		if len(hostsToPortScan) > 0 {
+			totalPortProbes := len(hostsToPortScan) * len(ports)
+			portsTotalEstimate = totalPortProbes + int(portsChecked.Load())
+			emit(ScanProgress{
+				Phase:               "port_scan",
+				DiscoveryMode:       mode,
+				DiscoveryModeReason: modeReason,
+				HostsTotal:          hostsTotal,
+				HostsChecked:        hostsTotal,
+				LiveHosts:           len(liveHosts),
+				PortsTotal:          portsTotalEstimate,
+				PortsChecked:        int(portsChecked.Load()),
+				OpenPorts:           int(openPortCount.Load()),
+				Completed:           0,
+				Total:               max(totalPortProbes, 1),
+				Level:               "info",
+				Message:             fmt.Sprintf("Discovered %d live host(s) via %s. Scanning %d port probes.", len(liveHosts), mode, totalPortProbes),
+				Fields: map[string]any{
+					"phase":          "port_scan",
+					"discovery_mode": mode,
+					"live_hosts":     len(liveHosts),
+					"ports_total":    portsTotalEstimate,
+				},
+			})
 
-		type portJob struct {
-			host *discoveredHostState
-			port int
-		}
-		probeCh := make(chan portJob, min(max(totalPortProbes, 1), concurrency*4))
-		go func() {
-			defer close(probeCh)
-			for _, h := range hostsToPortScan {
-				for _, port := range ports {
-					select {
-					case <-ctx.Done():
-						return
-					case probeCh <- portJob{host: h, port: port}:
-					}
-				}
+			type portJob struct {
+				host *discoveredHostState
+				port int
 			}
-		}()
-
-		var portMu sync.Mutex
-		workers := min(concurrency, max(totalPortProbes, 1))
-		var wg sync.WaitGroup
-		for i := 0; i < workers; i++ {
-			wg.Add(1)
+			probeCh := make(chan portJob, min(max(totalPortProbes, 1), concurrency*4))
 			go func() {
-				defer wg.Done()
-				for job := range probeCh {
-					if ctx.Err() != nil {
-						return
-					}
-					conn, err := p.prober.DialTCP(ctx, job.host.target.IP, job.port, timeout)
-					if err == nil {
-						_ = conn.Close()
-						openPortCount.Add(1)
-						portMu.Lock()
-						job.host.openPorts = append(job.host.openPorts, job.port)
-						portMu.Unlock()
-					}
-					pChecked := int(portsChecked.Add(1))
-					if shouldEmitProgress(pChecked, portsTotalEstimate) {
-						op := int(openPortCount.Load())
-						emit(ScanProgress{
-							Phase:               "port_scan",
-							DiscoveryMode:       mode,
-							DiscoveryModeReason: modeReason,
-							HostsTotal:          hostsTotal,
-							HostsChecked:        hostsTotal,
-							LiveHosts:           len(liveHosts),
-							PortsTotal:          portsTotalEstimate,
-							PortsChecked:        pChecked,
-							OpenPorts:           op,
-							Completed:           pChecked,
-							Total:               portsTotalEstimate,
-							Level:               "debug",
-							Message:             fmt.Sprintf("Port scan progress: %d/%d ports probed (%d open).", pChecked, portsTotalEstimate, op),
-							Fields: map[string]any{
-								"phase": "port_scan",
-							},
-						})
+				defer close(probeCh)
+				for _, h := range hostsToPortScan {
+					for _, port := range ports {
+						select {
+						case <-ctx.Done():
+							return
+						case probeCh <- portJob{host: h, port: port}:
+						}
 					}
 				}
 			}()
-		}
-		wg.Wait()
 
-		if ctx.Err() != nil {
-			return ScanResult{}, ctx.Err()
+			var portMu sync.Mutex
+			workers := min(concurrency, max(totalPortProbes, 1))
+			var wg sync.WaitGroup
+			for i := 0; i < workers; i++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for job := range probeCh {
+						if ctx.Err() != nil {
+							return
+						}
+						conn, err := p.prober.DialTCP(ctx, job.host.target.IP, job.port, timeout)
+						if err == nil {
+							_ = conn.Close()
+							openPortCount.Add(1)
+							portMu.Lock()
+							job.host.openPorts = append(job.host.openPorts, job.port)
+							portMu.Unlock()
+						}
+						pChecked := int(portsChecked.Add(1))
+						if shouldEmitProgress(pChecked, portsTotalEstimate) {
+							op := int(openPortCount.Load())
+							emit(ScanProgress{
+								Phase:               "port_scan",
+								DiscoveryMode:       mode,
+								DiscoveryModeReason: modeReason,
+								HostsTotal:          hostsTotal,
+								HostsChecked:        hostsTotal,
+								LiveHosts:           len(liveHosts),
+								PortsTotal:          portsTotalEstimate,
+								PortsChecked:        pChecked,
+								OpenPorts:           op,
+								Completed:           pChecked,
+								Total:               portsTotalEstimate,
+								Level:               "debug",
+								Message:             fmt.Sprintf("Port scan progress: %d/%d ports probed (%d open).", pChecked, portsTotalEstimate, op),
+								Fields: map[string]any{
+									"phase": "port_scan",
+								},
+							})
+						}
+					}
+				}()
+			}
+			wg.Wait()
+
+			if ctx.Err() != nil {
+				return ScanResult{}, ctx.Err()
+			}
 		}
 		for _, h := range liveHosts {
 			sort.Ints(h.openPorts)
@@ -777,6 +911,50 @@ func pickPrimaryApp(ports []DiscoveredPort) string {
 		}
 	}
 	return bestName
+}
+
+func (p *PureGoActiveProvider) resolveICMPProbeResult(ctx context.Context, ip netip.Addr, res HostProbeResult, fallbackMode string) (alive bool, mac string, method string, rttPtr *int64) {
+	if res.Alive {
+		method = res.Method
+		if method == "" {
+			method = fallbackMode
+		}
+		if res.RTT >= 0 {
+			ms := res.RTT.Milliseconds()
+			rttPtr = &ms
+		}
+		mac = strings.ToLower(strings.TrimSpace(res.MAC))
+		if mac == "" && ip.Unmap().Is4() {
+			mac = p.prober.LookupMAC(ctx, ip)
+		}
+		if mac != "" && method == DiscoveryModeICMP {
+			method = DiscoveryModeARPICMP
+		}
+		return true, mac, method, rttPtr
+	}
+
+	// ICMP timed out / no reply: for IPv4 targets, check local ARP neighbor cache for L2 liveness.
+	if ctx.Err() == nil && ip.Unmap().Is4() {
+		if mac = p.prober.LookupMAC(ctx, ip); mac != "" {
+			return true, mac, DiscoveryModeARP, nil
+		}
+	}
+	return false, "", "", nil
+}
+
+func combineICMPUnavailableReason(rawReason, unprivReason string) string {
+	rawReason = strings.TrimSpace(rawReason)
+	unprivReason = strings.TrimSpace(unprivReason)
+	switch {
+	case rawReason != "" && unprivReason != "":
+		return fmt.Sprintf("Raw ICMP and unprivileged datagram ICMP unavailable (%s; %s); falling back to concurrent TCP connect discovery", rawReason, unprivReason)
+	case unprivReason != "":
+		return fmt.Sprintf("Raw ICMP and unprivileged datagram ICMP unavailable (%s); falling back to concurrent TCP connect discovery", unprivReason)
+	case rawReason != "":
+		return fmt.Sprintf("Raw ICMP and unprivileged datagram ICMP unavailable (%s); falling back to concurrent TCP connect discovery", rawReason)
+	default:
+		return "Raw ICMP (CAP_NET_RAW) and unprivileged datagram ICMP (SOCK_DGRAM) unavailable; falling back to concurrent TCP connect discovery"
+	}
 }
 
 func pingOnlyICMPPermissionError(reason string) error {

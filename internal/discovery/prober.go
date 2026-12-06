@@ -24,11 +24,13 @@ type HostProbeResult struct {
 	RTT    time.Duration
 }
 
-// NetProber is the thin network-edge seam isolating raw sockets, TCP dials, ARP cache reads,
-// reverse DNS, and mDNS queries so scanning can be tested deterministically without CAP_NET_RAW.
+// NetProber is the thin network-edge seam isolating raw and unprivileged ICMP sockets, TCP dials,
+// ARP cache reads, reverse DNS, and mDNS queries so scanning can be tested deterministically.
 type NetProber interface {
 	CheckRawPrivileges(ctx context.Context) (mode string, reason string, ok bool)
+	CheckUnprivilegedICMP(ctx context.Context) (ipv4OK bool, ipv6OK bool, reason string)
 	ProbeHostRaw(ctx context.Context, ip netip.Addr, timeout time.Duration) (HostProbeResult, error)
+	ProbeHostUnprivilegedICMP(ctx context.Context, ip netip.Addr, timeout time.Duration) (HostProbeResult, error)
 	LookupMAC(ctx context.Context, ip netip.Addr) string
 	DialTCP(ctx context.Context, ip netip.Addr, port int, timeout time.Duration) (net.Conn, error)
 	ReverseDNS(ctx context.Context, ip netip.Addr, timeout time.Duration) ([]string, error)
@@ -63,11 +65,12 @@ func (p *RealNetProber) CheckRawPrivileges(ctx context.Context) (string, string,
 	return DiscoveryModeARPICMP, "CAP_NET_RAW available; using ARP/ICMP host discovery", true
 }
 
-// ProbeHostRaw sends a pure-Go ICMP Echo Request to IPv4 targets and enriches MAC from the local ARP cache.
+// ProbeHostRaw sends a pure-Go ICMP Echo Request to IPv4 targets over a raw ip4:icmp socket.
 func (p *RealNetProber) ProbeHostRaw(ctx context.Context, ip netip.Addr, timeout time.Duration) (HostProbeResult, error) {
-	if !ip.IsValid() || !ip.Is4() {
+	if !ip.IsValid() || !ip.Unmap().Is4() {
 		return HostProbeResult{Alive: false}, nil
 	}
+	ip = ip.Unmap()
 
 	lc := net.ListenConfig{}
 	conn, err := lc.ListenPacket(ctx, "ip4:icmp", "0.0.0.0")
@@ -81,6 +84,20 @@ func (p *RealNetProber) ProbeHostRaw(ctx context.Context, ip netip.Addr, timeout
 		_ = conn.Close()
 	}()
 
+	dst := &net.IPAddr{IP: net.IP(ip.AsSlice())}
+	return p.probeICMPPacketConn(ctx, conn, ip, dst, icmpv4EchoRequest, icmpv4EchoReply, true, timeout)
+}
+
+func (p *RealNetProber) probeICMPPacketConn(
+	ctx context.Context,
+	conn net.PacketConn,
+	ip netip.Addr,
+	dst net.Addr,
+	reqType byte,
+	replyType byte,
+	matchID bool,
+	timeout time.Duration,
+) (HostProbeResult, error) {
 	if timeout <= 0 {
 		timeout = time.Second
 	}
@@ -103,10 +120,9 @@ func (p *RealNetProber) ProbeHostRaw(ctx context.Context, ip netip.Addr, timeout
 
 	id := uint16(os.Getpid() & 0xffff)
 	seq := uint16(p.icmpSeq.Add(1) & 0xffff)
-	pkt := buildICMPEchoRequest(id, seq)
+	pkt := buildICMPEchoPacket(reqType, id, seq)
 
 	start := time.Now()
-	dst := &net.IPAddr{IP: net.IP(ip.AsSlice())}
 	if _, err := conn.WriteTo(pkt, dst); err != nil {
 		if isPermissionErr(err) {
 			return HostProbeResult{}, ErrPermissionDenied
@@ -118,34 +134,21 @@ func (p *RealNetProber) ProbeHostRaw(ctx context.Context, ip netip.Addr, timeout
 	for {
 		n, peer, readErr := conn.ReadFrom(buf)
 		if readErr != nil {
-			// Timeout or cancelled: check if kernel ARP cache still resolved the neighbor on L2.
-			if mac := p.LookupMAC(ctx, ip); mac != "" {
-				return HostProbeResult{
-					Alive:  true,
-					MAC:    mac,
-					Method: DiscoveryModeARP,
-					RTT:    time.Since(start),
-				}, nil
-			}
 			return HostProbeResult{Alive: false}, nil
 		}
 
-		peerIP, ok := extractPeerIP(peer)
-		if !ok || peerIP != ip {
-			continue
-		}
-		if matchICMPEchoReply(buf[:n], id, seq) {
-			rtt := time.Since(start)
-			mac := p.LookupMAC(ctx, ip)
-			method := DiscoveryModeICMP
-			if mac != "" {
-				method = DiscoveryModeARPICMP
+		if peer != nil {
+			peerIP, ok := extractPeerIP(peer)
+			if ok && peerIP != ip {
+				continue
 			}
+		}
+
+		if matchICMPEchoReply(buf[:n], replyType, id, seq, matchID) {
 			return HostProbeResult{
 				Alive:  true,
-				MAC:    mac,
-				Method: method,
-				RTT:    rtt,
+				Method: DiscoveryModeICMP,
+				RTT:    time.Since(start),
 			}, nil
 		}
 	}
@@ -294,21 +297,29 @@ func isPermissionErr(err error) bool {
 	return strings.Contains(msg, "operation not permitted") || strings.Contains(msg, "permission denied")
 }
 
-func buildICMPEchoRequest(id, seq uint16) []byte {
+const (
+	icmpv4EchoRequest = 8
+	icmpv4EchoReply   = 0
+	icmpv6EchoRequest = 128
+	icmpv6EchoReply   = 129
+)
+
+func buildICMPEchoPacket(msgType byte, id, seq uint16) []byte {
 	msg := make([]byte, 16)
-	msg[0] = 8 // Echo Request
+	msg[0] = msgType
 	msg[1] = 0 // Code 0
 	binary.BigEndian.PutUint16(msg[4:6], id)
 	binary.BigEndian.PutUint16(msg[6:8], seq)
 	copy(msg[8:], "homascan")
-	cs := icmpChecksum(msg)
-	binary.BigEndian.PutUint16(msg[2:4], cs)
+	if msgType == icmpv4EchoRequest {
+		binary.BigEndian.PutUint16(msg[2:4], icmpChecksum(msg))
+	}
 	return msg
 }
 
-func matchICMPEchoReply(buf []byte, wantID, wantSeq uint16) bool {
-	// Raw IPv4 sockets on some platforms include the IPv4 header; strip if present.
-	if len(buf) >= 20 && (buf[0]>>4) == 4 {
+func matchICMPEchoReply(buf []byte, replyType byte, wantID, wantSeq uint16, matchID bool) bool {
+	// Raw IPv4 sockets and macOS SOCK_DGRAM IPv4 ICMP reads may include the IPv4 header; strip if present.
+	if replyType == icmpv4EchoReply && len(buf) >= 20 && (buf[0]>>4) == 4 {
 		ihl := int(buf[0]&0x0f) * 4
 		if ihl >= 20 && len(buf) >= ihl+8 {
 			buf = buf[ihl:]
@@ -317,12 +328,17 @@ func matchICMPEchoReply(buf []byte, wantID, wantSeq uint16) bool {
 	if len(buf) < 8 {
 		return false
 	}
-	if buf[0] != 0 || buf[1] != 0 { // Type 0 = Echo Reply
+	if buf[0] != replyType || buf[1] != 0 {
 		return false
 	}
-	gotID := binary.BigEndian.Uint16(buf[4:6])
 	gotSeq := binary.BigEndian.Uint16(buf[6:8])
-	return gotID == wantID && gotSeq == wantSeq
+	if gotSeq != wantSeq {
+		return false
+	}
+	if matchID {
+		return binary.BigEndian.Uint16(buf[4:6]) == wantID
+	}
+	return true
 }
 
 func icmpChecksum(data []byte) uint16 {
@@ -342,9 +358,11 @@ func icmpChecksum(data []byte) uint16 {
 func extractPeerIP(addr net.Addr) (netip.Addr, bool) {
 	switch a := addr.(type) {
 	case *net.IPAddr:
-		return netip.AddrFromSlice(a.IP.To4())
+		parsed, ok := netip.AddrFromSlice(a.IP)
+		return parsed.Unmap(), ok
 	case *net.UDPAddr:
-		return netip.AddrFromSlice(a.IP.To4())
+		parsed, ok := netip.AddrFromSlice(a.IP)
+		return parsed.Unmap(), ok
 	default:
 		parsed, err := netip.ParseAddr(addr.String())
 		if err != nil {

@@ -38,34 +38,44 @@ import (
 // It simulates privilege states (privileged ARP/ICMP vs unprivileged CAP_NET_RAW fallback),
 // ARP MAC lookups, reverse DNS, and mDNS, while routing TCP dials to real loopback TCP/HTTP/TLS test listeners.
 type fakeNetProber struct {
-	mu            sync.RWMutex
-	rawOK         bool
-	rawMode       string
-	rawReason     string
-	rawProbeErr   error
-	rawHosts      map[string]discovery.HostProbeResult
-	macs          map[string]string
-	rdns          map[string][]string
-	mdns          map[string]string
-	tcpRoutes     map[string]string // "ip:port" -> "127.0.0.1:ephemeralPort"
-	dialHook      func(ctx context.Context, ip netip.Addr, port int)
-	checkRawCalls int
-	probeRawCalls int
+	mu               sync.RWMutex
+	rawOK            bool
+	rawMode          string
+	rawReason        string
+	rawProbeErr      error
+	rawHosts         map[string]discovery.HostProbeResult
+	unprivIPv4OK     bool
+	unprivIPv6OK     bool
+	unprivReason     string
+	unprivProbeErr   error
+	unprivHosts      map[string]discovery.HostProbeResult
+	macs             map[string]string
+	rdns             map[string][]string
+	mdns             map[string]string
+	tcpRoutes        map[string]string // "ip:port" -> "127.0.0.1:ephemeralPort"
+	dialHook         func(ctx context.Context, ip netip.Addr, port int)
+	checkRawCalls    int
+	probeRawCalls    int
+	checkUnprivCalls int
+	probeUnprivCalls int
+	checkOrder       []string
 }
 
 func newFakeNetProber() *fakeNetProber {
 	return &fakeNetProber{
-		rawHosts:  make(map[string]discovery.HostProbeResult),
-		macs:      make(map[string]string),
-		rdns:      make(map[string][]string),
-		mdns:      make(map[string]string),
-		tcpRoutes: make(map[string]string),
+		rawHosts:    make(map[string]discovery.HostProbeResult),
+		unprivHosts: make(map[string]discovery.HostProbeResult),
+		macs:        make(map[string]string),
+		rdns:        make(map[string][]string),
+		mdns:        make(map[string]string),
+		tcpRoutes:   make(map[string]string),
 	}
 }
 
 func (f *fakeNetProber) CheckRawPrivileges(_ context.Context) (string, string, bool) {
 	f.mu.Lock()
 	f.checkRawCalls++
+	f.checkOrder = append(f.checkOrder, "raw")
 	rawOK := f.rawOK
 	rawMode := f.rawMode
 	rawReason := f.rawReason
@@ -88,6 +98,29 @@ func (f *fakeNetProber) CheckRawPrivileges(_ context.Context) (string, string, b
 	return discovery.DiscoveryModeTCPConnect, reason, false
 }
 
+func (f *fakeNetProber) CheckUnprivilegedICMP(_ context.Context) (bool, bool, string) {
+	f.mu.Lock()
+	f.checkUnprivCalls++
+	f.checkOrder = append(f.checkOrder, "unprivileged")
+	ipv4OK := f.unprivIPv4OK
+	ipv6OK := f.unprivIPv6OK
+	reason := f.unprivReason
+	f.mu.Unlock()
+	if reason == "" {
+		switch {
+		case ipv4OK && ipv6OK:
+			reason = "Unprivileged datagram ICMP (SOCK_DGRAM) available for IPv4 and IPv6; using ICMP host discovery with local ARP enrichment"
+		case ipv4OK:
+			reason = "Unprivileged datagram ICMP (SOCK_DGRAM) available for IPv4; using ICMP host discovery with local ARP enrichment"
+		case ipv6OK:
+			reason = "Unprivileged datagram ICMP (SOCK_DGRAM) available for IPv6; using ICMPv6 host discovery"
+		default:
+			reason = "Unprivileged datagram ICMP (SOCK_DGRAM) unavailable (operation not permitted)"
+		}
+	}
+	return ipv4OK, ipv6OK, reason
+}
+
 func (f *fakeNetProber) ProbeHostRaw(_ context.Context, ip netip.Addr, _ time.Duration) (discovery.HostProbeResult, error) {
 	f.mu.Lock()
 	f.probeRawCalls++
@@ -96,6 +129,21 @@ func (f *fakeNetProber) ProbeHostRaw(_ context.Context, ip netip.Addr, _ time.Du
 	f.mu.Unlock()
 	if rawProbeErr != nil {
 		return discovery.HostProbeResult{}, rawProbeErr
+	}
+	if ok {
+		return res, nil
+	}
+	return discovery.HostProbeResult{Alive: false}, nil
+}
+
+func (f *fakeNetProber) ProbeHostUnprivilegedICMP(_ context.Context, ip netip.Addr, _ time.Duration) (discovery.HostProbeResult, error) {
+	f.mu.Lock()
+	f.probeUnprivCalls++
+	unprivProbeErr := f.unprivProbeErr
+	res, ok := f.unprivHosts[ip.String()]
+	f.mu.Unlock()
+	if unprivProbeErr != nil {
+		return discovery.HostProbeResult{}, unprivProbeErr
 	}
 	if ok {
 		return res, nil
@@ -1105,9 +1153,8 @@ func TestDiscoveryScanSkipsICMPWhenDisabledAndPreservesICMPWhenEnabled(t *testin
 		_, _ = w.Write([]byte(`<html><head><title>Firewalled Host</title></head></html>`))
 	}))
 
-	// 10.0.85.10 drops ICMP (absent from rawHosts) but serves HTTP on port 80.
+	// 10.0.85.10 is a firewalled routed host that drops ICMP (absent from rawHosts and local ARP) but serves HTTP on port 80.
 	prober.tcpRoutes["10.0.85.10:80"] = webAddr
-	prober.macs["10.0.85.10"] = "52:54:00:85:00:10"
 
 	// 10.0.85.11 replies to ICMP and also serves HTTP on port 80.
 	prober.rawHosts["10.0.85.11"] = discovery.HostProbeResult{
@@ -1561,6 +1608,512 @@ func TestDiscoveryPingOnlyScanFailsWhenICMPUnavailable(t *testing.T) {
 	lowerMidErr := strings.ToLower(midDetail.Run.ErrorMessage)
 	if !strings.Contains(lowerMidErr, "icmp") || !strings.Contains(lowerMidErr, "tcp port") {
 		t.Fatalf("expected mid-scan error message explaining how to enable ICMP or add TCP ports, got %q", midDetail.Run.ErrorMessage)
+	}
+}
+
+func TestDiscoveryUnprivilegedDatagramICMPIPv4AndIPv6(t *testing.T) {
+	t.Parallel()
+
+	prober := newFakeNetProber()
+	prober.rawOK = false
+	prober.unprivIPv4OK = true
+	prober.unprivIPv6OK = true
+	prober.unprivHosts["10.0.93.10"] = discovery.HostProbeResult{
+		Alive:  true,
+		Method: discovery.DiscoveryModeICMP,
+		RTT:    2 * time.Millisecond,
+	}
+	prober.unprivHosts["fd00:93::10"] = discovery.HostProbeResult{
+		Alive:  true,
+		Method: discovery.DiscoveryModeICMP,
+		RTT:    4 * time.Millisecond,
+	}
+	prober.macs["10.0.93.10"] = "aa:bb:cc:93:00:10"
+
+	caddyAddr := startLoopbackHTTPListener(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Server", "Caddy")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<html><head><title>Caddy</title></head><body>ok</body></html>`))
+	}))
+	prober.tcpRoutes["10.0.93.10:80"] = caddyAddr
+	prober.tcpRoutes["fd00:93::10:80"] = caddyAddr
+
+	var dialedMu sync.Mutex
+	dialedIPs := make(map[string]int)
+	prober.dialHook = func(_ context.Context, ip netip.Addr, _ int) {
+		dialedMu.Lock()
+		dialedIPs[ip.String()]++
+		dialedMu.Unlock()
+	}
+
+	env := newDiscoveryTestEnv(t, prober)
+
+	createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Unprivileged Dual-Stack ICMP",
+		"cidrs":     []string{"10.0.93.10/32", "10.0.93.11/32", "fd00:93::10/128", "fd00:93::11/128"},
+		"ports":     []int{80},
+		"icmp_ping": true,
+	}, env.cookie)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create profile status=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var profile discovery.ScanProfile
+	_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+	trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	if trigRec.Code != http.StatusAccepted {
+		t.Fatalf("trigger scan status=%d body=%s", trigRec.Code, trigRec.Body.String())
+	}
+	var trigRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+
+	waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+	prober.mu.RLock()
+	order := append([]string(nil), prober.checkOrder...)
+	prober.mu.RUnlock()
+	if len(order) < 2 || order[0] != "raw" || order[1] != "unprivileged" {
+		t.Fatalf("expected capability check order [raw, unprivileged], got %v", order)
+	}
+
+	dialedMu.Lock()
+	deadV4Dials := dialedIPs["10.0.93.11"]
+	deadV6Dials := dialedIPs["fd00:93::11"]
+	liveV4Dials := dialedIPs["10.0.93.10"]
+	liveV6Dials := dialedIPs["fd00:93::10"]
+	dialedMu.Unlock()
+	if deadV4Dials != 0 || deadV6Dials != 0 {
+		t.Fatalf("expected dead hosts not to be port-scanned, got v4=%d v6=%d", deadV4Dials, deadV6Dials)
+	}
+	if liveV4Dials == 0 || liveV6Dials == 0 {
+		t.Fatalf("expected both live IPv4 and IPv6 hosts to be port-scanned, got v4=%d v6=%d", liveV4Dials, liveV6Dials)
+	}
+
+	detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("get scan run detail status=%d body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail discovery.ScanRunDetail
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+
+	if detail.Run.DiscoveryMode != discovery.DiscoveryModeICMP {
+		t.Fatalf("expected discovery_mode=icmp for unprivileged SOCK_DGRAM ICMP, got %q (reason=%q)", detail.Run.DiscoveryMode, detail.Run.DiscoveryModeReason)
+	}
+	if detail.Run.HostsTotal != 4 || detail.Run.LiveHosts != 2 || detail.Run.FindingsCount != 2 {
+		t.Fatalf("expected 2 live hosts out of 4, got %+v", detail.Run)
+	}
+
+	byIP := make(map[string]discovery.ScanFinding, len(detail.Findings))
+	for _, f := range detail.Findings {
+		byIP[f.IPAddress] = f
+	}
+	v4, ok := byIP["10.0.93.10"]
+	if !ok {
+		t.Fatalf("missing IPv4 finding 10.0.93.10")
+	}
+	if v4.MACAddress != "aa:bb:cc:93:00:10" || v4.DiscoveryMethod != discovery.DiscoveryModeARPICMP {
+		t.Fatalf("expected IPv4 finding MAC enriched with discovery_method=arp_icmp, got mac=%q method=%q", v4.MACAddress, v4.DiscoveryMethod)
+	}
+	assertPortApp(t, v4, 80, "caddy")
+
+	v6, ok := byIP["fd00:93::10"]
+	if !ok {
+		t.Fatalf("missing IPv6 finding fd00:93::10")
+	}
+	if v6.DiscoveryMethod != discovery.DiscoveryModeICMP {
+		t.Fatalf("expected IPv6 finding discovery_method=icmp, got %q", v6.DiscoveryMethod)
+	}
+	assertPortApp(t, v6, 80, "caddy")
+}
+
+func TestDiscoveryARPFallbackOnICMPTimeoutInRawAndUnprivilegedModes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		rawOK    bool
+		unprivOK bool
+		wantMode string
+	}{
+		{name: "privileged_raw", rawOK: true, unprivOK: false, wantMode: discovery.DiscoveryModeARPICMP},
+		{name: "unprivileged_dgram", rawOK: false, unprivOK: true, wantMode: discovery.DiscoveryModeICMP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			prober := newFakeNetProber()
+			prober.rawOK = tc.rawOK
+			prober.unprivIPv4OK = tc.unprivOK
+
+			replyRes := discovery.HostProbeResult{
+				Alive:  true,
+				Method: discovery.DiscoveryModeICMP,
+				RTT:    2 * time.Millisecond,
+			}
+			if tc.rawOK {
+				prober.rawHosts["10.0.94.10"] = replyRes
+			} else {
+				prober.unprivHosts["10.0.94.10"] = replyRes
+			}
+			// Both 10.0.94.10 (replied to ICMP) and 10.0.94.11 (ICMP timeout) exist in local ARP cache.
+			// 10.0.94.12 is absent from both ICMP and ARP.
+			prober.macs["10.0.94.10"] = "aa:bb:cc:94:00:10"
+			prober.macs["10.0.94.11"] = "aa:bb:cc:94:00:11"
+
+			env := newDiscoveryTestEnv(t, prober)
+
+			createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+				"name":      "ARP Fallback " + tc.name,
+				"cidrs":     []string{"10.0.94.10/32", "10.0.94.11/32", "10.0.94.12/32"},
+				"ports":     []int{},
+				"icmp_ping": true,
+			}, env.cookie)
+			if createRec.Code != http.StatusCreated {
+				t.Fatalf("create profile status=%d body=%s", createRec.Code, createRec.Body.String())
+			}
+			var profile discovery.ScanProfile
+			_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+			trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+			if trigRec.Code != http.StatusAccepted {
+				t.Fatalf("trigger scan status=%d body=%s", trigRec.Code, trigRec.Body.String())
+			}
+			var trigRes discovery.TriggerScanResult
+			_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+			waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+			detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+			var detail discovery.ScanRunDetail
+			_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+
+			if detail.Run.DiscoveryMode != tc.wantMode {
+				t.Fatalf("expected discovery_mode=%q, got %q", tc.wantMode, detail.Run.DiscoveryMode)
+			}
+			if detail.Run.LiveHosts != 2 || len(detail.Findings) != 2 {
+				t.Fatalf("expected 2 live hosts (ICMP+ARP and ARP-only), got %+v", detail.Findings)
+			}
+
+			byIP := make(map[string]discovery.ScanFinding, len(detail.Findings))
+			for _, f := range detail.Findings {
+				byIP[f.IPAddress] = f
+			}
+
+			fReply, ok := byIP["10.0.94.10"]
+			if !ok {
+				t.Fatalf("missing finding for ICMP+ARP host 10.0.94.10")
+			}
+			if fReply.DiscoveryMethod != discovery.DiscoveryModeARPICMP || fReply.MACAddress != "aa:bb:cc:94:00:10" {
+				t.Fatalf("expected arp_icmp + MAC for 10.0.94.10, got method=%q mac=%q", fReply.DiscoveryMethod, fReply.MACAddress)
+			}
+
+			fARP, ok := byIP["10.0.94.11"]
+			if !ok {
+				t.Fatalf("missing finding for ARP-fallback host 10.0.94.11")
+			}
+			if fARP.DiscoveryMethod != discovery.DiscoveryModeARP || fARP.MACAddress != "aa:bb:cc:94:00:11" {
+				t.Fatalf("expected arp + MAC for 10.0.94.11 on ICMP timeout, got method=%q mac=%q", fARP.DiscoveryMethod, fARP.MACAddress)
+			}
+		})
+	}
+}
+
+func TestDiscoveryPrivilegedRawIPv4WithUnprivilegedICMPv6AndTCPFallback(t *testing.T) {
+	t.Parallel()
+
+	caddyAddr := startLoopbackHTTPListener(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Server", "Caddy")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<html><head><title>Caddy</title></head><body>ok</body></html>`))
+	}))
+
+	// 1. Raw IPv4 ICMP selected + unprivileged ICMPv6 available -> IPv6 probed via ICMPv6 and only live IPv6 host is port-scanned.
+	t.Run("raw_ipv4_plus_unpriv_icmpv6", func(t *testing.T) {
+		t.Parallel()
+
+		prober := newFakeNetProber()
+		prober.rawOK = true
+		prober.unprivIPv6OK = true
+		prober.rawHosts["10.0.95.10"] = discovery.HostProbeResult{
+			Alive:  true,
+			Method: discovery.DiscoveryModeARPICMP,
+			MAC:    "aa:bb:cc:95:00:10",
+			RTT:    1 * time.Millisecond,
+		}
+		prober.unprivHosts["fd00:95::10"] = discovery.HostProbeResult{
+			Alive:  true,
+			Method: discovery.DiscoveryModeICMP,
+			RTT:    3 * time.Millisecond,
+		}
+		prober.tcpRoutes["fd00:95::10:80"] = caddyAddr
+
+		var dialedMu sync.Mutex
+		dialedIPs := make(map[string]int)
+		prober.dialHook = func(_ context.Context, ip netip.Addr, _ int) {
+			dialedMu.Lock()
+			dialedIPs[ip.String()]++
+			dialedMu.Unlock()
+		}
+
+		env := newDiscoveryTestEnv(t, prober)
+
+		createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+			"name":      "Mixed Raw IPv4 and ICMPv6",
+			"cidrs":     []string{"10.0.95.10/32", "fd00:95::10/128", "fd00:95::11/128"},
+			"ports":     []int{80},
+			"icmp_ping": true,
+		}, env.cookie)
+		if createRec.Code != http.StatusCreated {
+			t.Fatalf("create profile status=%d body=%s", createRec.Code, createRec.Body.String())
+		}
+		var profile discovery.ScanProfile
+		_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+		trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+		var trigRes discovery.TriggerScanResult
+		_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+		waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+		dialedMu.Lock()
+		deadV6Dials := dialedIPs["fd00:95::11"]
+		liveV6Dials := dialedIPs["fd00:95::10"]
+		dialedMu.Unlock()
+		if deadV6Dials != 0 {
+			t.Fatalf("expected dead IPv6 host not to be port-scanned, got %d dials", deadV6Dials)
+		}
+		if liveV6Dials == 0 {
+			t.Fatalf("expected live ICMPv6 host fd00:95::10 to be port-scanned")
+		}
+
+		detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+		var detail discovery.ScanRunDetail
+		_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+
+		if detail.Run.DiscoveryMode != discovery.DiscoveryModeARPICMP {
+			t.Fatalf("expected discovery_mode=arp_icmp, got %q", detail.Run.DiscoveryMode)
+		}
+		if len(detail.Findings) != 2 {
+			t.Fatalf("expected 2 findings (IPv4 + IPv6), got %+v", detail.Findings)
+		}
+		byIP := make(map[string]discovery.ScanFinding, len(detail.Findings))
+		for _, f := range detail.Findings {
+			byIP[f.IPAddress] = f
+		}
+		v6, ok := byIP["fd00:95::10"]
+		if !ok {
+			t.Fatalf("missing IPv6 finding fd00:95::10")
+		}
+		if v6.DiscoveryMethod != discovery.DiscoveryModeICMP {
+			t.Fatalf("expected IPv6 discovery_method=icmp, got %q", v6.DiscoveryMethod)
+		}
+		assertPortApp(t, v6, 80, "caddy")
+	})
+
+	// 2. Raw IPv4 ICMP selected + unprivileged ICMPv6 unavailable -> IPv6 falls back to TCP connect when ports configured.
+	t.Run("raw_ipv4_ipv6_tcp_fallback", func(t *testing.T) {
+		t.Parallel()
+
+		prober := newFakeNetProber()
+		prober.rawOK = true
+		prober.unprivIPv6OK = false
+		prober.rawHosts["10.0.95.10"] = discovery.HostProbeResult{
+			Alive:  true,
+			Method: discovery.DiscoveryModeARPICMP,
+			MAC:    "aa:bb:cc:95:00:10",
+			RTT:    1 * time.Millisecond,
+		}
+		prober.tcpRoutes["fd00:95::10:80"] = caddyAddr
+
+		env := newDiscoveryTestEnv(t, prober)
+
+		createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+			"name":      "Mixed Raw IPv4 and IPv6 TCP Fallback",
+			"cidrs":     []string{"10.0.95.10/32", "fd00:95::10/128"},
+			"ports":     []int{80},
+			"icmp_ping": true,
+		}, env.cookie)
+		if createRec.Code != http.StatusCreated {
+			t.Fatalf("create profile status=%d body=%s", createRec.Code, createRec.Body.String())
+		}
+		var profile discovery.ScanProfile
+		_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+		trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+		var trigRes discovery.TriggerScanResult
+		_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+		waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+		detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+		var detail discovery.ScanRunDetail
+		_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+
+		byIP := make(map[string]discovery.ScanFinding, len(detail.Findings))
+		for _, f := range detail.Findings {
+			byIP[f.IPAddress] = f
+		}
+		v6, ok := byIP["fd00:95::10"]
+		if !ok {
+			t.Fatalf("missing IPv6 TCP fallback finding fd00:95::10")
+		}
+		if v6.DiscoveryMethod != discovery.DiscoveryModeTCPConnect {
+			t.Fatalf("expected IPv6 discovery_method=tcp_connect on ICMPv6 unavailable, got %q", v6.DiscoveryMethod)
+		}
+		assertPortApp(t, v6, 80, "caddy")
+	})
+}
+
+func TestDiscoveryDualICMPUnavailableFallbackAndPingOnlyFailure(t *testing.T) {
+	t.Parallel()
+
+	webAddr := startLoopbackHTTPListener(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Server", "Caddy")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<html><head><title>Caddy</title></head><body>ok</body></html>`))
+	}))
+
+	// 1. Both raw and unprivileged ICMP unavailable at capability check with TCP ports configured -> warn + tcp_connect fallback.
+	prober := newFakeNetProber()
+	prober.rawOK = false
+	prober.unprivIPv4OK = false
+	prober.unprivIPv6OK = false
+	prober.tcpRoutes["10.0.96.10:80"] = webAddr
+
+	env := newDiscoveryTestEnv(t, prober)
+
+	createRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Dual Unavailable With Ports",
+		"cidrs":     []string{"10.0.96.10/32"},
+		"ports":     []int{80},
+		"icmp_ping": true,
+	}, env.cookie)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create profile status=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var profile discovery.ScanProfile
+	_ = json.Unmarshal(createRec.Body.Bytes(), &profile)
+
+	trigRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	var trigRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigRec.Body.Bytes(), &trigRes)
+	waitForJobStatus(t, env.handler, env.cookie, trigRes.JobRun.ID, jobs.StatusSucceeded)
+
+	prober.mu.RLock()
+	order := append([]string(nil), prober.checkOrder...)
+	prober.mu.RUnlock()
+	if len(order) < 2 || order[0] != "raw" || order[1] != "unprivileged" {
+		t.Fatalf("expected capability check order [raw, unprivileged], got %v", order)
+	}
+
+	detailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigRes.ScanRun.ID, "", env.cookie)
+	var detail discovery.ScanRunDetail
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &detail)
+	if detail.Run.DiscoveryMode != discovery.DiscoveryModeTCPConnect {
+		t.Fatalf("expected discovery_mode=tcp_connect, got %q", detail.Run.DiscoveryMode)
+	}
+	lowerReason := strings.ToLower(detail.Run.DiscoveryModeReason)
+	if !strings.Contains(lowerReason, "unavailable") || !strings.Contains(lowerReason, "falling back") {
+		t.Fatalf("expected permission-fallback discovery_mode_reason, got %q", detail.Run.DiscoveryModeReason)
+	}
+	if len(detail.Findings) != 1 || detail.Findings[0].IPAddress != "10.0.96.10" {
+		t.Fatalf("expected host 10.0.96.10 discovered via tcp_connect fallback, got %+v", detail.Findings)
+	}
+
+	jobRec := getRequest(t, env.handler, "/api/v1/jobs/"+trigRes.JobRun.ID, "", env.cookie)
+	var jobDetail struct {
+		Logs []jobs.JobLogEntry `json:"logs"`
+	}
+	_ = json.Unmarshal(jobRec.Body.Bytes(), &jobDetail)
+	sawWarn := false
+	for _, entry := range jobDetail.Logs {
+		if entry.Level == jobs.LogLevelWarn {
+			sawWarn = true
+			break
+		}
+	}
+	if !sawWarn {
+		t.Fatalf("expected a warning progress log when both raw and unprivileged ICMP are unavailable, got logs: %+v", jobDetail.Logs)
+	}
+
+	// 2. Unprivileged ICMP returns ErrPermissionDenied mid-scan with TCP ports configured -> warn + tcp_connect fallback.
+	prober.mu.Lock()
+	prober.unprivIPv4OK = true
+	prober.unprivProbeErr = discovery.ErrPermissionDenied
+	prober.mu.Unlock()
+
+	trigMidRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+profile.ID+"/run", nil, env.cookie)
+	var trigMidRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigMidRec.Body.Bytes(), &trigMidRes)
+	waitForJobStatus(t, env.handler, env.cookie, trigMidRes.JobRun.ID, jobs.StatusSucceeded)
+
+	midDetailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigMidRes.ScanRun.ID, "", env.cookie)
+	var midDetail discovery.ScanRunDetail
+	_ = json.Unmarshal(midDetailRec.Body.Bytes(), &midDetail)
+	if midDetail.Run.DiscoveryMode != discovery.DiscoveryModeTCPConnect || len(midDetail.Findings) != 1 {
+		t.Fatalf("expected mid-scan unprivileged EPERM fallback to tcp_connect with 1 finding, got mode=%q findings=%d", midDetail.Run.DiscoveryMode, len(midDetail.Findings))
+	}
+
+	// 3. Unprivileged ICMP returns ErrPermissionDenied mid-scan on ping-only profile (no ports) -> fails with clear permission error.
+	pingOnlyRec := postJSON(t, env.handler, "/api/v1/discovery/profiles", map[string]any{
+		"name":      "Ping Only Unpriv Mid-Scan EPERM",
+		"cidrs":     []string{"10.0.96.10/32"},
+		"ports":     []int{},
+		"icmp_ping": true,
+	}, env.cookie)
+	if pingOnlyRec.Code != http.StatusCreated {
+		t.Fatalf("create ping-only profile status=%d body=%s", pingOnlyRec.Code, pingOnlyRec.Body.String())
+	}
+	var pingOnlyProf discovery.ScanProfile
+	_ = json.Unmarshal(pingOnlyRec.Body.Bytes(), &pingOnlyProf)
+
+	trigPingRec := postJSON(t, env.handler, "/api/v1/discovery/profiles/"+pingOnlyProf.ID+"/run", nil, env.cookie)
+	var trigPingRes discovery.TriggerScanResult
+	_ = json.Unmarshal(trigPingRec.Body.Bytes(), &trigPingRes)
+	waitForJobStatus(t, env.handler, env.cookie, trigPingRes.JobRun.ID, jobs.StatusFailed)
+
+	pingDetailRec := getRequest(t, env.handler, "/api/v1/discovery/runs/"+trigPingRes.ScanRun.ID, "", env.cookie)
+	var pingDetail discovery.ScanRunDetail
+	_ = json.Unmarshal(pingDetailRec.Body.Bytes(), &pingDetail)
+	lowerErr := strings.ToLower(pingDetail.Run.ErrorMessage)
+	if !strings.Contains(lowerErr, "icmp") || !strings.Contains(lowerErr, "tcp port") {
+		t.Fatalf("expected clear permission error on ping-only mid-scan EPERM, got %q", pingDetail.Run.ErrorMessage)
+	}
+}
+
+func TestDiscoveryProviderDescriptorReflectsConfigurableUnprivilegedICMP(t *testing.T) {
+	t.Parallel()
+
+	env := newDiscoveryTestEnv(t, nil)
+
+	rec := getRequest(t, env.handler, "/api/v1/discovery/providers", "", env.cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list providers status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Providers []discovery.ScanProviderDescriptor `json:"providers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+
+	var active *discovery.ScanProviderDescriptor
+	for i := range resp.Providers {
+		if resp.Providers[i].Type == discovery.ProviderTypePureGoActive {
+			active = &resp.Providers[i]
+			break
+		}
+	}
+	if active == nil {
+		t.Fatalf("missing %s provider in %+v", discovery.ProviderTypePureGoActive, resp.Providers)
+	}
+
+	lowerDesc := strings.ToLower(active.Description)
+	if !strings.Contains(lowerDesc, "icmp ping") || !strings.Contains(lowerDesc, "unprivileged") || !strings.Contains(lowerDesc, "optional tcp port") {
+		t.Fatalf("expected provider description to reflect configurable raw/unprivileged ICMP Ping and optional TCP port scanning, got %q", active.Description)
+	}
+
+	for _, capName := range []string{"configurable_icmp_ping", "unprivileged_icmp_ping", "optional_port_scan"} {
+		if !containsString(active.Capabilities, capName) {
+			t.Fatalf("expected capability %q in %v", capName, active.Capabilities)
+		}
 	}
 }
 
