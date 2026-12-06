@@ -14,6 +14,14 @@ _Avoid_: Object, item, asset, resource
 An operator-defined, recurring probe with a type, a target, an interval, and one or more **Conditions**. It is itself an **Entity** (so it can be mentioned and searched). Its target is its own value, not derived from the linked **Entity**. It exists independently and may optionally link to one **Entity**; an **Entity** can have many **Checks**. Homa may suggest a **Check** for an **Entity**, but only the operator creates it.
 _Avoid_: Monitor, probe, test, endpoint
 
+**Suggestion**:
+A **Check** Homa proposes for an **Entity** that no existing **Check** covers. It is computed on demand and never becomes a **Check** unless the operator creates it.
+_Avoid_: Recommendation, auto-check
+
+**Ignored Suggestion**:
+A **Suggestion** the operator has dismissed. It stays hidden until the operator restores it, and is identified by its **Entity**, type, and target. A changed target yields a new **Suggestion**.
+_Avoid_: Dismissed, muted, snoozed
+
 **Condition**:
 One typed criterion a **Check** evaluates on each run (a field, an operator, and a value). A **Check** passes only when all of its **Conditions** hold.
 _Avoid_: Assertion, rule, expression
