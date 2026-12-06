@@ -5,8 +5,26 @@ A self-hosted homelab inventory, discovery, and automation control plane. This g
 ## Inventory
 
 **Entity**:
-Any object tracked in the inventory, such as a Node, Subnet, IP Allocation, Service, DNS Zone, DNS Record, Proxy Route, Automation Target, or Check, including entity types added in the future.
+Any object tracked in the inventory, such as a Node, **Subnet**, **IP Allocation**, Service, DNS Zone, DNS Record, Proxy Route, Automation Target, or **Check**, including entity types added in the future.
 _Avoid_: Object, item, asset, resource
+
+## Networking
+
+**Subnet**:
+A CIDR network block tracked as an **Entity**, with an optional gateway and optional **DHCP Pool**.
+_Avoid_: Network, CIDR block, VLAN
+
+**IP Allocation**:
+A tracked IP address record within a **Subnet** (static, DHCP, reserved, or VIP).
+_Avoid_: Lease, IP entry, host IP
+
+**DHCP Pool**:
+The contiguous range of usable addresses in a **Subnet** set aside for dynamic assignment.
+_Avoid_: DHCP range, lease pool, dynamic range
+
+**Occupied**:
+The count of usable addresses in a **Subnet** treated as taken for utilization — all **IP Allocations**, plus the unallocated portion of the **DHCP Pool** when the **Subnet** counts its **DHCP Pool** as occupied. Distinct from the count of **IP Allocations**.
+_Avoid_: Used, consumed
 
 ## Monitoring
 
