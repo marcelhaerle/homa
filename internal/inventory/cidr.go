@@ -149,9 +149,43 @@ func isAddrInDHCPRange(rawAddr, startStr, endStr string) bool {
 	return addrInRange(addr, startStr, endStr)
 }
 
-func computeUtilization(prefix netip.Prefix, gateway, dhcpStart, dhcpEnd string, allocs []db.IPAllocationRecord) SubnetUtilization {
+func computeUtilization(prefix netip.Prefix, gateway, dhcpStart, dhcpEnd string, countDHCPPool bool, allocs []db.IPAllocationRecord) SubnetUtilization {
 	totalUsable := subnetTotalUsable(prefix)
 	allocatedCount := len(allocs)
+
+	var (
+		dhcpPoolSize  string
+		dhcpAllocated int
+		hasDHCPPool   bool
+		poolStart     netip.Addr
+		poolEnd       netip.Addr
+		poolSizeBig   *big.Int
+	)
+	if dhcpStart != "" && dhcpEnd != "" {
+		start, err1 := netip.ParseAddr(dhcpStart)
+		end, err2 := netip.ParseAddr(dhcpEnd)
+		if err1 == nil && err2 == nil {
+			hasDHCPPool = true
+			poolStart = start
+			poolEnd = end
+			poolSizeBig = inclusiveRangeCount(start, end)
+			dhcpPoolSize = poolSizeBig.String()
+			for _, alloc := range allocs {
+				addr, err := netip.ParseAddr(alloc.Address)
+				if err == nil && addr.Compare(start) >= 0 && addr.Compare(end) <= 0 {
+					dhcpAllocated++
+				}
+			}
+		}
+	}
+
+	occupied := big.NewInt(int64(allocatedCount))
+	if countDHCPPool && hasDHCPPool {
+		unallocatedPool := new(big.Int).Sub(poolSizeBig, big.NewInt(int64(dhcpAllocated)))
+		if unallocatedPool.Sign() > 0 {
+			occupied.Add(occupied, unallocatedPool)
+		}
+	}
 
 	reservedGateway := int64(0)
 	if gateway != "" {
@@ -163,20 +197,22 @@ func computeUtilization(prefix netip.Prefix, gateway, dhcpStart, dhcpEnd string,
 					break
 				}
 			}
-			if !gwAllocated {
+			gwInCountedPool := countDHCPPool && hasDHCPPool && gwAddr.Compare(poolStart) >= 0 && gwAddr.Compare(poolEnd) <= 0
+			if !gwAllocated && !gwInCountedPool {
 				reservedGateway = 1
 			}
 		}
 	}
 
-	available := new(big.Int).Sub(totalUsable, big.NewInt(int64(allocatedCount)+reservedGateway))
+	taken := new(big.Int).Add(occupied, big.NewInt(reservedGateway))
+	available := new(big.Int).Sub(totalUsable, taken)
 	if available.Sign() < 0 {
 		available = big.NewInt(0)
 	}
 
 	var percent float64
-	if totalUsable.Sign() > 0 && allocatedCount > 0 {
-		num := new(big.Float).SetPrec(128).SetInt64(int64(allocatedCount) * 100)
+	if totalUsable.Sign() > 0 && occupied.Sign() > 0 {
+		num := new(big.Float).SetPrec(128).SetInt(new(big.Int).Mul(occupied, big.NewInt(100)))
 		den := new(big.Float).SetPrec(128).SetInt(totalUsable)
 		ratio, _ := new(big.Float).Quo(num, den).Float64()
 		percent = math.Round(ratio*10) / 10
@@ -185,24 +221,9 @@ func computeUtilization(prefix netip.Prefix, gateway, dhcpStart, dhcpEnd string,
 		}
 	}
 
-	dhcpPoolSize := ""
-	dhcpAllocated := 0
-	if dhcpStart != "" && dhcpEnd != "" {
-		start, err1 := netip.ParseAddr(dhcpStart)
-		end, err2 := netip.ParseAddr(dhcpEnd)
-		if err1 == nil && err2 == nil {
-			dhcpPoolSize = inclusiveRangeCount(start, end).String()
-			for _, alloc := range allocs {
-				addr, err := netip.ParseAddr(alloc.Address)
-				if err == nil && addr.Compare(start) >= 0 && addr.Compare(end) <= 0 {
-					dhcpAllocated++
-				}
-			}
-		}
-	}
-
 	return SubnetUtilization{
 		AllocatedCount:     allocatedCount,
+		OccupiedCount:      occupied.String(),
 		TotalUsable:        totalUsable.String(),
 		AvailableCount:     available.String(),
 		UtilizationPercent: percent,

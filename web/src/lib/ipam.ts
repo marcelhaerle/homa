@@ -59,12 +59,16 @@ export function formatCapacityCount(raw: string): string {
   return `${lead}.${frac}e${exp}`;
 }
 
+export function hasOccupiedAddresses(util: SubnetUtilization): boolean {
+  return util.occupied_count !== "" && util.occupied_count !== "0";
+}
+
 export function formatUtilizationSummary(util: SubnetUtilization): string {
   const pct =
-    util.allocated_count > 0 && util.utilization_percent < 0.1
+    hasOccupiedAddresses(util) && util.utilization_percent < 0.1
       ? "<0.1%"
       : `${Number.isInteger(util.utilization_percent) ? util.utilization_percent : util.utilization_percent.toFixed(1)}%`;
-  return `${util.allocated_count.toLocaleString("en-US")} / ${formatCapacityCount(util.total_usable)} · ${pct}`;
+  return `${formatCapacityCount(util.occupied_count)} / ${formatCapacityCount(util.total_usable)} · ${pct}`;
 }
 
 export function utilizationBarTone(percent: number): string {

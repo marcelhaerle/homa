@@ -13,18 +13,19 @@ import (
 
 // SubnetRecord represents a persisted network/VLAN CIDR subnet.
 type SubnetRecord struct {
-	ID          string
-	Name        string
-	VLANID      *int
-	CIDR        string
-	IPVersion   int
-	Gateway     string
-	DHCPStart   string
-	DHCPEnd     string
-	Description string
-	Notes       string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID            string
+	Name          string
+	VLANID        *int
+	CIDR          string
+	IPVersion     int
+	Gateway       string
+	DHCPStart     string
+	DHCPEnd       string
+	CountDHCPPool bool
+	Description   string
+	Notes         string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // SubnetListFilter specifies server-side filtering, sorting, and pagination for subnet queries.
@@ -93,18 +94,19 @@ func (r *SQLiteInventoryRepository) CreateSubnet(ctx context.Context, subnet Sub
 
 	qtx := r.queries.WithTx(tx)
 	row, err := qtx.CreateSubnet(ctx, sqlc.CreateSubnetParams{
-		ID:          subnet.ID,
-		Name:        subnet.Name,
-		VlanID:      nullableIntPtr(subnet.VLANID),
-		Cidr:        subnet.CIDR,
-		IpVersion:   int64(subnet.IPVersion),
-		Gateway:     subnet.Gateway,
-		DhcpStart:   subnet.DHCPStart,
-		DhcpEnd:     subnet.DHCPEnd,
-		Description: subnet.Description,
-		Notes:       subnet.Notes,
-		CreatedAt:   subnet.CreatedAt.UTC().Format(time.RFC3339Nano),
-		UpdatedAt:   subnet.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID:            subnet.ID,
+		Name:          subnet.Name,
+		VlanID:        nullableIntPtr(subnet.VLANID),
+		Cidr:          subnet.CIDR,
+		IpVersion:     int64(subnet.IPVersion),
+		Gateway:       subnet.Gateway,
+		DhcpStart:     subnet.DHCPStart,
+		DhcpEnd:       subnet.DHCPEnd,
+		CountDhcpPool: boolToInt64(subnet.CountDHCPPool),
+		Description:   subnet.Description,
+		Notes:         subnet.Notes,
+		CreatedAt:     subnet.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:     subnet.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		return SubnetRecord{}, fmt.Errorf("create subnet: %w", err)
@@ -184,7 +186,7 @@ func (r *SQLiteInventoryRepository) ListSubnetsPage(ctx context.Context, filter 
 	offset := (filter.Page - 1) * filter.PageSize
 	pageArgs := append(append([]any{}, args...), filter.PageSize, offset)
 	querySQL := fmt.Sprintf(
-		"SELECT s.id, s.name, s.vlan_id, s.cidr, s.ip_version, s.gateway, s.dhcp_start, s.dhcp_end, s.description, s.notes, s.created_at, s.updated_at FROM subnets s %s ORDER BY %s %s, s.id ASC LIMIT ? OFFSET ?",
+		"SELECT s.id, s.name, s.vlan_id, s.cidr, s.ip_version, s.gateway, s.dhcp_start, s.dhcp_end, s.count_dhcp_pool, s.description, s.notes, s.created_at, s.updated_at FROM subnets s %s ORDER BY %s %s, s.id ASC LIMIT ? OFFSET ?",
 		whereClause,
 		orderExpr,
 		orderDir,
@@ -210,6 +212,7 @@ func (r *SQLiteInventoryRepository) ListSubnetsPage(ctx context.Context, filter 
 			&raw.Gateway,
 			&raw.DhcpStart,
 			&raw.DhcpEnd,
+			&raw.CountDhcpPool,
 			&raw.Description,
 			&raw.Notes,
 			&raw.CreatedAt,
@@ -242,17 +245,18 @@ func (r *SQLiteInventoryRepository) UpdateSubnet(ctx context.Context, subnet Sub
 
 	qtx := r.queries.WithTx(tx)
 	row, err := qtx.UpdateSubnet(ctx, sqlc.UpdateSubnetParams{
-		Name:        subnet.Name,
-		VlanID:      nullableIntPtr(subnet.VLANID),
-		Cidr:        subnet.CIDR,
-		IpVersion:   int64(subnet.IPVersion),
-		Gateway:     subnet.Gateway,
-		DhcpStart:   subnet.DHCPStart,
-		DhcpEnd:     subnet.DHCPEnd,
-		Description: subnet.Description,
-		Notes:       subnet.Notes,
-		UpdatedAt:   subnet.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		ID:          subnet.ID,
+		Name:          subnet.Name,
+		VlanID:        nullableIntPtr(subnet.VLANID),
+		Cidr:          subnet.CIDR,
+		IpVersion:     int64(subnet.IPVersion),
+		Gateway:       subnet.Gateway,
+		DhcpStart:     subnet.DHCPStart,
+		DhcpEnd:       subnet.DHCPEnd,
+		CountDhcpPool: boolToInt64(subnet.CountDHCPPool),
+		Description:   subnet.Description,
+		Notes:         subnet.Notes,
+		UpdatedAt:     subnet.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID:            subnet.ID,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -567,18 +571,19 @@ func mapSubnetRow(row sqlc.Subnet) (SubnetRecord, error) {
 		vlanID = &v
 	}
 	return SubnetRecord{
-		ID:          row.ID,
-		Name:        row.Name,
-		VLANID:      vlanID,
-		CIDR:        row.Cidr,
-		IPVersion:   int(row.IpVersion),
-		Gateway:     row.Gateway,
-		DHCPStart:   row.DhcpStart,
-		DHCPEnd:     row.DhcpEnd,
-		Description: row.Description,
-		Notes:       row.Notes,
-		CreatedAt:   createdAt,
-		UpdatedAt:   updatedAt,
+		ID:            row.ID,
+		Name:          row.Name,
+		VLANID:        vlanID,
+		CIDR:          row.Cidr,
+		IPVersion:     int(row.IpVersion),
+		Gateway:       row.Gateway,
+		DHCPStart:     row.DhcpStart,
+		DHCPEnd:       row.DhcpEnd,
+		CountDHCPPool: row.CountDhcpPool != 0,
+		Description:   row.Description,
+		Notes:         row.Notes,
+		CreatedAt:     createdAt,
+		UpdatedAt:     updatedAt,
 	}, nil
 }
 

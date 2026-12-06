@@ -168,11 +168,13 @@ const sampleSubnet: InventorySubnet = {
   cidr: "10.0.10.0/24",
   ip_version: 4,
   gateway: "10.0.10.1",
+  count_dhcp_pool: false,
   description: "Core management VLAN",
   tags: [coreTag],
   notes: "",
   utilization: {
     allocated_count: 3,
+    occupied_count: "3",
     total_usable: "254",
     available_count: "250",
     utilization_percent: 1.2,

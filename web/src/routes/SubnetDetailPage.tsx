@@ -260,7 +260,7 @@ export function SubnetDetailPage() {
 
         <div className="space-y-1.5 bg-surface px-4 py-4">
           <div className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
-            DHCP Range
+            DHCP Pool
           </div>
           {subnet.dhcp_start && subnet.dhcp_end ? (
             <div className="space-y-1">
@@ -271,6 +271,13 @@ export function SubnetDetailPage() {
                 <div className="font-mono text-[11px] tabular-nums text-ink-subtle">
                   {subnet.utilization.dhcp_allocated_count} /{" "}
                   {formatCapacityCount(subnet.utilization.dhcp_pool_size)} allocated in pool
+                </div>
+              )}
+              {subnet.count_dhcp_pool && (
+                <div className="pt-0.5">
+                  <span className="inline-block bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                    Counted in utilization
+                  </span>
                 </div>
               )}
             </div>

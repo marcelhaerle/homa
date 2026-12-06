@@ -122,3 +122,59 @@ func TestMigrationSetsVerifyTLSDefaultTrueForExistingChecks(t *testing.T) {
 		t.Fatalf("expected migrated existing check to have VerifyTLS=true, got false")
 	}
 }
+
+func TestMigrationSetsCountDHCPPoolDefaultFalseForExistingSubnets(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "migrate-count-dhcp-pool.db")
+
+	rawConn, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatalf("open raw sqlite: %v", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, rawConn, os.DirFS("migrations"))
+	if err != nil {
+		_ = rawConn.Close()
+		t.Fatalf("new goose provider: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 26); err != nil {
+		_ = rawConn.Close()
+		t.Fatalf("migrate up to 26: %v", err)
+	}
+
+	_, err = rawConn.ExecContext(ctx, `
+		INSERT INTO subnets (
+			id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end,
+			description, notes, created_at, updated_at
+		) VALUES (
+			'existing-subnet', 'Legacy LAN', 10, '10.0.10.0/24', 4, '10.0.10.1',
+			'10.0.10.100', '10.0.10.199', 'Pre-migration subnet', '',
+			'2026-12-05T10:00:00Z', '2026-12-05T10:00:00Z'
+		)
+	`)
+	if err != nil {
+		_ = rawConn.Close()
+		t.Fatalf("insert pre-migration subnet: %v", err)
+	}
+	if err := rawConn.Close(); err != nil {
+		t.Fatalf("close raw conn: %v", err)
+	}
+
+	conn, err := db.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("db.Open after migration: %v", err)
+	}
+	defer func() {
+		_ = conn.Close()
+	}()
+
+	repo := db.NewSQLiteInventoryRepository(conn)
+	rec, err := repo.GetSubnetByID(ctx, "existing-subnet")
+	if err != nil {
+		t.Fatalf("GetSubnetByID: %v", err)
+	}
+	if rec.CountDHCPPool {
+		t.Fatalf("expected migrated existing subnet to have CountDHCPPool=false, got true")
+	}
+}

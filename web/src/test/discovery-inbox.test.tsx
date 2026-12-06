@@ -19,10 +19,12 @@ const labSubnet: InventorySubnet = {
   ip_version: 4,
   vlan_id: 20,
   gateway: "10.0.20.1",
+  count_dhcp_pool: false,
   description: "",
   notes: "",
   utilization: {
     allocated_count: 4,
+    occupied_count: "4",
     total_usable: "254",
     available_count: "249",
     utilization_percent: 1.6,

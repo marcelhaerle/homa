@@ -8,11 +8,12 @@ INSERT INTO subnets (
     gateway,
     dhcp_start,
     dhcp_end,
+    count_dhcp_pool,
     description,
     notes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetSubnetByID :one
@@ -34,6 +35,7 @@ SET name = ?,
     gateway = ?,
     dhcp_start = ?,
     dhcp_end = ?,
+    count_dhcp_pool = ?,
     description = ?,
     notes = ?,
     updated_at = ?

@@ -461,18 +461,19 @@ type Session struct {
 }
 
 type Subnet struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	VlanID      sql.NullInt64 `json:"vlan_id"`
-	Cidr        string        `json:"cidr"`
-	IpVersion   int64         `json:"ip_version"`
-	Gateway     string        `json:"gateway"`
-	DhcpStart   string        `json:"dhcp_start"`
-	DhcpEnd     string        `json:"dhcp_end"`
-	Description string        `json:"description"`
-	Notes       string        `json:"notes"`
-	CreatedAt   string        `json:"created_at"`
-	UpdatedAt   string        `json:"updated_at"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	VlanID        sql.NullInt64 `json:"vlan_id"`
+	Cidr          string        `json:"cidr"`
+	IpVersion     int64         `json:"ip_version"`
+	Gateway       string        `json:"gateway"`
+	DhcpStart     string        `json:"dhcp_start"`
+	DhcpEnd       string        `json:"dhcp_end"`
+	Description   string        `json:"description"`
+	Notes         string        `json:"notes"`
+	CreatedAt     string        `json:"created_at"`
+	UpdatedAt     string        `json:"updated_at"`
+	CountDhcpPool int64         `json:"count_dhcp_pool"`
 }
 
 type SystemMetum struct {

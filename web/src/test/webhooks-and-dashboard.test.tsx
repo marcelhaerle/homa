@@ -278,6 +278,7 @@ describe("Operational Home Dashboard UI & Live SSE Updates", () => {
           ip_version: 4,
           utilization: {
             allocated_count: 42,
+            occupied_count: "42",
             total_usable: "254",
             available_count: "212",
             utilization_percent: 16.5,

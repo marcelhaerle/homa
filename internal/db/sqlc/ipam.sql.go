@@ -84,27 +84,29 @@ INSERT INTO subnets (
     gateway,
     dhcp_start,
     dhcp_end,
+    count_dhcp_pool,
     description,
     notes,
     created_at,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at, count_dhcp_pool
 `
 
 type CreateSubnetParams struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	VlanID      sql.NullInt64 `json:"vlan_id"`
-	Cidr        string        `json:"cidr"`
-	IpVersion   int64         `json:"ip_version"`
-	Gateway     string        `json:"gateway"`
-	DhcpStart   string        `json:"dhcp_start"`
-	DhcpEnd     string        `json:"dhcp_end"`
-	Description string        `json:"description"`
-	Notes       string        `json:"notes"`
-	CreatedAt   string        `json:"created_at"`
-	UpdatedAt   string        `json:"updated_at"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	VlanID        sql.NullInt64 `json:"vlan_id"`
+	Cidr          string        `json:"cidr"`
+	IpVersion     int64         `json:"ip_version"`
+	Gateway       string        `json:"gateway"`
+	DhcpStart     string        `json:"dhcp_start"`
+	DhcpEnd       string        `json:"dhcp_end"`
+	CountDhcpPool int64         `json:"count_dhcp_pool"`
+	Description   string        `json:"description"`
+	Notes         string        `json:"notes"`
+	CreatedAt     string        `json:"created_at"`
+	UpdatedAt     string        `json:"updated_at"`
 }
 
 func (q *Queries) CreateSubnet(ctx context.Context, arg CreateSubnetParams) (Subnet, error) {
@@ -117,6 +119,7 @@ func (q *Queries) CreateSubnet(ctx context.Context, arg CreateSubnetParams) (Sub
 		arg.Gateway,
 		arg.DhcpStart,
 		arg.DhcpEnd,
+		arg.CountDhcpPool,
 		arg.Description,
 		arg.Notes,
 		arg.CreatedAt,
@@ -136,6 +139,7 @@ func (q *Queries) CreateSubnet(ctx context.Context, arg CreateSubnetParams) (Sub
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CountDhcpPool,
 	)
 	return i, err
 }
@@ -194,7 +198,7 @@ func (q *Queries) GetIPAllocationByID(ctx context.Context, id string) (IpAllocat
 }
 
 const getSubnetByID = `-- name: GetSubnetByID :one
-SELECT id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at
+SELECT id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at, count_dhcp_pool
 FROM subnets
 WHERE id = ?
 `
@@ -215,6 +219,7 @@ func (q *Queries) GetSubnetByID(ctx context.Context, id string) (Subnet, error) 
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CountDhcpPool,
 	)
 	return i, err
 }
@@ -263,7 +268,7 @@ func (q *Queries) ListAllIPAllocations(ctx context.Context) ([]IpAllocation, err
 }
 
 const listAllSubnets = `-- name: ListAllSubnets :many
-SELECT id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at
+SELECT id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at, count_dhcp_pool
 FROM subnets
 ORDER BY LOWER(name) ASC, id ASC
 `
@@ -290,6 +295,7 @@ func (q *Queries) ListAllSubnets(ctx context.Context) ([]Subnet, error) {
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CountDhcpPool,
 		); err != nil {
 			return nil, err
 		}
@@ -476,25 +482,27 @@ SET name = ?,
     gateway = ?,
     dhcp_start = ?,
     dhcp_end = ?,
+    count_dhcp_pool = ?,
     description = ?,
     notes = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at
+RETURNING id, name, vlan_id, cidr, ip_version, gateway, dhcp_start, dhcp_end, description, notes, created_at, updated_at, count_dhcp_pool
 `
 
 type UpdateSubnetParams struct {
-	Name        string        `json:"name"`
-	VlanID      sql.NullInt64 `json:"vlan_id"`
-	Cidr        string        `json:"cidr"`
-	IpVersion   int64         `json:"ip_version"`
-	Gateway     string        `json:"gateway"`
-	DhcpStart   string        `json:"dhcp_start"`
-	DhcpEnd     string        `json:"dhcp_end"`
-	Description string        `json:"description"`
-	Notes       string        `json:"notes"`
-	UpdatedAt   string        `json:"updated_at"`
-	ID          string        `json:"id"`
+	Name          string        `json:"name"`
+	VlanID        sql.NullInt64 `json:"vlan_id"`
+	Cidr          string        `json:"cidr"`
+	IpVersion     int64         `json:"ip_version"`
+	Gateway       string        `json:"gateway"`
+	DhcpStart     string        `json:"dhcp_start"`
+	DhcpEnd       string        `json:"dhcp_end"`
+	CountDhcpPool int64         `json:"count_dhcp_pool"`
+	Description   string        `json:"description"`
+	Notes         string        `json:"notes"`
+	UpdatedAt     string        `json:"updated_at"`
+	ID            string        `json:"id"`
 }
 
 func (q *Queries) UpdateSubnet(ctx context.Context, arg UpdateSubnetParams) (Subnet, error) {
@@ -506,6 +514,7 @@ func (q *Queries) UpdateSubnet(ctx context.Context, arg UpdateSubnetParams) (Sub
 		arg.Gateway,
 		arg.DhcpStart,
 		arg.DhcpEnd,
+		arg.CountDhcpPool,
 		arg.Description,
 		arg.Notes,
 		arg.UpdatedAt,
@@ -525,6 +534,7 @@ func (q *Queries) UpdateSubnet(ctx context.Context, arg UpdateSubnetParams) (Sub
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CountDhcpPool,
 	)
 	return i, err
 }

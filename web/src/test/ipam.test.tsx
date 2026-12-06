@@ -40,11 +40,13 @@ const mgmtSubnet: InventorySubnet = {
   gateway: "10.0.10.1",
   dhcp_start: "10.0.10.100",
   dhcp_end: "10.0.10.199",
+  count_dhcp_pool: false,
   description: "Hypervisor & switch management",
   tags: [coreTag],
   notes: "## VLAN 10\n\nPrimary management network.",
   utilization: {
     allocated_count: 2,
+    occupied_count: "2",
     total_usable: "254",
     available_count: "252",
     utilization_percent: 0.8,
@@ -62,11 +64,13 @@ const ipv6Subnet: InventorySubnet = {
   cidr: "fd00:20::/64",
   ip_version: 6,
   gateway: "fd00:20::1",
+  count_dhcp_pool: false,
   description: "ULA IPv6 servers subnet",
   tags: [],
   notes: "",
   utilization: {
     allocated_count: 1,
+    occupied_count: "1",
     total_usable: "18446744073709551615",
     available_count: "18446744073709551614",
     utilization_percent: 0,
@@ -155,11 +159,13 @@ describe("Homa Networks, Subnets & IPAM UI", () => {
           gateway: createdPayload.gateway ? String(createdPayload.gateway) : undefined,
           dhcp_start: createdPayload.dhcp_start ? String(createdPayload.dhcp_start) : undefined,
           dhcp_end: createdPayload.dhcp_end ? String(createdPayload.dhcp_end) : undefined,
+          count_dhcp_pool: Boolean(createdPayload.count_dhcp_pool),
           description: String(createdPayload.description ?? ""),
           tags: [coreTag],
           notes: String(createdPayload.notes ?? ""),
           utilization: {
             allocated_count: 0,
+            occupied_count: createdPayload.count_dhcp_pool ? "100" : "0",
             total_usable: "254",
             available_count: "254",
             utilization_percent: 0,
@@ -226,6 +232,7 @@ describe("Homa Networks, Subnets & IPAM UI", () => {
           utilization: {
             ...mgmtSubnet.utilization,
             allocated_count: allocs.length,
+            occupied_count: String(allocs.length),
             available_count: String(254 - allocs.length),
           },
         }),
@@ -274,7 +281,8 @@ describe("Homa Networks, Subnets & IPAM UI", () => {
 
     expect(await screen.findByRole("heading", { name: "Management LAN" })).toBeInTheDocument();
     expect(await screen.findByText("10.0.10.105")).toBeInTheDocument();
-    expect(screen.getByText("DHCP Pool")).toBeInTheDocument();
+    expect(screen.getAllByText("DHCP Pool").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("Counted in utilization")).not.toBeInTheDocument();
 
     // Click one-click Next Available IP button to open drawer prefilled with 10.0.10.2.
     await user.click(screen.getByRole("button", { name: /next available ip/i }));
@@ -408,5 +416,147 @@ describe("Homa Networks, Subnets & IPAM UI", () => {
       expect(screen.queryByText("fd00:20::10")).not.toBeInTheDocument();
     });
     expect(screen.getByText("10.0.10.105")).toBeInTheDocument();
+  });
+
+  it("disables and unchecks Count DHCP pool as occupied when no pool is entered and submits it when enabled", async () => {
+    const user = userEvent.setup();
+    let createdPayload: Record<string, unknown> | null = null;
+
+    server.use(
+      http.get("/api/v1/tags", () => HttpResponse.json({ tags: [coreTag] })),
+      http.get("/api/v1/nodes/tree", () => HttpResponse.json({ roots: sampleNodesTree })),
+      http.get("/api/v1/subnets", () =>
+        HttpResponse.json({
+          items: [mgmtSubnet],
+          total: 1,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        }),
+      ),
+      http.post("/api/v1/subnets", async ({ request }) => {
+        createdPayload = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          {
+            ...mgmtSubnet,
+            id: "sub-guest",
+            name: String(createdPayload.name),
+            cidr: String(createdPayload.cidr),
+            dhcp_start: String(createdPayload.dhcp_start ?? ""),
+            dhcp_end: String(createdPayload.dhcp_end ?? ""),
+            count_dhcp_pool: Boolean(createdPayload.count_dhcp_pool),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+
+    render(<App initialPath="/networks" />);
+    expect(await screen.findByRole("link", { name: "Management LAN" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /new subnet/i }));
+    const drawer = await screen.findByRole("dialog", { name: /new subnet/i });
+
+    const countToggle = within(drawer).getByLabelText(/count dhcp pool as occupied/i);
+    expect(countToggle).toBeDisabled();
+    expect(countToggle).not.toBeChecked();
+
+    await user.type(within(drawer).getByLabelText(/subnet name/i), "Guest VLAN");
+    await user.type(within(drawer).getByLabelText(/cidr prefix/i), "10.0.40.0/24");
+    await user.type(within(drawer).getByLabelText(/dhcp pool start/i), "10.0.40.100");
+    // Still disabled until both start and end are entered.
+    expect(countToggle).toBeDisabled();
+
+    await user.type(within(drawer).getByLabelText(/dhcp pool end/i), "10.0.40.199");
+    expect(countToggle).toBeEnabled();
+
+    await user.click(countToggle);
+    expect(countToggle).toBeChecked();
+
+    // Clearing DHCP pool end disables and unchecks the toggle.
+    await user.clear(within(drawer).getByLabelText(/dhcp pool end/i));
+    expect(countToggle).toBeDisabled();
+    expect(countToggle).not.toBeChecked();
+
+    // Re-enter end, re-check, and submit.
+    await user.type(within(drawer).getByLabelText(/dhcp pool end/i), "10.0.40.199");
+    await user.click(countToggle);
+    await user.click(within(drawer).getByRole("button", { name: /create subnet/i }));
+
+    await waitFor(() => {
+      expect(createdPayload).toMatchObject({
+        name: "Guest VLAN",
+        cidr: "10.0.40.0/24",
+        dhcp_start: "10.0.40.100",
+        dhcp_end: "10.0.40.199",
+        count_dhcp_pool: true,
+      });
+    });
+  });
+
+  it("renders occupied_count in UtilizationBar, keeps IP Allocations count, and shows Counted in utilization on DHCP Pool card", async () => {
+    const user = userEvent.setup();
+    let updatedPayload: Record<string, unknown> | null = null;
+    let currentSubnet: InventorySubnet = {
+      ...mgmtSubnet,
+      id: "sub-counted",
+      name: "Guest WiFi",
+      count_dhcp_pool: true,
+      utilization: {
+        allocated_count: 2,
+        occupied_count: "101",
+        total_usable: "254",
+        available_count: "152",
+        utilization_percent: 39.8,
+        dhcp_pool_size: "100",
+        dhcp_allocated_count: 1,
+      },
+    };
+
+    server.use(
+      http.get("/api/v1/tags", () => HttpResponse.json({ tags: [coreTag] })),
+      http.get("/api/v1/nodes/tree", () => HttpResponse.json({ roots: sampleNodesTree })),
+      http.get("/api/v1/subnets/:id", () => HttpResponse.json(currentSubnet)),
+      http.patch("/api/v1/subnets/:id", async ({ request }) => {
+        updatedPayload = (await request.json()) as Record<string, unknown>;
+        currentSubnet = {
+          ...currentSubnet,
+          count_dhcp_pool: Boolean(updatedPayload.count_dhcp_pool),
+        };
+        return HttpResponse.json(currentSubnet);
+      }),
+      http.get("/api/v1/ip-allocations", () =>
+        HttpResponse.json({
+          items: [sampleAllocations[0], sampleAllocations[1]],
+          total: 2,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        }),
+      ),
+    );
+
+    render(<App initialPath="/networks/sub-counted" />);
+
+    expect(await screen.findByRole("heading", { name: "Guest WiFi" })).toBeInTheDocument();
+    expect(screen.getByText(/101 \/ 254 · 39.8%/)).toBeInTheDocument();
+    expect(screen.getByText("152 available")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /IP Allocations \(2\)/i })).toBeInTheDocument();
+    expect(screen.getByText("Counted in utilization")).toBeInTheDocument();
+    expect(screen.queryByText("DHCP Range")).not.toBeInTheDocument();
+
+    // Open Edit Subnet drawer: toggle should be pre-checked, and unchecking submits count_dhcp_pool: false.
+    await user.click(screen.getByRole("button", { name: /edit subnet/i }));
+    const editDrawer = await screen.findByRole("dialog", { name: /edit guest wifi/i });
+    const countToggle = within(editDrawer).getByLabelText(/count dhcp pool as occupied/i);
+    expect(countToggle).toBeEnabled();
+    expect(countToggle).toBeChecked();
+
+    await user.click(countToggle);
+    await user.click(within(editDrawer).getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(updatedPayload).toMatchObject({ count_dhcp_pool: false });
+    });
   });
 });

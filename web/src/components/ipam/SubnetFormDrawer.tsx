@@ -28,6 +28,7 @@ export function SubnetFormDrawer({ open, subnet, tags, onClose }: SubnetFormDraw
   const gatewayId = useId();
   const dhcpStartId = useId();
   const dhcpEndId = useId();
+  const countDhcpPoolId = useId();
   const descriptionId = useId();
   const notesId = useId();
 
@@ -37,6 +38,7 @@ export function SubnetFormDrawer({ open, subnet, tags, onClose }: SubnetFormDraw
   const [gateway, setGateway] = useState("");
   const [dhcpStart, setDhcpStart] = useState("");
   const [dhcpEnd, setDhcpEnd] = useState("");
+  const [countDhcpPool, setCountDhcpPool] = useState(false);
   const [description, setDescription] = useState("");
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
@@ -82,6 +84,7 @@ export function SubnetFormDrawer({ open, subnet, tags, onClose }: SubnetFormDraw
       setGateway(subnet.gateway ?? "");
       setDhcpStart(subnet.dhcp_start ?? "");
       setDhcpEnd(subnet.dhcp_end ?? "");
+      setCountDhcpPool(Boolean(subnet.count_dhcp_pool));
       setDescription(subnet.description ?? "");
       setSelectedTagIds((subnet.tags ?? []).map((t) => t.id));
       setNotes(subnet.notes ?? "");
@@ -92,6 +95,7 @@ export function SubnetFormDrawer({ open, subnet, tags, onClose }: SubnetFormDraw
       setGateway("");
       setDhcpStart("");
       setDhcpEnd("");
+      setCountDhcpPool(false);
       setDescription("");
       setSelectedTagIds([]);
       setNotes("");
@@ -149,6 +153,7 @@ export function SubnetFormDrawer({ open, subnet, tags, onClose }: SubnetFormDraw
           gateway: trimmedGateway,
           dhcp_start: trimmedDhcpStart,
           dhcp_end: trimmedDhcpEnd,
+          count_dhcp_pool: Boolean(trimmedDhcpStart && trimmedDhcpEnd && countDhcpPool),
           description: description.trim(),
           tag_ids: selectedTagIds,
           notes,
@@ -163,12 +168,14 @@ export function SubnetFormDrawer({ open, subnet, tags, onClose }: SubnetFormDraw
       cidr: trimmedCidr,
       ...(trimmedGateway ? { gateway: trimmedGateway } : {}),
       ...(trimmedDhcpStart ? { dhcp_start: trimmedDhcpStart, dhcp_end: trimmedDhcpEnd } : {}),
+      ...(trimmedDhcpStart && trimmedDhcpEnd && countDhcpPool ? { count_dhcp_pool: true } : {}),
       description: description.trim(),
       tag_ids: selectedTagIds,
       notes,
     });
   };
 
+  const hasDhcpPool = Boolean(dhcpStart.trim() && dhcpEnd.trim());
   const pending = createMutation.isPending || updateMutation.isPending;
   const activeError =
     validationError ??
@@ -261,33 +268,71 @@ export function SubnetFormDrawer({ open, subnet, tags, onClose }: SubnetFormDraw
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor={dhcpStartId} className="block text-[12px] font-medium text-ink-muted">
-              DHCP pool start
-            </label>
-            <Input
-              id={dhcpStartId}
-              type="text"
-              placeholder="10.0.10.100"
-              value={dhcpStart}
-              onChange={(e) => setDhcpStart(e.target.value)}
-              className="font-mono"
-            />
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor={dhcpStartId} className="block text-[12px] font-medium text-ink-muted">
+                DHCP pool start
+              </label>
+              <Input
+                id={dhcpStartId}
+                type="text"
+                placeholder="10.0.10.100"
+                value={dhcpStart}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setDhcpStart(nextVal);
+                  if (!nextVal.trim()) {
+                    setCountDhcpPool(false);
+                  }
+                }}
+                className="font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor={dhcpEndId} className="block text-[12px] font-medium text-ink-muted">
+                DHCP pool end
+              </label>
+              <Input
+                id={dhcpEndId}
+                type="text"
+                placeholder="10.0.10.199"
+                value={dhcpEnd}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setDhcpEnd(nextVal);
+                  if (!nextVal.trim()) {
+                    setCountDhcpPool(false);
+                  }
+                }}
+                className="font-mono"
+              />
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor={dhcpEndId} className="block text-[12px] font-medium text-ink-muted">
-              DHCP pool end
-            </label>
-            <Input
-              id={dhcpEndId}
-              type="text"
-              placeholder="10.0.10.199"
-              value={dhcpEnd}
-              onChange={(e) => setDhcpEnd(e.target.value)}
-              className="font-mono"
+          <div className="flex items-start gap-2.5 bg-surface px-3 py-2.5">
+            <Checkbox
+              id={countDhcpPoolId}
+              checked={hasDhcpPool && countDhcpPool}
+              disabled={!hasDhcpPool}
+              onChange={(e) => setCountDhcpPool(e.target.checked)}
+              className="mt-0.5"
             />
+            <label
+              htmlFor={countDhcpPoolId}
+              className={
+                !hasDhcpPool
+                  ? "cursor-not-allowed space-y-0.5 text-[12px] text-ink-subtle"
+                  : "cursor-pointer space-y-0.5 text-[12px] text-ink"
+              }
+            >
+              <span className="block font-medium">Count DHCP pool as occupied</span>
+              <span className="block text-[11px] text-ink-muted">
+                Include the entire DHCP pool in subnet utilization and availability without
+                double-counting tracked allocations inside the pool.
+              </span>
+            </label>
           </div>
         </div>
 

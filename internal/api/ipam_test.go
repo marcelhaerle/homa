@@ -615,3 +615,217 @@ func TestIPAllocationsNextAvailableIPNodeDetailAndGridFiltering(t *testing.T) {
 		t.Fatalf("read token POST /api/v1/subnets: expected 403, got %d", rec.Code)
 	}
 }
+
+func TestSubnetCountDHCPPoolUtilizationAndDashboardSummary(t *testing.T) {
+	t.Parallel()
+
+	handler := newTestHandler(t)
+	cookie := bootstrapTestAdmin(t, handler)
+
+	type subnetResp struct {
+		ID            string `json:"id"`
+		Name          string `json:"name"`
+		DHCPStart     string `json:"dhcp_start"`
+		DHCPEnd       string `json:"dhcp_end"`
+		CountDHCPPool bool   `json:"count_dhcp_pool"`
+		Utilization   struct {
+			AllocatedCount     int     `json:"allocated_count"`
+			OccupiedCount      string  `json:"occupied_count"`
+			TotalUsable        string  `json:"total_usable"`
+			AvailableCount     string  `json:"available_count"`
+			UtilizationPercent float64 `json:"utilization_percent"`
+			DHCPPoolSize       string  `json:"dhcp_pool_size"`
+			DHCPAllocatedCount int     `json:"dhcp_allocated_count"`
+		} `json:"utilization"`
+	}
+
+	// 1. Default count_dhcp_pool is false; occupied_count equals allocated_count.
+	defaultRec := postJSON(t, handler, "/api/v1/subnets", map[string]any{
+		"name":       "Static VLAN",
+		"cidr":       "10.10.1.0/24",
+		"gateway":    "10.10.1.1",
+		"dhcp_start": "10.10.1.100",
+		"dhcp_end":   "10.10.1.199",
+	}, cookie)
+	if defaultRec.Code != http.StatusCreated {
+		t.Fatalf("create default subnet: expected 201, got %d: %s", defaultRec.Code, defaultRec.Body.String())
+	}
+	var defaultSub subnetResp
+	_ = json.Unmarshal(defaultRec.Body.Bytes(), &defaultSub)
+	if defaultSub.CountDHCPPool {
+		t.Fatalf("expected count_dhcp_pool=false by default")
+	}
+	if defaultSub.Utilization.OccupiedCount != "0" || defaultSub.Utilization.AvailableCount != "253" {
+		t.Fatalf("unexpected default utilization: %+v", defaultSub.Utilization)
+	}
+
+	// Allocate 1 IP on Static VLAN so it has 0.4% utilization.
+	if rec := postJSON(t, handler, "/api/v1/ip-allocations", map[string]any{
+		"subnet_id": defaultSub.ID,
+		"address":   "10.10.1.10",
+	}, cookie); rec.Code != http.StatusCreated {
+		t.Fatalf("allocate static IP: expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Creating with count_dhcp_pool=true and no DHCP pool normalizes to false without error.
+	noPoolRec := postJSON(t, handler, "/api/v1/subnets", map[string]any{
+		"name":            "No Pool VLAN",
+		"cidr":            "10.10.2.0/24",
+		"count_dhcp_pool": true,
+	}, cookie)
+	if noPoolRec.Code != http.StatusCreated {
+		t.Fatalf("create no-pool subnet: expected 201, got %d: %s", noPoolRec.Code, noPoolRec.Body.String())
+	}
+	var noPoolSub subnetResp
+	_ = json.Unmarshal(noPoolRec.Body.Bytes(), &noPoolSub)
+	if noPoolSub.CountDHCPPool {
+		t.Fatalf("expected count_dhcp_pool normalized to false when no DHCP pool is configured")
+	}
+
+	// 3. Creating with count_dhcp_pool=true and a DHCP pool counts the pool as occupied.
+	dhcpRec := postJSON(t, handler, "/api/v1/subnets", map[string]any{
+		"name":            "Dynamic Guest VLAN",
+		"cidr":            "10.10.3.0/24",
+		"gateway":         "10.10.3.1",
+		"dhcp_start":      "10.10.3.100",
+		"dhcp_end":        "10.10.3.199",
+		"count_dhcp_pool": true,
+	}, cookie)
+	if dhcpRec.Code != http.StatusCreated {
+		t.Fatalf("create counted-pool subnet: expected 201, got %d: %s", dhcpRec.Code, dhcpRec.Body.String())
+	}
+	var dhcpSub subnetResp
+	_ = json.Unmarshal(dhcpRec.Body.Bytes(), &dhcpSub)
+	if !dhcpSub.CountDHCPPool {
+		t.Fatalf("expected count_dhcp_pool=true on created subnet")
+	}
+	if dhcpSub.Utilization.AllocatedCount != 0 || dhcpSub.Utilization.OccupiedCount != "100" ||
+		dhcpSub.Utilization.AvailableCount != "153" || dhcpSub.Utilization.UtilizationPercent != 39.4 {
+		t.Fatalf("unexpected counted-pool utilization: %+v", dhcpSub.Utilization)
+	}
+
+	// 4. Manual allocation inside the DHCP pool succeeds with in_dhcp_range=true and does not double-count.
+	inPoolAllocRec := postJSON(t, handler, "/api/v1/ip-allocations", map[string]any{
+		"subnet_id":       dhcpSub.ID,
+		"address":         "10.10.3.150",
+		"allocation_type": "dhcp",
+	}, cookie)
+	if inPoolAllocRec.Code != http.StatusCreated {
+		t.Fatalf("allocate inside DHCP pool: expected 201, got %d: %s", inPoolAllocRec.Code, inPoolAllocRec.Body.String())
+	}
+	var inPoolAlloc struct {
+		InDHCPRange bool `json:"in_dhcp_range"`
+	}
+	_ = json.Unmarshal(inPoolAllocRec.Body.Bytes(), &inPoolAlloc)
+	if !inPoolAlloc.InDHCPRange {
+		t.Fatalf("expected in_dhcp_range=true for allocation inside DHCP pool")
+	}
+
+	// Verify GET detail reflects deduplicated union while allocated_count == 1.
+	detailRec := getRequest(t, handler, "/api/v1/subnets/"+dhcpSub.ID, "", cookie)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("GET subnet detail: expected 200, got %d", detailRec.Code)
+	}
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &dhcpSub)
+	if dhcpSub.Utilization.AllocatedCount != 1 || dhcpSub.Utilization.DHCPAllocatedCount != 1 ||
+		dhcpSub.Utilization.OccupiedCount != "100" || dhcpSub.Utilization.AvailableCount != "153" {
+		t.Fatalf("expected deduplicated utilization after in-pool allocation, got %+v", dhcpSub.Utilization)
+	}
+
+	// 5. Partial PATCH omitting count_dhcp_pool preserves true.
+	patchDescRec := patchJSON(t, handler, "/api/v1/subnets/"+dhcpSub.ID, map[string]any{
+		"description": "Updated description only",
+	}, cookie)
+	if patchDescRec.Code != http.StatusOK {
+		t.Fatalf("PATCH description: expected 200, got %d: %s", patchDescRec.Code, patchDescRec.Body.String())
+	}
+	_ = json.Unmarshal(patchDescRec.Body.Bytes(), &dhcpSub)
+	if !dhcpSub.CountDHCPPool || dhcpSub.Utilization.OccupiedCount != "100" {
+		t.Fatalf("expected partial PATCH to preserve count_dhcp_pool=true, got %+v", dhcpSub)
+	}
+
+	// Verify LIST subnets returns count_dhcp_pool and occupied_count.
+	listRec := getRequest(t, handler, "/api/v1/subnets?search=Dynamic+Guest", "", cookie)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/subnets: expected 200, got %d", listRec.Code)
+	}
+	var listResp struct {
+		Items []subnetResp `json:"items"`
+	}
+	_ = json.Unmarshal(listRec.Body.Bytes(), &listResp)
+	if len(listResp.Items) != 1 || !listResp.Items[0].CountDHCPPool || listResp.Items[0].Utilization.OccupiedCount != "100" {
+		t.Fatalf("unexpected list response: %+v", listResp.Items)
+	}
+
+	// 6. Overview dashboard summary reflects occupied_count and sorts by updated utilization_percent.
+	dashRec := getRequest(t, handler, "/api/v1/dashboard/summary", "", cookie)
+	if dashRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/dashboard/summary: expected 200, got %d: %s", dashRec.Code, dashRec.Body.String())
+	}
+	var dash struct {
+		Subnets []struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			Utilization struct {
+				AllocatedCount     int     `json:"allocated_count"`
+				OccupiedCount      string  `json:"occupied_count"`
+				UtilizationPercent float64 `json:"utilization_percent"`
+			} `json:"utilization"`
+		} `json:"subnets"`
+	}
+	_ = json.Unmarshal(dashRec.Body.Bytes(), &dash)
+	if len(dash.Subnets) < 3 {
+		t.Fatalf("expected 3 subnets in dashboard summary, got %d", len(dash.Subnets))
+	}
+	if dash.Subnets[0].ID != dhcpSub.ID || dash.Subnets[0].Utilization.OccupiedCount != "100" || dash.Subnets[0].Utilization.UtilizationPercent != 39.4 {
+		t.Fatalf("expected Dynamic Guest VLAN first in dashboard summary, got %+v", dash.Subnets)
+	}
+
+	// 7. Clearing DHCP pool resets count_dhcp_pool to false; re-adding pool does not re-enable it.
+	clearPoolRec := patchJSON(t, handler, "/api/v1/subnets/"+dhcpSub.ID, map[string]any{
+		"dhcp_start": "",
+		"dhcp_end":   "",
+	}, cookie)
+	if clearPoolRec.Code != http.StatusOK {
+		t.Fatalf("PATCH clear pool: expected 200, got %d: %s", clearPoolRec.Code, clearPoolRec.Body.String())
+	}
+	_ = json.Unmarshal(clearPoolRec.Body.Bytes(), &dhcpSub)
+	if dhcpSub.CountDHCPPool || dhcpSub.Utilization.OccupiedCount != "1" {
+		t.Fatalf("expected clearing DHCP pool to reset count_dhcp_pool=false, got %+v", dhcpSub)
+	}
+
+	readdPoolRec := patchJSON(t, handler, "/api/v1/subnets/"+dhcpSub.ID, map[string]any{
+		"dhcp_start": "10.10.3.100",
+		"dhcp_end":   "10.10.3.199",
+	}, cookie)
+	if readdPoolRec.Code != http.StatusOK {
+		t.Fatalf("PATCH re-add pool: expected 200, got %d: %s", readdPoolRec.Code, readdPoolRec.Body.String())
+	}
+	_ = json.Unmarshal(readdPoolRec.Body.Bytes(), &dhcpSub)
+	if dhcpSub.CountDHCPPool {
+		t.Fatalf("expected count_dhcp_pool to stay false when re-adding DHCP pool")
+	}
+
+	// 8. Explicit PATCH toggles count_dhcp_pool false -> true -> false.
+	enableRec := patchJSON(t, handler, "/api/v1/subnets/"+dhcpSub.ID, map[string]any{
+		"count_dhcp_pool": true,
+	}, cookie)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("PATCH enable count_dhcp_pool: expected 200, got %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+	_ = json.Unmarshal(enableRec.Body.Bytes(), &dhcpSub)
+	if !dhcpSub.CountDHCPPool || dhcpSub.Utilization.OccupiedCount != "100" {
+		t.Fatalf("expected explicit PATCH true to enable count_dhcp_pool, got %+v", dhcpSub)
+	}
+
+	disableRec := patchJSON(t, handler, "/api/v1/subnets/"+dhcpSub.ID, map[string]any{
+		"count_dhcp_pool": false,
+	}, cookie)
+	if disableRec.Code != http.StatusOK {
+		t.Fatalf("PATCH disable count_dhcp_pool: expected 200, got %d: %s", disableRec.Code, disableRec.Body.String())
+	}
+	_ = json.Unmarshal(disableRec.Body.Bytes(), &dhcpSub)
+	if dhcpSub.CountDHCPPool || dhcpSub.Utilization.OccupiedCount != "1" {
+		t.Fatalf("expected explicit PATCH false to disable count_dhcp_pool, got %+v", dhcpSub)
+	}
+}

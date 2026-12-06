@@ -76,7 +76,7 @@ func (s *Service) DashboardSummary(ctx context.Context) (DashboardInventorySumma
 		if parseErr != nil {
 			continue
 		}
-		util := computeUtilization(prefix.Masked(), sub.Gateway, sub.DHCPStart, sub.DHCPEnd, allocsBySubnet[sub.ID])
+		util := computeUtilization(prefix.Masked(), sub.Gateway, sub.DHCPStart, sub.DHCPEnd, sub.CountDHCPPool, allocsBySubnet[sub.ID])
 		subnets = append(subnets, SubnetUtilizationSummary{
 			ID:          sub.ID,
 			Name:        sub.Name,

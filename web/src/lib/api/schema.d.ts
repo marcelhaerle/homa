@@ -2852,6 +2852,8 @@ export interface components {
             readonly $schema?: string;
             /** @description IPv4 or IPv6 CIDR prefix (e.g. 10.0.10.0/24 or fd00:10::/64) */
             cidr: string;
+            /** @description Count the configured DHCP pool as occupied in utilization metrics */
+            count_dhcp_pool?: boolean;
             /** @description Short network description */
             description?: string;
             /** @description Optional DHCP pool end IP address */
@@ -5743,6 +5745,8 @@ export interface components {
             readonly $schema?: string;
             /** @description Canonical IPv4 or IPv6 CIDR prefix */
             cidr: string;
+            /** @description Whether the subnet's DHCP pool is counted as occupied in utilization metrics */
+            count_dhcp_pool: boolean;
             /**
              * Format: date-time
              * @description UTC creation timestamp
@@ -5827,11 +5831,13 @@ export interface components {
             dhcp_allocated_count: number;
             /** @description Total addresses inside the configured DHCP range, if any */
             dhcp_pool_size?: string;
+            /** @description Usable addresses counted as occupied (IP allocations plus unallocated DHCP pool when enabled; decimal string for IPv6 precision) */
+            occupied_count: string;
             /** @description Total usable host addresses in this CIDR (decimal string for IPv6 precision) */
             total_usable: string;
             /**
              * Format: double
-             * @description Percentage of usable addresses currently allocated (0-100)
+             * @description Percentage of usable addresses currently occupied (0-100)
              */
             utilization_percent: number;
         };
@@ -6414,6 +6420,8 @@ export interface components {
             readonly $schema?: string;
             /** @description Updated IPv4 or IPv6 CIDR prefix */
             cidr?: string;
+            /** @description Whether to count the configured DHCP pool as occupied in utilization metrics */
+            count_dhcp_pool?: boolean;
             /** @description Updated description */
             description?: string;
             /** @description Updated DHCP pool end IP, or empty string to clear */

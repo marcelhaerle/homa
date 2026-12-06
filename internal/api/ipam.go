@@ -26,15 +26,16 @@ type listSubnetsOutput struct {
 }
 
 type createSubnetBody struct {
-	Name        string   `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Network or subnet name"`
-	VLANID      *int     `json:"vlan_id,omitempty" doc:"Optional IEEE 802.1Q VLAN ID (1-4094)"`
-	CIDR        string   `json:"cidr" required:"true" minLength:"3" maxLength:"64" doc:"IPv4 or IPv6 CIDR prefix (e.g. 10.0.10.0/24 or fd00:10::/64)"`
-	Gateway     string   `json:"gateway,omitempty" doc:"Optional gateway IP address within the subnet"`
-	DHCPStart   string   `json:"dhcp_start,omitempty" doc:"Optional DHCP pool start IP address"`
-	DHCPEnd     string   `json:"dhcp_end,omitempty" doc:"Optional DHCP pool end IP address"`
-	Description string   `json:"description,omitempty" doc:"Short network description"`
-	TagIDs      []string `json:"tag_ids,omitempty" doc:"Shared tag IDs to assign"`
-	Notes       string   `json:"notes,omitempty" doc:"Markdown documentation notes"`
+	Name          string   `json:"name" required:"true" minLength:"1" maxLength:"120" doc:"Network or subnet name"`
+	VLANID        *int     `json:"vlan_id,omitempty" doc:"Optional IEEE 802.1Q VLAN ID (1-4094)"`
+	CIDR          string   `json:"cidr" required:"true" minLength:"3" maxLength:"64" doc:"IPv4 or IPv6 CIDR prefix (e.g. 10.0.10.0/24 or fd00:10::/64)"`
+	Gateway       string   `json:"gateway,omitempty" doc:"Optional gateway IP address within the subnet"`
+	DHCPStart     string   `json:"dhcp_start,omitempty" doc:"Optional DHCP pool start IP address"`
+	DHCPEnd       string   `json:"dhcp_end,omitempty" doc:"Optional DHCP pool end IP address"`
+	CountDHCPPool bool     `json:"count_dhcp_pool,omitempty" doc:"Count the configured DHCP pool as occupied in utilization metrics"`
+	Description   string   `json:"description,omitempty" doc:"Short network description"`
+	TagIDs        []string `json:"tag_ids,omitempty" doc:"Shared tag IDs to assign"`
+	Notes         string   `json:"notes,omitempty" doc:"Markdown documentation notes"`
 }
 
 type createSubnetRequest struct {
@@ -42,15 +43,16 @@ type createSubnetRequest struct {
 }
 
 type updateSubnetBody struct {
-	Name        *string   `json:"name,omitempty" minLength:"1" maxLength:"120" doc:"Updated subnet name"`
-	VLANID      *int      `json:"vlan_id,omitempty" doc:"Updated VLAN ID (1-4094), or 0 to clear VLAN"`
-	CIDR        *string   `json:"cidr,omitempty" minLength:"3" maxLength:"64" doc:"Updated IPv4 or IPv6 CIDR prefix"`
-	Gateway     *string   `json:"gateway,omitempty" doc:"Updated gateway IP address, or empty string to clear"`
-	DHCPStart   *string   `json:"dhcp_start,omitempty" doc:"Updated DHCP pool start IP, or empty string to clear"`
-	DHCPEnd     *string   `json:"dhcp_end,omitempty" doc:"Updated DHCP pool end IP, or empty string to clear"`
-	Description *string   `json:"description,omitempty" doc:"Updated description"`
-	TagIDs      *[]string `json:"tag_ids,omitempty" doc:"Complete replacement list of assigned tag IDs"`
-	Notes       *string   `json:"notes,omitempty" doc:"Updated Markdown documentation notes"`
+	Name          *string   `json:"name,omitempty" minLength:"1" maxLength:"120" doc:"Updated subnet name"`
+	VLANID        *int      `json:"vlan_id,omitempty" doc:"Updated VLAN ID (1-4094), or 0 to clear VLAN"`
+	CIDR          *string   `json:"cidr,omitempty" minLength:"3" maxLength:"64" doc:"Updated IPv4 or IPv6 CIDR prefix"`
+	Gateway       *string   `json:"gateway,omitempty" doc:"Updated gateway IP address, or empty string to clear"`
+	DHCPStart     *string   `json:"dhcp_start,omitempty" doc:"Updated DHCP pool start IP, or empty string to clear"`
+	DHCPEnd       *string   `json:"dhcp_end,omitempty" doc:"Updated DHCP pool end IP, or empty string to clear"`
+	CountDHCPPool *bool     `json:"count_dhcp_pool,omitempty" doc:"Whether to count the configured DHCP pool as occupied in utilization metrics"`
+	Description   *string   `json:"description,omitempty" doc:"Updated description"`
+	TagIDs        *[]string `json:"tag_ids,omitempty" doc:"Complete replacement list of assigned tag IDs"`
+	Notes         *string   `json:"notes,omitempty" doc:"Updated Markdown documentation notes"`
 }
 
 type updateSubnetRequest struct {
@@ -166,15 +168,16 @@ func registerIPAMRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *invento
 		Middlewares:   huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
 	}, func(ctx context.Context, input *createSubnetRequest) (*subnetOutput, error) {
 		sub, err := invSvc.CreateSubnet(ctx, inventory.CreateSubnetInput{
-			Name:        input.Body.Name,
-			VLANID:      input.Body.VLANID,
-			CIDR:        input.Body.CIDR,
-			Gateway:     input.Body.Gateway,
-			DHCPStart:   input.Body.DHCPStart,
-			DHCPEnd:     input.Body.DHCPEnd,
-			Description: input.Body.Description,
-			TagIDs:      input.Body.TagIDs,
-			Notes:       input.Body.Notes,
+			Name:          input.Body.Name,
+			VLANID:        input.Body.VLANID,
+			CIDR:          input.Body.CIDR,
+			Gateway:       input.Body.Gateway,
+			DHCPStart:     input.Body.DHCPStart,
+			DHCPEnd:       input.Body.DHCPEnd,
+			CountDHCPPool: input.Body.CountDHCPPool,
+			Description:   input.Body.Description,
+			TagIDs:        input.Body.TagIDs,
+			Notes:         input.Body.Notes,
 		})
 		if err != nil {
 			return nil, mapInventoryError(err)
@@ -210,15 +213,16 @@ func registerIPAMRoutes(humaAPI huma.API, authSvc *auth.Service, invSvc *invento
 		Middlewares: huma.Middlewares{requireAuthMiddleware(humaAPI, authSvc, auth.ScopeWrite)},
 	}, func(ctx context.Context, input *updateSubnetRequest) (*subnetOutput, error) {
 		sub, err := invSvc.UpdateSubnet(ctx, input.ID, inventory.UpdateSubnetInput{
-			Name:        input.Body.Name,
-			VLANID:      input.Body.VLANID,
-			CIDR:        input.Body.CIDR,
-			Gateway:     input.Body.Gateway,
-			DHCPStart:   input.Body.DHCPStart,
-			DHCPEnd:     input.Body.DHCPEnd,
-			Description: input.Body.Description,
-			TagIDs:      input.Body.TagIDs,
-			Notes:       input.Body.Notes,
+			Name:          input.Body.Name,
+			VLANID:        input.Body.VLANID,
+			CIDR:          input.Body.CIDR,
+			Gateway:       input.Body.Gateway,
+			DHCPStart:     input.Body.DHCPStart,
+			DHCPEnd:       input.Body.DHCPEnd,
+			CountDHCPPool: input.Body.CountDHCPPool,
+			Description:   input.Body.Description,
+			TagIDs:        input.Body.TagIDs,
+			Notes:         input.Body.Notes,
 		})
 		if err != nil {
 			return nil, mapInventoryError(err)

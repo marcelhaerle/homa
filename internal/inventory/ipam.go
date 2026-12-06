@@ -52,29 +52,31 @@ var validAllocationStatuses = map[AllocationStatus]struct{}{
 // SubnetUtilization summarizes IP address capacity and pool consumption for a subnet.
 type SubnetUtilization struct {
 	AllocatedCount     int     `json:"allocated_count" doc:"Number of allocated IP addresses in this subnet"`
+	OccupiedCount      string  `json:"occupied_count" doc:"Usable addresses counted as occupied (IP allocations plus unallocated DHCP pool when enabled; decimal string for IPv6 precision)"`
 	TotalUsable        string  `json:"total_usable" doc:"Total usable host addresses in this CIDR (decimal string for IPv6 precision)"`
 	AvailableCount     string  `json:"available_count" doc:"Remaining unallocated usable addresses (decimal string)"`
-	UtilizationPercent float64 `json:"utilization_percent" doc:"Percentage of usable addresses currently allocated (0-100)"`
+	UtilizationPercent float64 `json:"utilization_percent" doc:"Percentage of usable addresses currently occupied (0-100)"`
 	DHCPPoolSize       string  `json:"dhcp_pool_size,omitempty" doc:"Total addresses inside the configured DHCP range, if any"`
 	DHCPAllocatedCount int     `json:"dhcp_allocated_count" doc:"Number of IP allocations falling inside the configured DHCP range"`
 }
 
 // Subnet represents an IPv4 or IPv6 network/VLAN CIDR subnet with live utilization metrics.
 type Subnet struct {
-	ID          string            `json:"id" doc:"Unique subnet identifier"`
-	Name        string            `json:"name" doc:"Human-readable network or subnet name"`
-	VLANID      *int              `json:"vlan_id,omitempty" doc:"Optional IEEE 802.1Q VLAN ID (1-4094)"`
-	CIDR        string            `json:"cidr" doc:"Canonical IPv4 or IPv6 CIDR prefix"`
-	IPVersion   int               `json:"ip_version" doc:"IP address family (4 or 6)"`
-	Gateway     string            `json:"gateway,omitempty" doc:"Optional gateway IP address contained in the subnet"`
-	DHCPStart   string            `json:"dhcp_start,omitempty" doc:"Optional DHCP pool start IP address"`
-	DHCPEnd     string            `json:"dhcp_end,omitempty" doc:"Optional DHCP pool end IP address"`
-	Description string            `json:"description" doc:"Short operational summary"`
-	Tags        []Tag             `json:"tags" doc:"Shared tags assigned to this subnet"`
-	Notes       string            `json:"notes" doc:"Markdown documentation notes"`
-	Utilization SubnetUtilization `json:"utilization" doc:"Real-time address utilization metrics"`
-	CreatedAt   time.Time         `json:"created_at" doc:"UTC creation timestamp"`
-	UpdatedAt   time.Time         `json:"updated_at" doc:"UTC last-updated timestamp"`
+	ID            string            `json:"id" doc:"Unique subnet identifier"`
+	Name          string            `json:"name" doc:"Human-readable network or subnet name"`
+	VLANID        *int              `json:"vlan_id,omitempty" doc:"Optional IEEE 802.1Q VLAN ID (1-4094)"`
+	CIDR          string            `json:"cidr" doc:"Canonical IPv4 or IPv6 CIDR prefix"`
+	IPVersion     int               `json:"ip_version" doc:"IP address family (4 or 6)"`
+	Gateway       string            `json:"gateway,omitempty" doc:"Optional gateway IP address contained in the subnet"`
+	DHCPStart     string            `json:"dhcp_start,omitempty" doc:"Optional DHCP pool start IP address"`
+	DHCPEnd       string            `json:"dhcp_end,omitempty" doc:"Optional DHCP pool end IP address"`
+	CountDHCPPool bool              `json:"count_dhcp_pool" doc:"Whether the subnet's DHCP pool is counted as occupied in utilization metrics"`
+	Description   string            `json:"description" doc:"Short operational summary"`
+	Tags          []Tag             `json:"tags" doc:"Shared tags assigned to this subnet"`
+	Notes         string            `json:"notes" doc:"Markdown documentation notes"`
+	Utilization   SubnetUtilization `json:"utilization" doc:"Real-time address utilization metrics"`
+	CreatedAt     time.Time         `json:"created_at" doc:"UTC creation timestamp"`
+	UpdatedAt     time.Time         `json:"updated_at" doc:"UTC last-updated timestamp"`
 }
 
 // SubnetListResult holds a paginated page of Subnets plus total counts.
@@ -100,29 +102,31 @@ type ListSubnetsInput struct {
 
 // CreateSubnetInput specifies fields for creating a new Subnet.
 type CreateSubnetInput struct {
-	Name        string
-	VLANID      *int
-	CIDR        string
-	Gateway     string
-	DHCPStart   string
-	DHCPEnd     string
-	Description string
-	TagIDs      []string
-	Notes       string
+	Name          string
+	VLANID        *int
+	CIDR          string
+	Gateway       string
+	DHCPStart     string
+	DHCPEnd       string
+	CountDHCPPool bool
+	Description   string
+	TagIDs        []string
+	Notes         string
 }
 
 // UpdateSubnetInput specifies partial fields for updating an existing Subnet.
 // Setting VLANID to 0 clears the VLAN assignment; setting gateway/dhcp bounds to "" clears them.
 type UpdateSubnetInput struct {
-	Name        *string
-	VLANID      *int
-	CIDR        *string
-	Gateway     *string
-	DHCPStart   *string
-	DHCPEnd     *string
-	Description *string
-	TagIDs      *[]string
-	Notes       *string
+	Name          *string
+	VLANID        *int
+	CIDR          *string
+	Gateway       *string
+	DHCPStart     *string
+	DHCPEnd       *string
+	CountDHCPPool *bool
+	Description   *string
+	TagIDs        *[]string
+	Notes         *string
 }
 
 // NextAvailableIP represents a suggested free host address inside a subnet.
@@ -262,19 +266,21 @@ func (s *Service) CreateSubnet(ctx context.Context, input CreateSubnetInput) (Su
 	}
 
 	now := s.now()
+	countDHCPPool := input.CountDHCPPool && dhcpStart != "" && dhcpEnd != ""
 	created, err := s.repo.CreateSubnet(ctx, db.SubnetRecord{
-		ID:          uuid.NewString(),
-		Name:        name,
-		VLANID:      vlanID,
-		CIDR:        prefix.String(),
-		IPVersion:   ipVersion,
-		Gateway:     gateway,
-		DHCPStart:   dhcpStart,
-		DHCPEnd:     dhcpEnd,
-		Description: strings.TrimSpace(input.Description),
-		Notes:       input.Notes,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:            uuid.NewString(),
+		Name:          name,
+		VLANID:        vlanID,
+		CIDR:          prefix.String(),
+		IPVersion:     ipVersion,
+		Gateway:       gateway,
+		DHCPStart:     dhcpStart,
+		DHCPEnd:       dhcpEnd,
+		CountDHCPPool: countDHCPPool,
+		Description:   strings.TrimSpace(input.Description),
+		Notes:         input.Notes,
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	}, tagIDs)
 	if err != nil {
 		return Subnet{}, err
@@ -427,6 +433,13 @@ func (s *Service) UpdateSubnet(ctx context.Context, id string, input UpdateSubne
 	next.Gateway = gateway
 	next.DHCPStart = dhcpStart
 	next.DHCPEnd = dhcpEnd
+
+	if input.CountDHCPPool != nil {
+		next.CountDHCPPool = *input.CountDHCPPool
+	}
+	if dhcpStart == "" || dhcpEnd == "" {
+		next.CountDHCPPool = false
+	}
 
 	if input.Description != nil {
 		next.Description = strings.TrimSpace(*input.Description)
@@ -1084,23 +1097,24 @@ func parseAllocationStatus(raw string) (AllocationStatus, error) {
 func buildSubnet(rec db.SubnetRecord, tags []Tag, allocs []db.IPAllocationRecord) Subnet {
 	var util SubnetUtilization
 	if prefix, err := netip.ParsePrefix(rec.CIDR); err == nil {
-		util = computeUtilization(prefix, rec.Gateway, rec.DHCPStart, rec.DHCPEnd, allocs)
+		util = computeUtilization(prefix, rec.Gateway, rec.DHCPStart, rec.DHCPEnd, rec.CountDHCPPool, allocs)
 	}
 	return Subnet{
-		ID:          rec.ID,
-		Name:        rec.Name,
-		VLANID:      rec.VLANID,
-		CIDR:        rec.CIDR,
-		IPVersion:   rec.IPVersion,
-		Gateway:     rec.Gateway,
-		DHCPStart:   rec.DHCPStart,
-		DHCPEnd:     rec.DHCPEnd,
-		Description: rec.Description,
-		Tags:        tags,
-		Notes:       rec.Notes,
-		Utilization: util,
-		CreatedAt:   rec.CreatedAt,
-		UpdatedAt:   rec.UpdatedAt,
+		ID:            rec.ID,
+		Name:          rec.Name,
+		VLANID:        rec.VLANID,
+		CIDR:          rec.CIDR,
+		IPVersion:     rec.IPVersion,
+		Gateway:       rec.Gateway,
+		DHCPStart:     rec.DHCPStart,
+		DHCPEnd:       rec.DHCPEnd,
+		CountDHCPPool: rec.CountDHCPPool,
+		Description:   rec.Description,
+		Tags:          tags,
+		Notes:         rec.Notes,
+		Utilization:   util,
+		CreatedAt:     rec.CreatedAt,
+		UpdatedAt:     rec.UpdatedAt,
 	}
 }
 
