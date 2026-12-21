@@ -1,9 +1,7 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -385,30 +383,5 @@ func TestMiniproxTargetCRUDMaskingPartialUpdateAndConnectivity(t *testing.T) {
 
 	if mutated.Load() {
 		t.Fatalf("TestConnection must be strictly read-only and never mutate remote miniprox state")
-	}
-}
-
-func TestMiniproxPlanAndApplyAreSafelyStubbed(t *testing.T) {
-	t.Parallel()
-
-	p := automation.NewMiniproxProvider(nil)
-	ctx := context.Background()
-	target := automation.TargetRuntime{
-		ID:           "tgt-mp",
-		Name:         "miniprox-stub",
-		ProviderType: automation.ProviderTypeMiniprox,
-	}
-
-	if _, err := p.RenderDesiredState(ctx, target, automation.InventorySnapshot{}); !errors.Is(err, automation.ErrNotImplemented) {
-		t.Fatalf("expected ErrNotImplemented from RenderDesiredState, got %v", err)
-	}
-	if _, err := p.InspectRemoteState(ctx, target); !errors.Is(err, automation.ErrNotImplemented) {
-		t.Fatalf("expected ErrNotImplemented from InspectRemoteState, got %v", err)
-	}
-	if _, err := p.ComputePlan(ctx, target, automation.DesiredState{}, automation.RemoteState{}); !errors.Is(err, automation.ErrNotImplemented) {
-		t.Fatalf("expected ErrNotImplemented from ComputePlan, got %v", err)
-	}
-	if _, err := p.ApplyPlan(ctx, target, automation.PlanResult{}, nil); !errors.Is(err, automation.ErrNotImplemented) {
-		t.Fatalf("expected ErrNotImplemented from ApplyPlan, got %v", err)
 	}
 }
