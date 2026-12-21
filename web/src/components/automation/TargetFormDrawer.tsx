@@ -57,6 +57,18 @@ function getSecretFieldsForSelection(
       },
     ];
   }
+  if (providerType === "miniprox") {
+    return [
+      {
+        key: "api_token",
+        label: "API Token",
+        required: true,
+        placeholder: "Enter miniprox Bearer API token",
+        helperText:
+          "Sent as Authorization: Bearer on /api/v1/routes requests; encrypted at rest with AES-256-GCM.",
+      },
+    ];
+  }
   if (deliveryMode === "admin_api") {
     return [
       {
@@ -215,8 +227,12 @@ export function TargetFormDrawer({
 
     if (target) {
       const cfg = target.config ?? {};
-      const nextProvider =
-        target.provider_type === "caddy" ? "caddy" : ("technitium_dns" as ProviderTypeValue);
+      const nextProvider: ProviderTypeValue =
+        target.provider_type === "caddy"
+          ? "caddy"
+          : target.provider_type === "miniprox"
+            ? "miniprox"
+            : "technitium_dns";
       const rawMode = readStringCfg(cfg, "delivery_mode", "admin_api");
       const nextMode: CaddyDeliveryModeValue =
         rawMode === "local_file" || rawMode === "ssh_sftp" ? rawMode : "admin_api";
@@ -301,7 +317,10 @@ export function TargetFormDrawer({
       return;
     }
 
-    const usesNetworkTimeout = providerType === "technitium_dns" || deliveryMode !== "local_file";
+    const usesNetworkTimeout =
+      providerType === "technitium_dns" ||
+      providerType === "miniprox" ||
+      deliveryMode !== "local_file";
     const parsedTimeout = Number(timeoutSeconds.trim() || "10");
     if (
       usesNetworkTimeout &&
@@ -312,9 +331,13 @@ export function TargetFormDrawer({
     }
 
     let config: Record<string, unknown> = {};
-    if (providerType === "technitium_dns") {
+    if (providerType === "technitium_dns" || providerType === "miniprox") {
       if (!baseUrl.trim()) {
-        setValidationError("Technitium Server Base URL is required.");
+        setValidationError(
+          providerType === "miniprox"
+            ? "miniprox Control-Plane Base URL is required."
+            : "Technitium Server Base URL is required.",
+        );
         return;
       }
       config = {
@@ -434,7 +457,7 @@ export function TargetFormDrawer({
       description={
         isEdit
           ? "Update connection settings or toggles without re-entering stored credentials, or rotate a secret explicitly."
-          : "Configure a Technitium DNS or Caddy target. Credentials are encrypted at rest with AES-256-GCM."
+          : "Configure a Technitium DNS, Caddy, or miniprox target. Credentials are encrypted at rest with AES-256-GCM."
       }
       onClose={onClose}
     >
@@ -465,7 +488,13 @@ export function TargetFormDrawer({
           <Input
             id={nameId}
             type="text"
-            placeholder={providerType === "caddy" ? "caddy-edge" : "technitium-primary"}
+            placeholder={
+              providerType === "caddy"
+                ? "caddy-edge"
+                : providerType === "miniprox"
+                  ? "miniprox-edge"
+                  : "technitium-primary"
+            }
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="font-mono"
@@ -502,16 +531,18 @@ export function TargetFormDrawer({
           )}
         </div>
 
-        {providerType === "technitium_dns" ? (
+        {providerType === "technitium_dns" || providerType === "miniprox" ? (
           <div className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor={baseUrlId} className="block text-[12px] font-medium text-ink-muted">
-                Server Base URL
+                {providerType === "miniprox" ? "Control-Plane Base URL" : "Server Base URL"}
               </label>
               <Input
                 id={baseUrlId}
                 type="url"
-                placeholder="http://10.0.10.2:5380"
+                placeholder={
+                  providerType === "miniprox" ? "http://10.0.10.4:8080" : "http://10.0.10.2:5380"
+                }
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 className="font-mono"

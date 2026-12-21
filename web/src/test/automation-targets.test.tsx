@@ -370,4 +370,143 @@ describe("Automation Targets UI, Masked Secrets & Connectivity Testing", () => {
     });
     expect(screen.getByText(/no automation targets yet/i)).toBeInTheDocument();
   });
+
+  it("creates, edits, displays base_url, and tests connectivity for a miniprox target", async () => {
+    const user = userEvent.setup();
+    let targets: AutomationTarget[] = [];
+    let lastCreatePayload: Record<string, unknown> | null = null;
+    const patchPayloads: Record<string, unknown>[] = [];
+
+    server.use(
+      http.get("/api/v1/automation/targets", () => {
+        return HttpResponse.json({
+          items: targets,
+          total: targets.length,
+          page: 1,
+          page_size: 25,
+          total_pages: 1,
+        });
+      }),
+      http.post("/api/v1/automation/targets", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        lastCreatePayload = body;
+        const created: AutomationTarget = {
+          id: "tgt-miniprox-1",
+          name: String(body.name ?? ""),
+          provider_type: String(body.provider_type ?? "miniprox"),
+          provider_display_name: "miniprox Reverse Proxy",
+          category: "reverse_proxy",
+          config: (body.config as Record<string, unknown>) ?? {},
+          secrets: [
+            {
+              key: "api_token",
+              configured: true,
+              masked_value: "••••••••",
+              updated_at: "2026-12-21T10:00:00Z",
+            },
+          ],
+          enabled: body.enabled !== false,
+          auto_sync: Boolean(body.auto_sync),
+          last_test_status: "untested",
+          last_test_message: "",
+          last_sync_status: "never",
+          notes: String(body.notes ?? ""),
+          created_at: "2026-12-21T10:00:00Z",
+          updated_at: "2026-12-21T10:00:00Z",
+        };
+        targets = [created];
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.patch("/api/v1/automation/targets/:id", async ({ params, request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        patchPayloads.push(body);
+        targets = targets.map((t) =>
+          t.id === params.id
+            ? {
+                ...t,
+                ...(typeof body.name === "string" ? { name: body.name } : {}),
+                ...(body.config ? { config: body.config as Record<string, unknown> } : {}),
+              }
+            : t,
+        );
+        return HttpResponse.json(targets.find((t) => t.id === params.id));
+      }),
+      http.post("/api/v1/automation/targets/:id/test", () => {
+        const result: ConnectionTestResult = {
+          ok: true,
+          message: "Connected to miniprox Reverse Proxy (2 routes visible).",
+          latency_ms: 11,
+          details: { endpoint: "10.0.10.4:8080", routes_count: "2" },
+          checked_at: "2026-12-21T10:05:00Z",
+        };
+        targets = targets.map((t) => ({
+          ...t,
+          last_test_status: "ok",
+          last_test_message: result.message,
+          last_tested_at: result.checked_at,
+        }));
+        return HttpResponse.json(result);
+      }),
+    );
+
+    render(<App initialPath="/targets" />);
+    expect(await screen.findByText(/no automation targets yet/i)).toBeInTheDocument();
+
+    // 1. Create a new miniprox target.
+    await user.click(screen.getByRole("button", { name: /new target/i }));
+    const drawer = await screen.findByRole("dialog", { name: /new automation target/i });
+
+    await user.selectOptions(within(drawer).getByLabelText(/^provider$/i), "miniprox");
+    await user.type(within(drawer).getByLabelText(/target name/i), "miniprox-edge");
+    await user.type(
+      within(drawer).getByLabelText(/control-plane base url/i),
+      "http://10.0.10.4:8080",
+    );
+    await user.type(within(drawer).getByLabelText(/api token/i), "mp-secret-token");
+    await user.click(within(drawer).getByRole("button", { name: /create target/i }));
+
+    await waitFor(() => {
+      expect(lastCreatePayload).toMatchObject({
+        name: "miniprox-edge",
+        provider_type: "miniprox",
+        config: {
+          base_url: "http://10.0.10.4:8080",
+          insecure_skip_verify: false,
+          timeout_seconds: 10,
+        },
+        secrets: {
+          api_token: "mp-secret-token",
+        },
+      });
+    });
+
+    // Table shows target name, endpoint base_url, and masked secret.
+    expect(await screen.findByText("miniprox-edge")).toBeInTheDocument();
+    expect(screen.getByText("http://10.0.10.4:8080")).toBeInTheDocument();
+    expect(screen.getByText("••••••••")).toBeInTheDocument();
+
+    // 2. Edit target non-secret field without re-entering api_token.
+    await user.click(screen.getByRole("button", { name: /edit miniprox-edge/i }));
+    const editDrawer = await screen.findByRole("dialog", { name: /edit miniprox-edge/i });
+    expect(within(editDrawer).getByText(/stored · ••••••••/i)).toBeInTheDocument();
+    const nameInput = within(editDrawer).getByLabelText(/target name/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, "miniprox-core");
+    await user.click(within(editDrawer).getByRole("button", { name: /save target/i }));
+
+    await waitFor(() => {
+      expect(patchPayloads).toHaveLength(1);
+    });
+    expect(patchPayloads[0]).toMatchObject({ name: "miniprox-core" });
+    expect(patchPayloads[0]).not.toHaveProperty("secrets");
+
+    // 3. Test connectivity against miniprox target.
+    await user.click(
+      await screen.findByRole("button", { name: /test connection for miniprox-core/i }),
+    );
+    const statusBanner = await screen.findByRole("status");
+    expect(
+      within(statusBanner).getByText(/Connected to miniprox Reverse Proxy \(2 routes visible\)\./i),
+    ).toBeInTheDocument();
+  });
 });

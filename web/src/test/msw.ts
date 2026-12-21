@@ -177,6 +177,46 @@ export const defaultAutomationProvidersResponse: AutomationProvidersResponse = {
       ],
     },
     {
+      type: "miniprox",
+      display_name: "miniprox Reverse Proxy",
+      category: "reverse_proxy",
+      description:
+        "Manage reverse-proxy routes via miniprox's Control-Plane HTTP API while preserving unmanaged routes.",
+      supports_auto_sync: true,
+      config_fields: [
+        {
+          key: "base_url",
+          label: "Control-Plane Base URL",
+          type: "url",
+          required: true,
+          placeholder: "http://10.0.10.4:8080",
+        },
+        {
+          key: "insecure_skip_verify",
+          label: "Skip TLS Verification",
+          type: "boolean",
+          required: false,
+          default_value: "false",
+        },
+        {
+          key: "timeout_seconds",
+          label: "Request Timeout (seconds)",
+          type: "number",
+          required: false,
+          default_value: "10",
+        },
+      ],
+      secret_fields: [
+        {
+          key: "api_token",
+          label: "API Token",
+          multiline: false,
+          required: true,
+          placeholder: "Enter miniprox Bearer API token",
+        },
+      ],
+    },
+    {
       type: "technitium_dns",
       display_name: "Technitium DNS",
       category: "dns",

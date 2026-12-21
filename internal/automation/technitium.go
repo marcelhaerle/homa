@@ -1255,11 +1255,16 @@ func sanitizeHTTPError(err error, secret string) string {
 	} else {
 		msg = err.Error()
 	}
-	if secret != "" {
-		msg = strings.ReplaceAll(msg, secret, "[redacted]")
-		if escaped := url.QueryEscape(secret); escaped != "" && escaped != secret {
-			msg = strings.ReplaceAll(msg, escaped, "[redacted]")
-		}
+	return redactSecret(msg, secret)
+}
+
+func redactSecret(msg, secret string) string {
+	if secret == "" {
+		return msg
+	}
+	msg = strings.ReplaceAll(msg, secret, "[redacted]")
+	if escaped := url.QueryEscape(secret); escaped != "" && escaped != secret {
+		msg = strings.ReplaceAll(msg, escaped, "[redacted]")
 	}
 	return msg
 }
