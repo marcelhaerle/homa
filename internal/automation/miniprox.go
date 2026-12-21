@@ -336,12 +336,33 @@ func (p *MiniproxProvider) InspectRemoteState(ctx context.Context, target Target
 }
 
 // ComputePlan compares desired Homa-managed routes against remote "homa-*" routes.
-// Pairs match by miniprox route ID first (handling hostname renames as update), falling
-// back to case-insensitive host match among remaining Homa-managed routes.
-func (p *MiniproxProvider) ComputePlan(_ context.Context, _ TargetRuntime, desired DesiredState, remote RemoteState) (PlanResult, error) {
+// It rejects case-insensitive hostname collisions with unmanaged remote routes,
+// matches managed pairs by miniprox route ID first (falling back to case-insensitive
+// host), and flags external drift when remote "homa-*" routes diverge from last_applied.
+func (p *MiniproxProvider) ComputePlan(_ context.Context, target TargetRuntime, desired DesiredState, remote RemoteState) (PlanResult, error) {
 	desiredRoutes := miniproxRoutesFromMaps(desired.Resources)
 	remoteManaged := miniproxRoutesFromMaps(remote.Resources)
 	remoteUnmanaged := miniproxRoutesFromMaps(remote.UnmanagedResources)
+
+	unmanagedByHost := make(map[string]miniproxRoute, len(remoteUnmanaged))
+	for _, ur := range remoteUnmanaged {
+		unmanagedByHost[normalizeMiniproxHost(ur.Host)] = ur
+	}
+	for _, dr := range desiredRoutes {
+		dh := normalizeMiniproxHost(dr.Host)
+		if ur, collides := unmanagedByHost[dh]; collides {
+			return PlanResult{}, fmt.Errorf(
+				"%w: proxy route hostname %q conflicts with unmanaged miniprox route %q",
+				ErrConflict, dh, ur.ID,
+			)
+		}
+	}
+
+	lastAppliedRoutes := miniproxRoutesFromMaps(extractMapSlice(target.Scope, "last_applied"))
+	lastAppliedByID := make(map[string]miniproxRoute, len(lastAppliedRoutes))
+	for _, lr := range lastAppliedRoutes {
+		lastAppliedByID[lr.ID] = lr
+	}
 
 	// Index remote Homa-managed routes by ID and lowercase host for matching.
 	matchedRemote := make([]bool, len(remoteManaged))
@@ -372,12 +393,19 @@ func (p *MiniproxProvider) ComputePlan(_ context.Context, _ TargetRuntime, desir
 
 		if matchIdx == -1 {
 			summary.Creates++
+			_, externallyDeleted := lastAppliedByID[dr.ID]
+			createSummary := fmt.Sprintf("Create route %s → %s (TLS: %s)", dr.Host, dr.UpstreamURL, miniproxTLSMode(dr.TLSEnabled))
+			if externallyDeleted {
+				summary.Drifts++
+				createSummary = fmt.Sprintf("Drift: recreate externally deleted route %s → %s (TLS: %s)", dr.Host, dr.UpstreamURL, miniproxTLSMode(dr.TLSEnabled))
+			}
 			changes = append(changes, ResourceChange{
-				Action:       ActionCreate,
-				ResourceType: "proxy_route",
-				ResourceKey:  dr.Host,
-				Summary:      fmt.Sprintf("Create route %s → %s (TLS: %s)", dr.Host, dr.UpstreamURL, miniproxTLSMode(dr.TLSEnabled)),
-				After:        dr.toResourceMap(),
+				Action:        ActionCreate,
+				ResourceType:  "proxy_route",
+				ResourceKey:   dr.Host,
+				Summary:       createSummary,
+				After:         dr.toResourceMap(),
+				ExternalDrift: externallyDeleted,
 			})
 			continue
 		}
@@ -403,13 +431,21 @@ func (p *MiniproxProvider) ComputePlan(_ context.Context, _ TargetRuntime, desir
 		if normalizeMiniproxHost(rr.Host) != normalizeMiniproxHost(dr.Host) {
 			resourceKey = dr.ID
 		}
+		lastApplied, hadPrev := lastAppliedByID[dr.ID]
+		isDrift := rr.StripPrefix != "" || (hadPrev && !miniproxRoutesEqual(lastApplied, rr))
+		updateSummary := formatMiniproxUpdateSummary(rr, dr)
+		if isDrift {
+			summary.Drifts++
+			updateSummary = "Drift: " + updateSummary
+		}
 		changes = append(changes, ResourceChange{
-			Action:       ActionUpdate,
-			ResourceType: "proxy_route",
-			ResourceKey:  resourceKey,
-			Summary:      formatMiniproxUpdateSummary(rr, dr),
-			Before:       rr.toResourceMap(),
-			After:        dr.toResourceMap(),
+			Action:        ActionUpdate,
+			ResourceType:  "proxy_route",
+			ResourceKey:   resourceKey,
+			Summary:       updateSummary,
+			Before:        rr.toResourceMap(),
+			After:         dr.toResourceMap(),
+			ExternalDrift: isDrift,
 		})
 	}
 
@@ -751,6 +787,12 @@ func formatMiniproxUpdateSummary(before, after miniproxRoute) string {
 		return fmt.Sprintf(
 			"Rename route %s → %s (%s, TLS: %s)",
 			before.Host, after.Host, after.UpstreamURL, miniproxTLSMode(after.TLSEnabled),
+		)
+	}
+	if before.StripPrefix != after.StripPrefix {
+		return fmt.Sprintf(
+			"Update route %s: remove external stripPrefix %q (%s, TLS: %s)",
+			after.Host, before.StripPrefix, after.UpstreamURL, miniproxTLSMode(after.TLSEnabled),
 		)
 	}
 	return fmt.Sprintf(

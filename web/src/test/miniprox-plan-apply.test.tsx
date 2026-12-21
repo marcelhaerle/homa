@@ -49,7 +49,7 @@ const sampleMiniproxPlan: AutomationPlan = {
   updated_at: "2026-12-21T12:05:00Z",
   plan: {
     has_changes: true,
-    has_drift: false,
+    has_drift: true,
     desired_checksum: "mp-desired-sha-1",
     remote_checksum: "mp-remote-sha-1",
     summary: {
@@ -57,7 +57,7 @@ const sampleMiniproxPlan: AutomationPlan = {
       updates: 1,
       deletes: 1,
       no_ops: 1,
-      drifts: 0,
+      drifts: 1,
       unmanaged: 1,
     },
     changes: [
@@ -95,7 +95,7 @@ const sampleMiniproxPlan: AutomationPlan = {
           upstream: "https://10.0.10.41:8443",
           tls_mode: "off",
         },
-        external_drift: false,
+        external_drift: true,
       },
       {
         action: "delete",
@@ -200,6 +200,9 @@ describe("miniprox Plan & Apply drawer", () => {
     // Caddyfile diff viewer must NOT be rendered for miniprox plans.
     expect(within(drawer).queryByText(/Caddyfile Diff/i)).not.toBeInTheDocument();
     expect(within(drawer).queryByText(/Rendered Caddyfile/i)).not.toBeInTheDocument();
+
+    // DRIFT indicator renders on externally modified Homa-managed route.
+    expect(within(drawer).getByText("DRIFT")).toBeInTheDocument();
 
     // Collapsible Unchanged & Unmanaged sections expand cleanly.
     const unchangedToggle = within(drawer).getByRole("button", { name: /unchanged/i });
