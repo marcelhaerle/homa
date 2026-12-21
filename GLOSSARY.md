@@ -5,7 +5,7 @@ A self-hosted homelab inventory, discovery, and automation control plane. This g
 ## Inventory
 
 **Entity**:
-Any object tracked in the inventory, such as a Node, **Subnet**, **IP Allocation**, Service, DNS Zone, DNS Record, Proxy Route, Automation Target, or **Check**, including entity types added in the future.
+Any object tracked in the inventory, such as a Node, **Subnet**, **IP Allocation**, Service, DNS Zone, DNS Record, **Proxy Route**, **Automation Target**, or **Check**, including entity types added in the future.
 _Avoid_: Object, item, asset, resource
 
 ## Networking
@@ -95,3 +95,21 @@ _Avoid_: Referenced by, related pages
 **Notes**:
 The short, single Markdown field on an individual **Entity**, kept separate from the **Wiki**.
 _Avoid_: Description, comments
+
+## Automation
+
+**Automation Provider**:
+A compiled-in integration for a specific infrastructure system (such as Technitium DNS, Caddy, or miniprox) that knows how to validate configuration, test connectivity, render desired state, inspect live remote state, compute a plan, and apply changes.
+_Avoid_: Driver, plugin, adapter, integration
+
+**Automation Target**:
+A configured instance of an **Automation Provider** tracked as an **Entity**, holding its connection settings, encrypted credentials, sync status, and optional Auto-Sync preference.
+_Avoid_: Destination, endpoint, sync target, server config
+
+**Proxy Route**:
+An **Entity** mapping an external or internal hostname (exact or leading wildcard) to an upstream Service or explicit URL, optionally assigned to a reverse-proxy **Automation Target**.
+_Avoid_: Virtual host, ingress, site block, reverse proxy rule
+
+**Unmanaged Resource**:
+A live entry present on a remote **Automation Target** that was not created by Homa and is preserved untouched during reconciliation.
+_Avoid_: External entry, orphan, manual override
