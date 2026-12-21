@@ -468,8 +468,8 @@ export function AutomationTargetsPage() {
         <div className="space-y-1">
           <h2 className="text-2xl font-semibold tracking-tight text-ink">Automation Targets</h2>
           <p className="text-[13px] text-ink-muted">
-            Configure Technitium DNS and Caddy target instances with AES-256-GCM encrypted
-            credentials, per-target Auto-Sync, and non-mutating connectivity checks.
+            Configure Technitium DNS, Caddy, and miniprox target instances with AES-256-GCM
+            encrypted credentials, per-target Auto-Sync, and non-mutating connectivity checks.
           </p>
         </div>
 
@@ -670,7 +670,7 @@ export function AutomationTargetsPage() {
             <p className="mt-1 text-[13px] text-ink-muted">
               {hasActiveFilters
                 ? "Adjust or clear filters to inspect configured targets."
-                : "Add a Technitium DNS or Caddy target to enable Plan & Apply automation."}
+                : "Add a Technitium DNS, Caddy, or miniprox target to enable Plan & Apply automation."}
             </p>
           </div>
         ) : (

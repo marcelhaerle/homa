@@ -1,11 +1,12 @@
 import type { AutomationTarget } from "@/lib/api/client";
 
-export type ProviderTypeValue = "technitium_dns" | "caddy";
+export type ProviderTypeValue = "technitium_dns" | "caddy" | "miniprox";
 export type CaddyDeliveryModeValue = "admin_api" | "local_file" | "ssh_sftp";
 
 export const PROVIDER_OPTIONS: { value: ProviderTypeValue; label: string }[] = [
   { value: "technitium_dns", label: "Technitium DNS" },
   { value: "caddy", label: "Caddy Reverse Proxy" },
+  { value: "miniprox", label: "miniprox Reverse Proxy" },
 ];
 
 export const CADDY_DELIVERY_MODE_OPTIONS: { value: CaddyDeliveryModeValue; label: string }[] = [
@@ -29,7 +30,7 @@ export function formatDeliveryMode(mode: unknown): string {
 
 export function formatTargetEndpoint(target: AutomationTarget): string {
   const cfg = target.config ?? {};
-  if (target.provider_type === "technitium_dns") {
+  if (target.provider_type === "technitium_dns" || target.provider_type === "miniprox") {
     return typeof cfg.base_url === "string" ? cfg.base_url : "—";
   }
   if (target.provider_type === "caddy") {

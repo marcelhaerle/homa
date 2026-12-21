@@ -15,6 +15,8 @@ const (
 	ProviderTypeTechnitiumDNS = "technitium_dns"
 	// ProviderTypeCaddy identifies the built-in Caddy reverse proxy provider.
 	ProviderTypeCaddy = "caddy"
+	// ProviderTypeMiniprox identifies the built-in miniprox reverse proxy provider.
+	ProviderTypeMiniprox = "miniprox"
 
 	// CategoryDNS groups authoritative DNS automation providers.
 	CategoryDNS = "dns"
@@ -276,11 +278,12 @@ func NewRegistry() *Registry {
 }
 
 // DefaultRegistry returns a Registry populated with all compiled-in v1 providers
-// (Technitium DNS and Caddy).
+// (Technitium DNS, Caddy, and miniprox).
 func DefaultRegistry(httpClient *http.Client) *Registry {
 	reg := NewRegistry()
 	_ = reg.Register(NewTechnitiumProvider(httpClient))
 	_ = reg.Register(NewCaddyProvider(httpClient))
+	_ = reg.Register(NewMiniproxProvider(httpClient))
 	return reg
 }
 
